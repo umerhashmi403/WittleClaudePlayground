@@ -215,6 +215,52 @@ public class PopupDetectorTest {
         assertEquals("android:id/close_window", a.close.node.viewId);
     }
 
+    @Test public void unlabelledSystemBarOnTopEdgeIsCaptionWindow() {
+        WinSnap p = popup(2, "com.google.android.youtube");
+        WinSnap bar = WinSnap.of(3, WinSnap.TYPE_SYSTEM, "com.android.systemui", new Box(65, 560, 1015, 640));
+        bar.add(NodeSnap.of("", "", "", new Box(65, 560, 1015, 640), false));
+        bar.add(NodeSnap.of("com.android.systemui:id/x7", "", "", new Box(480, 570, 600, 630), true));
+        PopupDetector.Analysis a = PopupDetector.analyze(p, list(fullscreen(1, "com.a"), p, bar), phone());
+        assertNotNull(a.captionWindow);
+        assertTrue(a.actionable());
+        assertNotNull(a.handle);
+        assertEquals(540, a.handle.tapX);
+        assertEquals(600, a.handle.tapY);
+    }
+
+    @Test public void statusBarIsNotCaptionWindow() {
+        WinSnap p = WinSnap.app(2, "com.b", new Box(65, 90, 1015, 1200)); // pop-up dragged near the top
+        WinSnap status = WinSnap.of(3, WinSnap.TYPE_SYSTEM, "com.android.systemui", new Box(0, 0, 1080, 63));
+        PopupDetector.Analysis a = PopupDetector.analyze(p, list(fullscreen(1, "com.a"), p, status), phone());
+        assertNull(a.captionWindow);
+        assertFalse(a.actionable());
+    }
+
+    @Test public void captionWindowAloneDoesNotOverrideExcludedPackage() {
+        WinSnap d = WinSnap.app(2, "com.google.android.permissioncontroller", new Box(60, 900, 1020, 1600));
+        WinSnap toastLike = WinSnap.of(3, WinSnap.TYPE_SYSTEM, "android", new Box(300, 880, 780, 960));
+        PopupDetector.Analysis a = PopupDetector.analyze(d, list(fullscreen(1, "com.a"), d, toastLike), phone());
+        assertNotNull(a.captionWindow);
+        assertFalse(a.actionable());
+    }
+
+    @Test public void systemCaptionWithCloseAppNameLabelIsFound() {
+        WinSnap p = popup(2, "com.android.settings");
+        WinSnap cap = WinSnap.app(3, "com.android.systemui", new Box(65, 600, 1015, 710));
+        cap.add(NodeSnap.of("", "Close Settings", "", new Box(900, 610, 1010, 700), true));
+        PopupDetector.Analysis a = PopupDetector.analyze(p, list(fullscreen(1, "com.a"), p, cap), phone());
+        assertTrue(a.actionable());
+        assertNotNull(a.close);
+        assertEquals("Close Settings", a.close.node.desc);
+    }
+
+    @Test public void closeAppLabelInsideTheAppIsNotTrusted() {
+        WinSnap p = popup(2, "com.b");
+        p.add(NodeSnap.of("", "Close tab", "", new Box(900, 610, 1010, 700), true));
+        PopupDetector.Analysis a = PopupDetector.analyze(p, list(fullscreen(1, "com.a"), p), phone());
+        assertNull(a.close);
+    }
+
     @Test public void notificationShadeMakesScreenBusy() {
         WinSnap shade = WinSnap.of(3, WinSnap.TYPE_SYSTEM, "com.android.systemui", new Box(0, 0, 1080, 2400));
         assertTrue(PopupDetector.screenBusy(list(fullscreen(1, "com.a"), shade), phone()));

@@ -70,10 +70,12 @@ sh_ settings put global enable_freeform_support 1
 sh_ settings put global force_resizable_activities 1
 sh_ settings put global development_settings_enabled 1
 adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
-# Android 15+ only gives phones freeform windows with desktop windowing switched on.
-sh_ setprop persist.wm.debug.desktop_mode true > /dev/null
-sh_ setprop persist.wm.debug.desktop_mode_enforce_device_restrictions false > /dev/null
-sh_ settings put global enable_desktop_mode 1 > /dev/null
+# The Android 15 emulator only gives phones freeform windows with desktop windowing switched on
+# (on 16 the same switch makes the test window full screen, so it is 15 only).
+if [ "$SDK" = 35 ]; then
+  sh_ setprop persist.wm.debug.desktop_mode true > /dev/null
+  sh_ setprop persist.wm.debug.desktop_mode_enforce_device_restrictions false > /dev/null
+fi
 say "rebooting so freeform support takes effect"
 adb reboot
 wait_boot
@@ -97,6 +99,20 @@ ADMIN_OUT="$(sh_ dpm set-active-admin --user 0 "$PKG/.AdminReceiver")"
 if echo "$ADMIN_OUT" | grep -q "Success"; then result device-admin PASS "$ADMIN_OUT"; else result device-admin FAIL "$ADMIN_OUT"; fi
 sleep 1
 
+# Android <= 13 opens `--windowingMode 5` tasks as big as the display; shrink them into a real floating window.
+resize_freeform() {
+  [ "$SDK" -le 33 ] || return 0
+  sleep 1.5
+  local tid
+  tid="$(sh_ dumpsys activity activities | grep -oE 'Task\{[0-9a-f]+ #[0-9]+ visible=true type=standard mode=freeform' | head -1 | grep -oE '#[0-9]+' | tr -d '#')"
+  [ -n "$tid" ] || return 0
+  local out
+  out="$(sh_ am task resize "$tid" "$((SW / 8))" "$((SH / 4))" "$((SW * 7 / 8))" "$((SH * 3 / 4))")"
+  if echo "$out" | grep -qiE "error|exception|usage"; then
+    sh_ am task resize "$tid" "$((SW / 8)),$((SH / 4)),$((SW * 7 / 8)),$((SH * 3 / 4))" > /dev/null
+  fi
+}
+
 # ------------------------------------------------------------------ closing
 close_test() { # name label-for-wait start-args...
   local name="$1" waitpkg="$2"
@@ -104,6 +120,7 @@ close_test() { # name label-for-wait start-args...
   dbg --es cmd pause
   mark
   sh_ am start "$@" > /dev/null
+  case "$*" in *windowingMode*) resize_freeform ;; esac
   if ! wait_since "FLOATING $waitpkg" 15; then
     shot "$name-not-floating"
     result "$name" FAIL "window never detected as a pop-up: $(brief 'FLOATING|SKIP|TARGET created') | $(sh_ dumpsys activity activities | grep -E 'mode=|windowingMode' | head -5 | tr '\n' ' ' | cut -c1-400)"
@@ -185,6 +202,7 @@ L=0; T=0; R=0; B=0; CX=0; CY=0
 launch_target() {
   mark
   sh_ am start --windowingMode 5 -n "$PKG/.TestTargetActivity" > /dev/null
+  resize_freeform
   wait_since "FLOATING $PKG bounds" 15 || return 1
   local nums
   nums="$(since | grep -oE "FLOATING $PKG bounds=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]" | tail -1 | grep -oE -- '-?[0-9]+')"

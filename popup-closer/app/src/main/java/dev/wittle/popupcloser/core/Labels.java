@@ -47,6 +47,13 @@ public final class Labels {
         return CLOSE_EN.matcher(n).matches() || CLOSE_OTHER.contains(n);
     }
 
+    /** "Close <app name>" (at most four words after "close"); only trusted on system-owned caption windows. */
+    public static boolean isCloseAppLabel(String s) {
+        String n = norm(s);
+        if (!n.startsWith("close ") || n.startsWith("close all") || n.startsWith("closed")) return false;
+        return n.split(" ").length <= 5;
+    }
+
     public static boolean isCloseId(NodeSnap n) {
         return CLOSE_ID_NAMES.contains(n.idName().toLowerCase(Locale.ROOT));
     }

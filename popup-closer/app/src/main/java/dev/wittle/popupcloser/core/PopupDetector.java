@@ -52,18 +52,21 @@ public final class PopupDetector {
         public Target handle;
         public boolean strongEvidence;
         public boolean weakEvidence;
+        /** A small system window sitting on the top edge of this window, like a pop-up bar (labels unknown). */
+        public WinSnap captionWindow;
         public boolean excludedPackage;
         public boolean sameAppDialog;
         public final List<String> evidence = new ArrayList<>();
 
         /** True when it is safe to try closing this window. */
         public boolean actionable() {
-            return strongEvidence || (weakEvidence && !excludedPackage && !sameAppDialog);
+            return strongEvidence || ((weakEvidence || captionWindow != null) && !excludedPackage && !sameAppDialog);
         }
 
         @Override public String toString() {
             return "analysis " + win + "\n  actionable=" + actionable() + " strong=" + strongEvidence + " weak="
-                    + weakEvidence + " excludedPkg=" + excludedPackage + " sameAppDialog=" + sameAppDialog
+                    + weakEvidence + " captionWindow=" + (captionWindow == null ? "none" : "win#" + captionWindow.id)
+                    + " excludedPkg=" + excludedPackage + " sameAppDialog=" + sameAppDialog
                     + "\n  evidence=" + evidence + "\n  close=" + close + "\n  handle=" + handle;
         }
     }
@@ -122,10 +125,15 @@ public final class PopupDetector {
      * Nothing should be clicked then: the close button might be hidden and the shade has its own "Close" actions.
      */
     public static boolean screenBusy(List<WinSnap> all, Screen s) {
+        return busyWindow(all, s) != null;
+    }
+
+    /** The large system window making the screen busy, or null. */
+    public static WinSnap busyWindow(List<WinSnap> all, Screen s) {
         for (WinSnap w : all) {
-            if (w.type == WinSnap.TYPE_SYSTEM && w.bounds.area() >= s.area() / 2) return true;
+            if (w.type == WinSnap.TYPE_SYSTEM && w.bounds.area() >= s.area() / 2) return w;
         }
-        return false;
+        return null;
     }
 
     // ---------------------------------------------------------------- stage 2: nodes
@@ -190,12 +198,14 @@ public final class PopupDetector {
 
                 // ---- close control
                 NodeSnap.Action act = Labels.closeAction(n);
-                boolean closeLike = Labels.looksLikeClose(n);
+                // System-drawn captions may name the app: "Close Settings", "Close YouTube".
+                boolean closeLike = Labels.looksLikeClose(n)
+                        || (!own && (Labels.isCloseAppLabel(n.desc) || Labels.isCloseAppLabel(n.text)));
                 if ((closeLike && inBand) || (act != null && (inBand || topInBand))) {
                     int score = 0;
                     if (Labels.isSystemCloseId(n)) score += 8;
                     else if (Labels.isCloseId(n)) score += 3;
-                    if (Labels.isCloseLabel(n.desc)) score += 4;
+                    if (Labels.isCloseLabel(n.desc) || Labels.isCloseAppLabel(n.desc)) score += 4;
                     if (Labels.isCloseLabel(n.text)) score += 3;
                     if (!own) score += 2;
                     if (act != null) score += 5;
@@ -227,9 +237,50 @@ public final class PopupDetector {
                 }
             }
         }
+        a.captionWindow = captionWindow(f, all, s);
+        if (a.captionWindow != null) {
+            a.evidence.add("caption-window win#" + a.captionWindow.id + " " + a.captionWindow.bounds);
+            if (bestHandle == null && bestClose == null) {
+                // Unlabelled bar: tap its middle to reveal the buttons.
+                NodeSnap target = null;
+                for (NodeSnap n : a.captionWindow.nodes) {
+                    if (!n.visible || n.bounds.isEmpty() || !n.clickable) continue;
+                    if (target == null || Math.abs(n.bounds.cx() - a.captionWindow.bounds.cx())
+                            < Math.abs(target.bounds.cx() - a.captionWindow.bounds.cx())) target = n;
+                }
+                if (target == null) {
+                    target = new NodeSnap();
+                    target.windowId = a.captionWindow.id;
+                    target.bounds = a.captionWindow.bounds;
+                    target.className = "(caption window)";
+                }
+                bestHandle = new Target(target, null, target.bounds.cx(), target.bounds.cy(), 1);
+            }
+        }
         a.close = bestClose;
         a.handle = bestHandle;
         return a;
+    }
+
+    /**
+     * A system-owned window no wider than this window, at most ~96dp tall, sitting on its top edge. That is how a
+     * pop-up bar drawn by SystemUI looks, even when its controls carry no recognisable label.
+     */
+    public static WinSnap captionWindow(WinSnap f, List<WinSnap> all, Screen s) {
+        WinSnap best = null;
+        for (WinSnap o : all) {
+            if (o.id == f.id || o.bounds.isEmpty()) continue;
+            boolean systemish = o.type == WinSnap.TYPE_SYSTEM
+                    || (o.type == WinSnap.TYPE_APPLICATION && (o.pkg.equals("android")
+                    || o.pkg.equals("com.android.systemui")));
+            if (!systemish) continue;
+            Box b = o.bounds, fb = f.bounds;
+            if (b.h() > s.dp(96) || b.w() < s.dp(24)) continue;
+            if (b.l < fb.l - s.dp(16) || b.r > fb.r + s.dp(16)) continue;
+            if (b.b < fb.t - s.dp(48) || b.t > fb.t + s.dp(48)) continue;
+            if (best == null || b.w() > best.bounds.w()) best = o;
+        }
+        return best;
     }
 
     private static boolean better(Target t, Target best) {

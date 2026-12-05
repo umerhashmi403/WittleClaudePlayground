@@ -136,13 +136,6 @@ public class PopupCloserService extends AccessibilityService {
         List<WinSnap> all = snap.windows;
         long now = SystemClock.uptimeMillis();
 
-        if (PopupDetector.screenBusy(all, screen)) {
-            // Notification shade / lock screen on top: wait.
-            if (blocker.isShown()) blocker.hide();
-            if (!states.isEmpty()) scheduleScan(800);
-            return;
-        }
-
         List<WinSnap> floating = PopupDetector.floatingWindows(all, screen);
 
         // Windows that disappeared: report successful closes.
@@ -163,6 +156,20 @@ public class PopupCloserService extends AccessibilityService {
 
         if (floating.isEmpty()) {
             if (blocker.isShown()) blocker.hide();
+            return;
+        }
+
+        WinSnap busy = PopupDetector.busyWindow(all, screen);
+        if (busy != null) {
+            // Notification shade / lock screen / similar on top: wait.
+            if (blocker.isShown()) blocker.hide();
+            for (WinState st : states.values()) {
+                if (st.inProgress() && !st.lastStep.startsWith("waiting: screen busy")) {
+                    st.lastStep = "waiting: screen busy";
+                    DiagLog.log(this, "  waiting: screen busy because of " + busy);
+                }
+            }
+            scheduleScan(800);
             return;
         }
 
