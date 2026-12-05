@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fake adb for ci/test_e2e_parsing.sh: canned emulator output.
+case "$*" in
+  "shell getevent -pl")
+    printf 'add device 1: /dev/input/event2\r\n  name:     "virtio_input_keyboard"\r\n  events:\r\n    KEY (0001): KEY_ESC\r\n'
+    printf 'add device 2: /dev/input/event1\r\n  name:     "virtio_input_multi_touch_1"\r\n  events:\r\n'
+    printf '    ABS (0003): ABS_MT_SLOT           : value 0, min 0, max 9, fuzz 0, flat 0, resolution 0\r\n'
+    printf '                ABS_MT_POSITION_X     : value 0, min 0, max 1079, fuzz 0, flat 0, resolution 0\r\n'
+    printf '                ABS_MT_POSITION_Y     : value 0, min 0, max 2399, fuzz 0, flat 0, resolution 0\r\n'
+    printf 'add device 3: /dev/input/event3\r\n  name:     "virtio_input_multi_touch_2"\r\n  events:\r\n'
+    printf '                ABS_MT_POSITION_X     : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0\r\n'
+    printf '                ABS_MT_POSITION_Y     : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0\r\n' ;;
+  "shell dumpsys activity activities")
+    printf '  Display #0 (activities from top to bottom):\r\n'
+    printf '    topResumedActivity=ActivityRecord{c5e1b4d u0 app.idlekick.testtarget/app.idlekick.testapp.MainActivity t23}\r\n'
+    printf '    ResumedActivity: ActivityRecord{c5e1b4d u0 app.idlekick.testtarget/app.idlekick.testapp.MainActivity t23}\r\n' ;;
+  "shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME")
+    printf 'priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\r\ncom.google.android.apps.nexuslauncher/.NexusLauncherActivity\r\n' ;;
+  "logcat -d -s IdleKick:I")
+    printf '12-04 13:00:01.000 I/IdleKick( 123): touch real dev=4\r\n12-04 13:00:09.000 I/IdleKick( 123): KICK pkg=app.idlekick.testtarget engine=accessibility reason=no touch for 8s\r\n' ;;
+  "shell sendevent"*|"shell "*sendevent*) echo "$*" >> "${FAKE_ADB_LOG:-/dev/null}" ;;
+  *) : ;;
+esac

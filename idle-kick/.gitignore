@@ -1,0 +1,16 @@
+# Build output
+build/
+.gradle/
+local.properties
+*.apk
+e2e-out/
+
+# Signing key: NEVER commit. Release builds fall back to the debug key without it.
+*.p12
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+.DS_Store

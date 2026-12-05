@@ -1,0 +1,68 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The release key lives only on your machine (never in git). If it's missing, e.g. in CI,
+// release builds are signed with the throwaway debug key instead.
+def releaseKeystore = rootProject.file('idlekick-release.p12')
+
+android {
+    namespace 'app.idlekick'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.idlekick'
+        minSdk 29
+        targetSdk 34
+        versionCode 3
+        versionName '1.2'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    // IMPORTANT: every update you install on your phone must be signed with this same keystore,
+    // otherwise Android refuses to install it over the existing app.
+    signingConfigs {
+        if (releaseKeystore.exists()) {
+            release {
+                storeFile releaseKeystore
+                storePassword 'idlekick'
+                keyAlias 'idlekick'
+                keyPassword 'idlekick'
+                storeType 'pkcs12'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig releaseKeystore.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                maxHeapSize = '2g'
+                testLogging {
+                    events 'failed'
+                    exceptionFormat 'full'
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+}
