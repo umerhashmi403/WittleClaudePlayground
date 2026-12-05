@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# End-to-end tests on an Android emulator (run by GitHub Actions).
+# Usage: e2e.sh <app-debug.apk> <output-dir>
+#
+# Core tests (PASS/FAIL, decide the exit code):
+#   service connects, device admin activates, pop-ups get closed, a dialog is left alone,
+#   the app's own taps get through its touch blocker.
+# Measurements (BLOCKED / LEAKED / INCONCLUSIVE, informational):
+#   whether user taps and navigation (3-button and gesture) get through the overlay and the touchscreen filter.
+set -u
+APK="$1"
+OUT="$2"
+mkdir -p "$OUT"
+PKG=dev.wittle.popupcloser
+TAG=PopupCloser
+RES="$OUT/results.txt"
+: > "$RES"
+FAILS=0
+
+say() { echo "[e2e] $*" | tee -a "$OUT/steps.txt"; }
+result() { # name status detail
+  echo "$1 | $2 | $3" | tee -a "$RES"
+  if [ "$2" = "FAIL" ]; then FAILS=$((FAILS + 1)); fi
+}
+sh_() { adb shell "$@" 2>&1 | tr -d '\r'; }
+applog() { adb logcat -d -v brief -s "$TAG:*" 2>/dev/null | tr -d '\r'; }
+MK=""
+mark() { MK="MARK-$RANDOM-$SECONDS"; adb shell log -p i -t "$TAG" "$MK"; sleep 0.3; }
+since() { applog | awk -v m="$MK" 'found{print} index($0,m){found=1}'; }
+wait_since() { # pattern timeout-seconds
+  local pat="$1" t="${2:-15}" i=0
+  while [ "$i" -lt $((t * 2)) ]; do
+    if since | grep -qE "$pat"; then return 0; fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+  return 1
+}
+brief() { since | grep -E "$1" | sed 's/^[^:]*: //' | tr '\n' ' ' | cut -c1-900; }
+dbg() { sh_ am broadcast -n "$PKG/.DebugReceiver" "$@" > /dev/null; sleep 0.4; }
+shot() { adb exec-out screencap -p > "$OUT/$1.png" 2> /dev/null || true; }
+wait_boot() {
+  adb wait-for-device
+  for _ in $(seq 1 150); do
+    [ "$(sh_ getprop sys.boot_completed)" = "1" ] && break
+    sleep 2
+  done
+  sleep 8
+}
+finish() {
+  say "collecting logs"
+  adb logcat -d -v threadtime > "$OUT/logcat-full.txt" 2> /dev/null || true
+  applog > "$OUT/app-log.txt"
+  adb logcat -d -v brief -s "${TAG}Dump:D" 2> /dev/null | tr -d '\r' > "$OUT/dumps.txt" || true
+  sh_ dumpsys window windows > "$OUT/dumpsys-windows.txt" || true
+  echo "core failures: $FAILS" | tee -a "$RES"
+  exit $((FAILS > 0 ? 1 : 0))
+}
+
+SDK="$(sh_ getprop ro.build.version.sdk)"
+SIZE="$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)"
+SW="${SIZE%x*}"
+SH="${SIZE#*x}"
+say "SDK=$SDK screen=${SW}x${SH} release=$(sh_ getprop ro.build.version.release)"
+result environment INFO "sdk=$SDK screen=${SW}x${SH} device=$(sh_ getprop ro.product.model)"
+
+adb logcat -G 16M > /dev/null 2>&1 || true
+adb install -r "$APK" | tee -a "$OUT/steps.txt"
+sh_ settings put global enable_freeform_support 1
+sh_ settings put global force_resizable_activities 1
+sh_ settings put global development_settings_enabled 1
+say "rebooting so freeform support takes effect"
+adb reboot
+wait_boot
+sh_ cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton > /dev/null
+sleep 3
+adb logcat -G 16M > /dev/null 2>&1 || true
+adb logcat -c
+
+# ------------------------------------------------------------------ setup
+mark
+sh_ settings put secure enabled_accessibility_services "$PKG/$PKG.PopupCloserService"
+sh_ settings put secure accessibility_enabled 1
+if wait_since "service connected" 40; then
+  result service-connects PASS "$(brief 'service connected')"
+else
+  result service-connects FAIL "accessibility service never connected"
+  finish
+fi
+ADMIN_OUT="$(sh_ dpm set-active-admin --user 0 "$PKG/.AdminReceiver")"
+if echo "$ADMIN_OUT" | grep -q "Success"; then result device-admin PASS "$ADMIN_OUT"; else result device-admin FAIL "$ADMIN_OUT"; fi
+sleep 1
+
+# ------------------------------------------------------------------ closing
+close_test() { # name label-for-wait start-args...
+  local name="$1" waitpkg="$2"
+  shift 2
+  dbg --es cmd pause
+  mark
+  sh_ am start "$@" > /dev/null
+  if ! wait_since "FLOATING $waitpkg" 15; then
+    shot "$name-not-floating"
+    result "$name" FAIL "window never detected as a pop-up: $(brief 'FLOATING|SKIP|TARGET created') | $(sh_ dumpsys activity activities | grep -E 'mode=|windowingMode' | head -5 | tr '\n' ' ' | cut -c1-400)"
+    dbg --es cmd resume
+    sh_ input keyevent KEYCODE_HOME > /dev/null
+    return
+  fi
+  sleep 2
+  shot "$name-before"
+  dbg --es cmd dump --es name "$name"
+  local seen
+  seen="$(brief 'FLOATING|SKIP')"
+  dbg --es cmd resume
+  if wait_since "RESULT closed pop-up $waitpkg" 25; then
+    result "$name" PASS "$(brief 'step:|RESULT|BLOCK on') || detected: $seen"
+  else
+    shot "$name-after"
+    result "$name" FAIL "$(brief 'step:|RESULT|BLOCK') || detected: $seen"
+  fi
+  sleep 1
+}
+
+close_test close-settings-freeform com.android.settings --windowingMode 5 -n com.android.settings/.Settings
+close_test close-test-window-freeform "$PKG" --windowingMode 5 -n "$PKG/.TestTargetActivity"
+# Same window, opened the way the app's own "Open a test pop-up" button does (launch bounds).
+close_test close-test-window-launchbounds "$PKG" -n "$PKG/.MainActivity" --ez test_popup true
+
+# ------------------------------------------------------------------ dialog must be left alone
+sh_ input keyevent KEYCODE_HOME > /dev/null
+sleep 1
+mark
+sh_ am start -n "$PKG/.TestDialogActivity" > /dev/null
+sleep 8
+if since | grep -q "DIALOG destroyed"; then
+  result dialog-left-alone FAIL "dialog was closed: $(brief 'FLOATING|SKIP|step:|RESULT')"
+elif since | grep -q "DIALOG created"; then
+  result dialog-left-alone PASS "$(brief 'FLOATING|SKIP')"
+else
+  result dialog-left-alone FAIL "dialog never opened"
+fi
+shot dialog
+sh_ input keyevent KEYCODE_BACK > /dev/null
+sleep 1
+
+# ------------------------------------------------------------------ touch blocking measurements
+L=0; T=0; R=0; B=0; CX=0; CY=0
+launch_target() {
+  mark
+  sh_ am start --windowingMode 5 -n "$PKG/.TestTargetActivity" > /dev/null
+  wait_since "FLOATING $PKG bounds" 15 || return 1
+  local nums
+  nums="$(since | grep -oE "FLOATING $PKG bounds=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]" | tail -1 | grep -oE -- '-?[0-9]+')"
+  read -r L T R B <<< "$(echo $nums)"
+  CX=$(((L + R) / 2))
+  CY=$(((T + B) / 2))
+  sleep 1.5
+  return 0
+}
+measure() { # name expectation-pattern-blocked ; runs "$@" after the name as the action
+  local name="$1" blockedpat="$2" leakpat="$3"
+  shift 3
+  mark
+  "$@"
+  sleep 2
+  local got
+  got="$(since)"
+  if echo "$got" | grep -qE "$leakpat"; then
+    result "$name" LEAKED "$(echo "$got" | grep -E "$leakpat|BLOCKED" | sed 's/^[^:]*: //' | tr '\n' ' ' | cut -c1-300)"
+  elif echo "$got" | grep -qE "$blockedpat"; then
+    result "$name" BLOCKED "$(echo "$got" | grep -E "$blockedpat" | sed 's/^[^:]*: //' | head -3 | tr '\n' ' ' | cut -c1-300)"
+  else
+    result "$name" INCONCLUSIVE "neither target nor blocker saw it"
+  fi
+}
+hold() { # overlay filter
+  dbg --es cmd hold --el ms 9000 --ez overlay "$1" --ez filter "$2"
+  sleep 1.2
+}
+unhold() { dbg --es cmd reset; sleep 0.8; }
+tapc() { sh_ input tap "$CX" "$CY" > /dev/null; }
+tapcap() { sh_ input tap "$CX" "$((T + 12))" > /dev/null; }
+dragcap() { sh_ input swipe "$CX" "$((T + 12))" "$CX" "$((T + 400))" 600 > /dev/null; }
+
+dbg --es cmd pause
+if launch_target; then
+  say "test window at [$L,$T][$R,$B]"
+  shot touch-target
+  measure baseline-user-tap "BLOCKED" "TARGET touch" tapc
+  hold true false
+  measure overlay-user-tap-content "BLOCKED touch \(overlay\)" "TARGET touch" tapc
+  measure overlay-user-tap-caption "BLOCKED touch \(overlay\)" "TARGET touch" tapcap
+  measure overlay-user-drag-caption "BLOCKED touch \(overlay\)" "TARGET touch" dragcap
+  unhold
+  if [ "$SDK" -ge 34 ]; then
+    hold false true
+    measure filter-user-tap-content "BLOCKED touch \(touchscreen filter\)" "TARGET touch" tapc
+    unhold
+  fi
+  # The app's own tap must get through, with the same layers the service uses for real.
+  FILTER=false
+  [ "$SDK" -ge 35 ] && FILTER=true
+  hold true "$FILTER"
+  mark
+  dbg --es cmd selftap --ei x "$CX" --ei y "$CY"
+  sleep 2
+  if since | grep -q "TARGET touch"; then
+    result own-tap-through-blocker PASS "overlay=true filter=$FILTER"
+  else
+    result own-tap-through-blocker FAIL "overlay=true filter=$FILTER: $(brief 'BLOCKED|self-tap|refused')"
+  fi
+  measure default-layers-user-tap "BLOCKED" "TARGET touch" tapc
+  unhold
+
+  # 3-button navigation: is the Back button blocked?
+  dbg --es cmd dump --es name navbar
+  BACKB="$(adb logcat -d -v brief -s "${TAG}Dump:D" | tr -d '\r' | grep -oE 'desc="Back"[^[]*\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' | tail -1 | grep -oE '\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' | grep -oE -- '-?[0-9]+' | tr '\n' ' ')"
+  if [ -n "$BACKB" ]; then
+    read -r BL BT BR BB <<< "$BACKB"
+    BX=$(((BL + BR) / 2)); BY=$(((BT + BB) / 2))
+    tapback() { sh_ input tap "$BX" "$BY" > /dev/null; }
+    sh_ input tap "$CX" "$CY" > /dev/null # focus the test window
+    sleep 0.8
+    measure baseline-3button-back "BLOCKED" "TARGET (back|destroyed)" tapback
+    launch_target > /dev/null
+    sh_ input tap "$CX" "$CY" > /dev/null
+    sleep 0.8
+    hold true false
+    measure overlay-3button-back "BLOCKED touch \(overlay\)" "TARGET (back|destroyed)" tapback
+    unhold
+    launch_target > /dev/null
+    if [ "$SDK" -ge 34 ]; then
+      sh_ input tap "$CX" "$CY" > /dev/null
+      sleep 0.8
+      hold false true
+      measure filter-3button-back "BLOCKED touch \(touchscreen filter\)" "TARGET (back|destroyed)" tapback
+      unhold
+      launch_target > /dev/null
+    fi
+  else
+    result 3button-back INCONCLUSIVE "could not find the Back button in the nav bar dump"
+  fi
+
+  # Gesture navigation: is an edge back-swipe blocked?
+  sh_ cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural > /dev/null
+  sleep 5
+  result navigation-mode INFO "navigation_mode=$(sh_ settings get secure navigation_mode)"
+  launch_target > /dev/null
+  swipeback() { sh_ input swipe 2 "$((SH / 2))" "$((SW / 2))" "$((SH / 2))" 250 > /dev/null; }
+  sh_ input tap "$CX" "$CY" > /dev/null
+  sleep 0.8
+  measure baseline-gesture-back "BLOCKED" "TARGET (back|destroyed)" swipeback
+  launch_target > /dev/null
+  sh_ input tap "$CX" "$CY" > /dev/null
+  sleep 0.8
+  hold true false
+  measure overlay-gesture-back "BLOCKED touch \(overlay\)" "TARGET (back|destroyed)" swipeback
+  unhold
+  if [ "$SDK" -ge 34 ]; then
+    launch_target > /dev/null
+    sh_ input tap "$CX" "$CY" > /dev/null
+    sleep 0.8
+    hold false true
+    measure filter-gesture-back "BLOCKED touch \(touchscreen filter\)" "TARGET (back|destroyed)" swipeback
+    unhold
+  fi
+  shot touch-end
+else
+  result touch-measurements INCONCLUSIVE "test window was not detected as a pop-up: $(brief 'FLOATING|TARGET')"
+fi
+
+# Leave nothing floating: resume closing and make sure the leftover test window gets closed.
+mark
+dbg --es cmd resume
+if since | grep -q "TARGET destroyed" || wait_since "RESULT closed|TARGET destroyed|pop-up window gone" 15; then
+  result cleanup-close INFO "$(brief 'RESULT|step:')"
+fi
+finish

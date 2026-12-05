@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pop-up Closer</string>
+    <string name="a11y_description">Closes apps that are opened in a pop-up view (floating window) by pressing the window\'s close (X) button. It reads the window list and the controls around each pop-up\'s top bar, and briefly blocks touches while it closes one. It does not read or store anything else.</string>
+</resources>

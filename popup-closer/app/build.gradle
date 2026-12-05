@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.wittle.popupcloser'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'dev.wittle.popupcloser'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    // One fixed key (committed on purpose) so every build -- local or CI --
+    // can be installed as an update over the previous one. This matters because
+    // an app that is an active device admin cannot be uninstalled until the
+    // admin is deactivated.
+    signingConfigs {
+        shared {
+            storeFile rootProject.file('keystore/popupcloser.jks')
+            storePassword 'popupcloser'
+            keyAlias 'popupcloser'
+            keyPassword 'popupcloser'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.shared
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
