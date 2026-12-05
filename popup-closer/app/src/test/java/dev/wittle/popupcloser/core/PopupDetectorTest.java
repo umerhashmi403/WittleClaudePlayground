@@ -261,6 +261,15 @@ public class PopupDetectorTest {
         assertNull(a.close);
     }
 
+    @Test public void appNotRespondingDialogCloseAppIsNeverPressed() {
+        WinSnap p = popup(2, "com.b");
+        WinSnap anr = WinSnap.app(3, "android", new Box(70, 500, 1010, 1420));
+        anr.add(NodeSnap.of("android:id/aerr_close", "", "Close app", new Box(100, 560, 1000, 690), true));
+        PopupDetector.Analysis a = PopupDetector.analyze(p, list(fullscreen(1, "com.a"), p, anr), phone());
+        assertNull(a.close);
+        assertFalse(a.actionable());
+    }
+
     @Test public void notificationShadeMakesScreenBusy() {
         WinSnap shade = WinSnap.of(3, WinSnap.TYPE_SYSTEM, "com.android.systemui", new Box(0, 0, 1080, 2400));
         assertTrue(PopupDetector.screenBusy(list(fullscreen(1, "com.a"), shade), phone()));

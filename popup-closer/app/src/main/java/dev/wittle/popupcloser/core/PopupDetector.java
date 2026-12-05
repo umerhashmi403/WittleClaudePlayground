@@ -154,6 +154,8 @@ public final class PopupDetector {
         if (other.type == WinSnap.TYPE_ACCESSIBILITY_OVERLAY || other.type == WinSnap.TYPE_INPUT_METHOD
                 || other.type == WinSnap.TYPE_MAGNIFICATION_OVERLAY) return false;
         if (other.bounds.area() >= s.area() / 2) return false;
+        // System-server dialogs ("X isn't responding": Close app / Wait) are never caption bars.
+        if (other.pkg.equals("android") && other.bounds.h() > s.dp(160)) return false;
         boolean systemish = other.type == WinSnap.TYPE_SYSTEM
                 || (other.type == WinSnap.TYPE_APPLICATION && (other.pkg.equals("android")
                 || other.pkg.equals("com.android.systemui")));
