@@ -129,13 +129,13 @@ emergency apps.
 
 See `AUDIT.md` for findings and the full test inventory.
 
-- **Local:** `./gradlew :app:testDebugUnitTest`. That's 90 JUnit/Robolectric tests, no device
+- **Local:** `./gradlew :app:testDebugUnitTest`. That's 92 JUnit/Robolectric tests, no device
   needed.
 - **Emulator:** `ci/e2e.sh` runs 13 end-to-end scenarios on a booted emulator. It installs
   `apks/app-debug.apk`, `apks/testtarget.apk` and `apks/testother.apk`.
-- **GitHub Actions:** `.github/workflows/ci.yml` runs build, unit tests and lint, then the
-  emulator suite on API 34 and 35. It runs on every push, or manually via *Run workflow*
-  (you can pick the API levels).
+- **GitHub Actions:** `.github/workflows/idle-kick.yml` (at the repo root) runs build, unit tests
+  and lint, then the emulator suite. It runs on every push that touches `idle-kick/` (API 35), or
+  manually via *Run workflow* (default API 34, 35 and 36).
 
 The signing key is **not** in git (`.gitignore`). CI signs with a throwaway debug key, so
 CI-built APKs can't be installed over your phone's copy. Build release APKs for the phone

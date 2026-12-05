@@ -167,6 +167,34 @@ public class KickServiceTest {
     }
 
     @Test
+    public void lockedAppHiddenFromWindowListByTheShadeStillCountsAsInFront() {
+        // What the API 35 emulator really does: once the shade is fully down, the app window
+        // behind it disappears from getWindows() entirely.
+        TestEnv.addRule(T, 30, 3_600_000);
+        windows(app(T, 1), statusBar());
+        svc.evaluate();
+        at(5_000);
+        windows(expandedShade());
+        at(10_000);
+        assertFalse(kicked());
+        svc.onTouchStart(TestEnv.touch(REAL));        // touching the shade buys nothing
+        at(16_000);
+        assertTrue(kicked());
+        assertEquals(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE, (int) actions().get(0));
+        assertEquals(1, Util.coveredTouches);
+    }
+
+    @Test
+    public void shadeOverAnUnlockedAppDoesNotLockAnything() {
+        TestEnv.addRule(T, 30, 3_600_000);
+        windows(app(OTHER, 1));
+        svc.evaluate();
+        windows(expandedShade());
+        at(60_000);
+        assertFalse(kicked());
+    }
+
+    @Test
     public void touchesOnTheShadeDoNotCount() {
         TestEnv.addRule(T, 30, 3_600_000);
         windows(app(T, 1), expandedShade());

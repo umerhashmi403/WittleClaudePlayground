@@ -19,6 +19,7 @@ correctness, bypasses, Android-version pitfalls, data loss and security.
 | 5 | Medium | **False "shade is covering" detection.** An app window whose package couldn't be read was skipped. A big focused system window *under* it then looked like it was on top, so real touches were ignored and you'd be kicked while using the app. | Track "passed the top app window" separately from "identified its package". | `KickServiceTest.bigSystemWindowBelowAnUnreadableAppWindowIsNotCovering`. A mutation check confirmed it fails on the old code |
 | 6 | Low | Duration fields could overflow: a huge number wrapped around in `amount × unit`. | The number is bounds-checked before multiplying. | `UiAndWiringTest` (2 tests) |
 | 7 | Low | The idle logic used `0` to mean "no shared-screen timer yet". That's only wrong if the clock reads exactly 0, which never happens on a phone, but the tests caught it. | Uses a proper sentinel. | `IdleLogicTest` (3 tests) |
+| 9 | High | **Locked app wasn't enforced while the shade was pulled down.** Found by the first emulator run. With the shade fully down, Android removes the app behind it from the accessibility window list, so the enforcer saw no app in front. You could open Renshuu, pull the shade down and idle forever. The shade *detection* itself worked. | While the shade covers the screen, the last app seen in front still counts as in front (it stays resumed underneath). | `KickServiceTest.lockedAppHiddenFromWindowListByTheShadeStillCountsAsInFront` (reproduces the emulator's window list), e2e *Behind the notification shade* |
 | 8 | Doc | **Wrong claim about the backup enforcer.** The backup's touch watcher is an app overlay, which Android layers *below* the keyboard, status bar, shade and nav bar. It never hears about touches on those. So in backup mode, **typing on the keyboard doesn't count as a touch**, and neither do shade taps. I had written that shade taps count. | Corrected in the README and code comments. A behaviour limit, not fixable without accessibility. | — |
 
 Also added: logging (kicks, mode changes, rule changes; every touch in debug builds only), test
@@ -54,14 +55,14 @@ first five:
 
 ## Test inventory
 
-**Local** (`./gradlew :app:testDebugUnitTest`): **90 tests, all passing.** Robolectric 4.18.1, API 34.
+**Local** (`./gradlew :app:testDebugUnitTest`): **92 tests, all passing.** Robolectric 4.18.1, API 34.
 
 | Suite | Tests | What |
 |---|---|---|
 | IdleLogicTest | 13 | Idle clock, warning, kick timing, shared screen, held finger, reset |
 | RulesTest | 24 | Countdown, expiry, restarts, reboot credit/no credit, clock-tamper attack, stricter-only edits, no remove API, parsing |
 | RuleReceiverTest | 11 | Key required, caps, unknown/never-lockable packages, bad input |
-| KickServiceTest | 16 | Window classification (front/shade/PiP/split/tiny/system dialogs), real vs injected touches, screen off/lock, expiry, warning pill, overlay flags |
+| KickServiceTest | 18 | Window classification (front/shade/PiP/split/tiny/system dialogs), real vs injected touches, screen off/lock, expiry, warning pill, overlay flags |
 | GuardServiceTest | 11 | Status modes, heartbeat, notification, backup kick, touches, paused app, overlay alpha, sticky restart |
 | UiAndWiringTest | 14 | Main screen, +Time/Shorter-idle dialogs (incl. refusal and overflow), picker (lockable only, create, add-apps), no remove/cancel controls, wake/boot/job, device admin, manifest |
 | SmokeTest | 1 | Robolectric sanity |

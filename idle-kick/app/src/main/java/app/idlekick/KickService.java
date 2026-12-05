@@ -55,6 +55,8 @@ public class KickService extends AccessibilityService {
     private boolean evalPosted;
     private long lastGuardCheck;
     private String lastTop;
+    /** Last app seen in front; used while the pulled-down shade hides it from the window list. */
+    private String appUnderShade;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -206,6 +208,16 @@ public class KickService extends AccessibilityService {
         }
         if (Build.VERSION.SDK_INT < 33) for (AccessibilityWindowInfo w : ws) w.recycle();
 
+        // When the shade is fully down, Android drops the app behind it from the window list
+        // (verified on the API 35 emulator). It's still resumed underneath, so keep treating the
+        // last app we saw as the one in front, which keeps its idle clock running.
+        if (topPkg != null) {
+            appUnderShade = topPkg;
+        } else if (bigSystemOnTop) {
+            topPkg = appUnderShade;
+        } else {
+            appUnderShade = null;
+        }
         if (covered != bigSystemOnTop) Util.debug("covered=" + bigSystemOnTop);
         covered = bigSystemOnTop;
         if (!java.util.Objects.equals(topPkg, lastTop)) {
