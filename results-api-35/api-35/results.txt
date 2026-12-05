@@ -1,0 +1,26 @@
+environment | INFO | sdk=35 screen=1080x2400 device=sdk_gphone64_x86_64
+service-connects | PASS | service connected (sdk 35, Google sdk_gphone64_x86_64) 
+device-admin | PASS | Success: Active admin set to component dev.wittle.popupcloser/.AdminReceiver
+close-settings-freeform | PASS | BLOCK on overlay=true touchscreenFilter=true limit=5000ms   step: click close com.android.systemui:id/close_window "Close" [749,674][833,758] ok=true RESULT closed pop-up com.android.settings in 2262 ms (last step: click close com.android.systemui:id/close_window "Close" [749,674][833,758] ok=true)  || detected: FLOATING com.android.settings bounds=[269,661][846,1741] focused=true actionable=true close=true handle=false evidence=[caption-control-id com.android.systemui:id/minimize_window, caption-control-id com.android.systemui:id/maximize_window, caption-control-id com.android.systemui:id/close_window, system-close com.android.systemui:id/close_window in win#12, caption-window win#12 [269,661][846,771]] 
+close-test-window-freeform | PASS | BLOCK on overlay=true touchscreenFilter=true limit=5000ms   step: click close com.android.systemui:id/close_window "Close" [749,674][833,758] ok=true RESULT closed pop-up dev.wittle.popupcloser in 1077 ms (last step: click close com.android.systemui:id/close_window "Close" [749,674][833,758] ok=true)  || detected: FLOATING dev.wittle.popupcloser bounds=[269,661][846,1741] focused=true actionable=false close=false handle=false evidence=[] SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog) 
+close-test-window-launchbounds | FAIL | window never detected as a pop-up: TARGET created inMultiWindow=false  |   * Task{7d27b22 #12 type=standard A=10209:dev.wittle.popupcloser.test U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}   * Task{eae3d19 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}     * Task{854e0ca #7 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequest
+close-test-window-launchbounds | INFO | (not a core test: launch bounds did not open a pop-up here)
+dialog-left-alone | PASS | FLOATING dev.wittle.popupcloser bounds=[120,1026][960,1375] focused=true actionable=false close=false handle=false evidence=[] SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog) 
+real-touch-device | INFO | dev=/dev/input/event2 maxX=32767 maxY=32767 usable=1
+baseline-user-tap | LEAKED | TARGET touch at 540,1020 
+overlay-user-tap-content | BLOCKED | BLOCKED touch (overlay) at 540,1020 
+overlay-user-tap-caption | BLOCKED | BLOCKED touch (overlay) at 540,612 
+overlay-user-drag-caption | BLOCKED | BLOCKED touch (overlay) at 540,612 
+filter-user-tap-content | BLOCKED | BLOCKED touch (touchscreen filter) at 540,1020 
+filter-injected-adb-tap | LEAKED | TARGET touch at 540,1020 
+own-tap-through-blocker | PASS | overlay=true filter=true
+default-layers-user-tap | BLOCKED | BLOCKED touch (touchscreen filter) at 540,1020 
+baseline-3button-back | LEAKED | TARGET back TARGET destroyed 
+overlay-3button-back | BLOCKED | BLOCKED touch (overlay) at 190,655 
+filter-3button-back | BLOCKED | BLOCKED touch (touchscreen filter) at 190,655 
+navigation-mode | INFO | navigation_mode=2
+baseline-gesture-back | INCONCLUSIVE | neither target nor blocker saw it
+overlay-gesture-back | LEAKED | BLOCKED touch (overlay) at 2,1200 TARGET back TARGET destroyed 
+filter-gesture-back | BLOCKED | BLOCKED touch (touchscreen filter) at 2,1200 
+cleanup-close | INFO |   step: click close com.android.systemui:id/close_window "Close" [756,705][840,789] ok=true RESULT closed pop-up dev.wittle.popupcloser in 668 ms (last step: click close com.android.systemui:id/close_window "Close" [756,705][840,789] ok=true) 
+core failures: 0

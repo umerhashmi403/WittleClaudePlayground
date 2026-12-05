@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.wittle.popupcloser.core.PopupDetectorTest" tests="32" skipped="0" failures="0" errors="0" timestamp="2026-12-05T01:43:32.591Z" hostname="runnervm5g69j" time="0.059">
+  <properties/>
+  <testcase name="closeAppLabelInsideTheAppIsNotTrusted" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.014"/>
+  <testcase name="threeWaySplitTilesAreNotFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.007"/>
+  <testcase name="systemUiCaptionWindowCloseIsFound" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="notificationShadeMakesScreenBusy" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="youtubeClosedCaptionButtonIsNotCaptionOrClose" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="popupOverFullscreenIsFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="popupWithEqualSideMarginsMatchingNoInsetIsFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="pipIsNotFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="permissionDialogIsNotActionable" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="portraitSplitScreenIsNotFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="samsungStyleHandleOnlyGivesHandleTarget" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.002"/>
+  <testcase name="landscapeSplitScreenIsNotFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="aospDecorCaptionCloseIsFound" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="prefersSystemCloseOverAppClose" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="systemCaptionWithCloseAppNameLabelIsFound" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="closeLabels" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="bottomSheetIsNotFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="unlabelledSystemBarOnTopEdgeIsCaptionWindow" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="appNotRespondingDialogCloseAppIsNeverPressed" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="captionWindowAloneDoesNotOverrideExcludedPackage" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="captionDescriptions" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="cornerParkedPopupIsStillFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="popupOverSplitScreenIsFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="closeFarFromTopEdgeIsIgnored" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="fullscreenAppIsNotFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="multiInstancePopupOfSameAppIsActionableWithCaptionEvidence" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <testcase name="tinyWindowIgnored" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="excludedPackageWithGenericCloseIsNotActionable" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="legacyInsetFullscreenIsNotFloating" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="closeExposedAsCustomActionOnCaption" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.002"/>
+  <testcase name="statusBarIsNotCaptionWindow" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.0"/>
+  <testcase name="appDialogWithTopCloseButtonIsNotActionable" classname="dev.wittle.popupcloser.core.PopupDetectorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

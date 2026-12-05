@@ -1,0 +1,5 @@
+[e2e] SDK=30 screen=1080x2400 release=11
+Performing Streamed Install
+Success
+[e2e] rebooting so freeform support takes effect
+[e2e] collecting logs

@@ -1,0 +1,159 @@
+--------- beginning of main
+I/PopupCloser( 2330): MARK-26336-85
+I/PopupCloser( 2487): service connected (sdk 36, Google sdk_gphone64_x86_64)
+I/PopupCloser( 2487): device admin enabled
+I/PopupCloser( 2487): DEBUG ok pause
+I/PopupCloser( 2487): FLOATING com.android.settings bounds=[277,628][854,1708] focused=true actionable=true close=true handle=false evidence=[caption-control-id com.android.systemui:id/minimize_window, caption-control-id com.android.systemui:id/maximize_window, caption-control-id com.android.systemui:id/close_window, system-close com.android.systemui:id/close_window in win#4, caption-window win#4 [277,628][854,738]]
+I/PopupCloser( 2487): DUMP last-seen (15175 chars)
+I/PopupCloser( 2487): pop-up window gone: com.android.settings
+I/PopupCloser( 2487): DEBUG ok resume
+I/PopupCloser( 2487): DEBUG ok pause
+I/PopupCloser( 3607): MARK-2808-122
+I/PopupCloser( 2487): FLOATING com.android.settings bounds=[269,661][846,1741] focused=true actionable=true close=true handle=false evidence=[caption-control-id com.android.systemui:id/minimize_window, caption-control-id com.android.systemui:id/maximize_window, caption-control-id com.android.systemui:id/close_window, system-close com.android.systemui:id/close_window in win#14, caption-window win#14 [269,661][846,771]]
+I/PopupCloser( 2487): DUMP last-seen (15319 chars)
+I/PopupCloser( 2487): DUMP close-settings-freeform (18908 chars)
+I/PopupCloser( 2487): manual dump 'close-settings-freeform': 1 floating window(s)
+I/PopupCloser( 2487): DEBUG ok dump
+I/PopupCloser( 2487): DEBUG ok resume
+I/PopupCloser( 2487): CLOSING com.android.settings
+I/PopupCloser( 2487): BLOCK on overlay=true touchscreenFilter=true limit=5000ms
+I/PopupCloser( 2487):   step: click close com.android.systemui:id/close_window [749,674][833,758] ok=true
+I/PopupCloser( 2487): RESULT closed pop-up com.android.settings in 4526 ms (last step: click close com.android.systemui:id/close_window [749,674][833,758] ok=true)
+I/PopupCloser( 2487): BLOCK off after 5227 ms
+I/PopupCloser( 2487): DEBUG ok pause
+I/PopupCloser( 4083): MARK-20897-141
+I/PopupCloser( 2487): TARGET created inMultiWindow=true
+I/PopupCloser( 2487): FLOATING dev.wittle.popupcloser bounds=[269,661][846,1741] focused=true actionable=false close=false handle=false evidence=[]
+I/PopupCloser( 2487): DUMP last-seen (949 chars)
+I/PopupCloser( 2487): SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 2487): DUMP close-test-window-freeform (5464 chars)
+I/PopupCloser( 2487): manual dump 'close-test-window-freeform': 1 floating window(s)
+I/PopupCloser( 2487): DEBUG ok dump
+I/PopupCloser( 2487): DEBUG ok resume
+I/PopupCloser( 2487): CLOSING dev.wittle.popupcloser
+I/PopupCloser( 2487): BLOCK on overlay=true touchscreenFilter=true limit=5000ms
+I/PopupCloser( 2487):   step: click close com.android.systemui:id/close_window [749,674][833,758] ok=true
+I/PopupCloser( 2487): RESULT closed pop-up dev.wittle.popupcloser in 1344 ms (last step: click close com.android.systemui:id/close_window [749,674][833,758] ok=true)
+I/PopupCloser( 2487): BLOCK off after 1490 ms
+I/PopupCloser( 2487): TARGET destroyed
+I/PopupCloser( 2487): DEBUG ok pause
+I/PopupCloser( 4353): MARK-23401-155
+I/PopupCloser( 2487): test pop-up launched with bounds [135,600][945,1440]
+I/PopupCloser( 2487): TARGET created inMultiWindow=false
+I/PopupCloser( 2487): DEBUG ok resume
+I/PopupCloser( 4848): MARK-9516-185
+I/PopupCloser( 2487): DIALOG created
+I/PopupCloser( 2487): FLOATING dev.wittle.popupcloser bounds=[120,1026][960,1375] focused=true actionable=false close=false handle=false evidence=[]
+I/PopupCloser( 2487): DUMP last-seen (993 chars)
+I/PopupCloser( 2487): SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 2487): pop-up window gone: dev.wittle.popupcloser
+I/PopupCloser( 2487): DIALOG destroyed
+I/PopupCloser( 2487): DEBUG ok pause
+I/PopupCloser( 4972): MARK-13842-197
+I/PopupCloser( 2487): TARGET destroyed
+I/PopupCloser( 2487): TARGET created inMultiWindow=true
+I/PopupCloser( 2487): FLOATING dev.wittle.popupcloser bounds=[135,600][945,1440] focused=true actionable=false close=false handle=false evidence=[]
+I/PopupCloser( 2487): DUMP last-seen (949 chars)
+I/PopupCloser( 2487): SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 5001): MARK-9322-201
+I/PopupCloser( 2487): TARGET touch at 540,1020
+I/PopupCloser( 2487): BLOCK on overlay=true touchscreenFilter=false limit=9000ms
+I/PopupCloser( 2487): DEBUG ok hold
+I/PopupCloser( 5030): MARK-31574-206
+I/PopupCloser( 2487): BLOCKED touch (overlay) at 540,1020
+I/PopupCloser( 5048): MARK-12518-209
+I/PopupCloser( 2487): BLOCKED touch (overlay) at 540,612
+I/PopupCloser( 5067): MARK-22066-211
+I/PopupCloser( 2487): BLOCKED touch (overlay) at 540,612
+I/PopupCloser( 2487): BLOCK auto-release after 9000 ms
+I/PopupCloser( 2487): BLOCK off after 9015 ms
+I/PopupCloser( 2487): DEBUG ok reset
+I/PopupCloser( 2487): BLOCK on overlay=false touchscreenFilter=true limit=9000ms
+I/PopupCloser( 2487): DEBUG ok hold
+I/PopupCloser( 5130): MARK-22468-218
+I/PopupCloser( 2487): BLOCKED touch (touchscreen filter) at 540,1020
+I/PopupCloser( 5150): MARK-571-220
+I/PopupCloser( 2487): TARGET touch at 540,1020
+I/PopupCloser( 2487): BLOCK off after 6767 ms
+I/PopupCloser( 2487): DEBUG ok reset
+I/PopupCloser( 2487): BLOCK on overlay=true touchscreenFilter=true limit=9000ms
+I/PopupCloser( 2487): DEBUG ok hold
+I/PopupCloser( 5171): MARK-19661-226
+I/PopupCloser( 2487): debug self-tap at 540,1020
+I/PopupCloser( 2487): DEBUG ok selftap
+I/PopupCloser( 2487): TARGET touch at 540,1020
+I/PopupCloser( 5181): MARK-4385-230
+I/PopupCloser( 2487): BLOCKED touch (touchscreen filter) at 540,1020
+I/PopupCloser( 2487): BLOCK off after 8180 ms
+I/PopupCloser( 2487): DEBUG ok reset
+I/PopupCloser( 2487): DUMP navbar (5387 chars)
+I/PopupCloser( 2487): manual dump 'navbar': 1 floating window(s)
+I/PopupCloser( 2487): DEBUG ok dump
+I/PopupCloser( 2487): TARGET touch at 540,1020
+I/PopupCloser( 5288): MARK-21242-235
+I/PopupCloser( 2487): TARGET back
+I/PopupCloser( 2487): pop-up window gone: dev.wittle.popupcloser
+I/PopupCloser( 2487): TARGET destroyed
+I/PopupCloser( 5511): MARK-3932-238
+I/PopupCloser( 2487): TARGET created inMultiWindow=true
+I/PopupCloser( 2487): FLOATING dev.wittle.popupcloser bounds=[269,661][846,1741] focused=true actionable=true close=true handle=false evidence=[caption-control-id com.android.systemui:id/minimize_window, caption-control-id com.android.systemui:id/maximize_window, caption-control-id com.android.systemui:id/close_window, system-close com.android.systemui:id/close_window in win#32, caption-window win#32 [269,661][846,771]]
+I/PopupCloser( 2487): DUMP last-seen (1797 chars)
+I/PopupCloser( 2487): TARGET touch at 557,1201
+I/PopupCloser( 2487): BLOCK on overlay=true touchscreenFilter=false limit=9000ms
+I/PopupCloser( 2487): DEBUG ok hold
+I/PopupCloser( 5556): MARK-25404-244
+I/PopupCloser( 2487): BLOCKED touch (overlay) at 190,655
+I/PopupCloser( 2487): BLOCK off after 4372 ms
+I/PopupCloser( 2487): DEBUG ok reset
+I/PopupCloser( 5579): MARK-27051-248
+I/PopupCloser( 2487): TARGET touch at 557,1201
+I/PopupCloser( 2487): BLOCK on overlay=false touchscreenFilter=true limit=9000ms
+I/PopupCloser( 2487): DEBUG ok hold
+I/PopupCloser( 5704): MARK-10765-268
+I/PopupCloser( 2487): BLOCKED touch (touchscreen filter) at 190,655
+I/PopupCloser( 2487): BLOCK off after 4329 ms
+I/PopupCloser( 2487): DEBUG ok reset
+I/PopupCloser( 5727): MARK-7722-272
+I/PopupCloser( 2487): TARGET destroyed
+I/PopupCloser( 2487): TARGET created inMultiWindow=true
+I/PopupCloser( 2487): pop-up window gone: dev.wittle.popupcloser
+I/PopupCloser( 2487): FLOATING dev.wittle.popupcloser bounds=[269,661][846,1741] focused=true actionable=true close=true handle=false evidence=[caption-control-id com.android.systemui:id/minimize_window, caption-control-id com.android.systemui:id/maximize_window, caption-control-id com.android.systemui:id/close_window, system-close com.android.systemui:id/close_window in win#32, caption-window win#32 [269,661][846,771]]
+I/PopupCloser( 2487): DUMP last-seen (1692 chars)
+I/PopupCloser( 5869): MARK-12854-295
+I/PopupCloser( 2487): TARGET touch at 557,1201
+I/PopupCloser( 6034): MARK-20985-313
+I/PopupCloser( 2487): pop-up window gone: dev.wittle.popupcloser
+I/PopupCloser( 6158): MARK-16643-319
+I/PopupCloser( 2487): FLOATING dev.wittle.popupcloser bounds=[269,661][846,1741] focused=true actionable=false close=false handle=false evidence=[]
+I/PopupCloser( 2487): DUMP last-seen (844 chars)
+I/PopupCloser( 2487): SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 2487): TARGET touch at 557,1201
+I/PopupCloser( 2487): BLOCK on overlay=true touchscreenFilter=false limit=9000ms
+I/PopupCloser( 2487): DEBUG ok hold
+I/PopupCloser( 6226): MARK-28599-325
+I/PopupCloser( 2487): BLOCKED touch (overlay) at 2,1200
+I/PopupCloser( 2487): TARGET back
+I/PopupCloser( 2487): TARGET destroyed
+I/PopupCloser( 2487): pop-up window gone: dev.wittle.popupcloser
+I/PopupCloser( 2487): BLOCK off after 5720 ms
+I/PopupCloser( 2487): DEBUG ok reset
+I/PopupCloser( 6292): MARK-24764-330
+I/PopupCloser( 2487): TARGET created inMultiWindow=true
+I/PopupCloser( 2487): FLOATING dev.wittle.popupcloser bounds=[276,692][853,1772] focused=true actionable=false close=false handle=false evidence=[]
+I/PopupCloser( 2487): DUMP last-seen (753 chars)
+I/PopupCloser( 2487): SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 2487): TARGET touch at 564,1232
+I/PopupCloser( 2487): BLOCK on overlay=false touchscreenFilter=true limit=9000ms
+I/PopupCloser( 2487): DEBUG ok hold
+I/PopupCloser( 6328): MARK-21267-336
+I/PopupCloser( 2487): BLOCKED touch (touchscreen filter) at 2,1200
+I/PopupCloser( 2487): BLOCK off after 5412 ms
+I/PopupCloser( 2487): DEBUG ok reset
+I/PopupCloser( 6399): MARK-6795-342
+I/PopupCloser( 2487): DEBUG ok resume
+I/PopupCloser( 2487): CLOSING dev.wittle.popupcloser
+I/PopupCloser( 2487): BLOCK on overlay=true touchscreenFilter=true limit=5000ms
+I/PopupCloser( 2487):   step: click close com.android.systemui:id/close_window [756,705][840,789] ok=true
+I/PopupCloser( 2487): TARGET destroyed
+I/PopupCloser( 2487): RESULT closed pop-up dev.wittle.popupcloser in 452 ms (last step: click close com.android.systemui:id/close_window [756,705][840,789] ok=true)
+I/PopupCloser( 2487): BLOCK off after 1169 ms

@@ -1,0 +1,63 @@
+--------- beginning of system
+--------- beginning of main
+--------- beginning of kernel
+I/PopupCloser( 3217): MARK-12541-75
+I/PopupCloser( 3234): service connected (sdk 30, Google sdk_gphone_x86_64)
+I/PopupCloser( 3234): device admin enabled
+I/PopupCloser( 3234): DEBUG ok pause
+I/PopupCloser( 3234): DEBUG ok resume
+I/PopupCloser( 3234): DEBUG ok pause
+I/PopupCloser( 5406): MARK-18362-123
+I/PopupCloser( 3234): FLOATING  bounds=[135,600][945,1800] focused=true actionable=false close=false handle=false evidence=[]
+I/PopupCloser( 3234): DUMP last-seen (634 chars)
+I/PopupCloser( 3234): SKIP : no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 3234): pop-up window gone: 
+I/PopupCloser( 3234): FLOATING com.android.settings bounds=[135,600][945,1800] focused=true actionable=true close=true handle=false evidence=[caption-control-id android:id/maximize_window, caption-control-id android:id/close_window, system-close android:id/close_window in win#12]
+I/PopupCloser( 3234): DUMP last-seen (12626 chars)
+I/PopupCloser( 3234): DUMP close-settings-freeform (16639 chars)
+I/PopupCloser( 3234): manual dump 'close-settings-freeform': 1 floating window(s)
+I/PopupCloser( 3234): DEBUG ok dump
+I/PopupCloser( 3234): DEBUG ok resume
+I/PopupCloser( 3234): CLOSING com.android.settings
+I/PopupCloser( 3234): BLOCK on overlay=true touchscreenFilter=false limit=5000ms
+I/PopupCloser( 3234):   step: click close android:id/close_window "Close" [848,613][932,697] ok=true
+I/PopupCloser( 3234):   step: tap close at 890,655
+I/PopupCloser( 3234): SKIP : no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 3234): BLOCK off after 1503 ms
+I/PopupCloser( 3234): RESULT closed pop-up com.android.settings in 1782 ms (last step: tap close at 890,655)
+I/PopupCloser( 3234): DEBUG ok pause
+I/PopupCloser( 5558): MARK-31854-138
+I/PopupCloser( 3234): TARGET created inMultiWindow=true
+I/PopupCloser( 3234): TARGET destroyed
+I/PopupCloser( 3234): TARGET created inMultiWindow=true
+I/PopupCloser( 3234): FLOATING dev.wittle.popupcloser bounds=[135,600][945,1800] focused=true actionable=true close=true handle=false evidence=[caption-control-id android:id/maximize_window, caption-control-id android:id/close_window, system-close android:id/close_window in win#16]
+I/PopupCloser( 3234): DUMP last-seen (1473 chars)
+I/PopupCloser( 3234): DUMP close-test-window-freeform (5480 chars)
+I/PopupCloser( 3234): manual dump 'close-test-window-freeform': 1 floating window(s)
+I/PopupCloser( 3234): DEBUG ok dump
+I/PopupCloser( 3234): DEBUG ok resume
+I/PopupCloser( 3234): CLOSING dev.wittle.popupcloser
+I/PopupCloser( 3234): BLOCK on overlay=true touchscreenFilter=false limit=5000ms
+I/PopupCloser( 3234):   step: click close android:id/close_window "Close" [848,613][932,697] ok=true
+I/PopupCloser( 3234):   step: tap close at 890,655
+I/PopupCloser( 3234): TARGET touch at 890,655
+I/PopupCloser( 3234): TARGET destroyed
+I/PopupCloser( 3234): SKIP : no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 3234): BLOCK off after 1941 ms
+I/PopupCloser( 3234): RESULT closed pop-up dev.wittle.popupcloser in 2072 ms (last step: tap close at 890,655)
+I/PopupCloser( 3234): DEBUG ok pause
+I/PopupCloser( 5626): MARK-8022-148
+I/PopupCloser( 3234): test pop-up launched with bounds [135,568][945,1364]
+I/PopupCloser( 3234): TARGET created inMultiWindow=false
+I/PopupCloser( 3234): DEBUG ok resume
+I/PopupCloser( 5902): MARK-24234-171
+I/PopupCloser( 3234): DIALOG created
+I/PopupCloser( 3234): FLOATING dev.wittle.popupcloser bounds=[120,994][960,1343] focused=true actionable=false close=false handle=false evidence=[]
+I/PopupCloser( 3234): DUMP last-seen (966 chars)
+I/PopupCloser( 3234): SKIP dev.wittle.popupcloser: no pop-up caption evidence (could be a dialog)
+I/PopupCloser( 3234): DIALOG destroyed
+I/PopupCloser( 3234): pop-up window gone: dev.wittle.popupcloser
+I/PopupCloser( 3234): DEBUG ok pause
+I/PopupCloser( 5951): MARK-980-183
+I/PopupCloser( 6066): MARK-32587-201
+I/PopupCloser( 3234): DEBUG ok resume
