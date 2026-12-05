@@ -35,7 +35,6 @@ import android.widget.TextView;
 final class TouchBlocker {
     static final long MAX_BLOCK_MS = 5000;
     static final long COOLDOWN_MS = 4000;
-    static final long HOLE_MS = 300;
     /** Touchscreen claiming is only attempted where the platform documents it (Android 15+). */
     static final int FILTER_MIN_SDK = 35;
 
@@ -107,24 +106,35 @@ final class TouchBlocker {
                 + (timedOut ? " (cooldown " + COOLDOWN_MS + " ms)" : ""));
     }
 
+    /** This app's own gesture; must call {@code done} once the gesture has completed or been cancelled. */
+    interface HoleAction {
+        void run(Runnable done);
+    }
+
     /**
-     * Runs {@code action} (which dispatches this app's own gesture) through a short pass-through window: injected
-     * gestures are hit-tested like real touches, so they would otherwise land on our own overlay.
+     * Runs {@code action} (which dispatches this app's own gesture) through a pass-through gap: injected gestures
+     * are hit-tested like real touches, so they would otherwise land on our own overlay. Switching the touchscreen
+     * claim off makes the system rebuild its accessibility input filter, which cancels any gesture in flight, so
+     * the gesture starts only after a settling delay and the gap stays open until the gesture reports back.
      */
-    void withHole(Runnable action) {
+    void withHole(HoleAction action) {
         if (!shown) {
-            action.run();
+            action.run(() -> { });
             return;
         }
         holes++;
         setTouchable(false);
         setFilter(false);
-        h.postDelayed(action, 90);
-        h.postDelayed(() -> {
+        final boolean[] closed = {false};
+        final Runnable close = () -> {
+            if (closed[0]) return;
+            closed[0] = true;
             if (--holes > 0 || !shown) return;
             setTouchable(true);
             if (useFilter) setFilter(true);
-        }, 90 + HOLE_MS);
+        };
+        h.postDelayed(() -> action.run(() -> h.postDelayed(close, 150)), 250);
+        h.postDelayed(close, 2000); // safety net if the gesture never reports back
     }
 
     /** Called from the service's onMotionEvent while touchscreen events are claimed. */

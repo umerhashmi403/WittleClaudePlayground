@@ -84,9 +84,9 @@ public class MainActivity extends Activity {
                 + "and add Pop-up Closer to the never-sleeping apps."));
 
         col.addView(header("Test & diagnostics"));
-        col.addView(button("Open the test window", v -> openTestPopup()));
-        col.addView(text("Most phones open it full screen. Then: Recents → tap the \"Pop-up Closer test\" icon → "
-                + "Open in pop-up view. It should close within a second or two."));
+        col.addView(button("Open a test pop-up", v -> openTestPopup()));
+        col.addView(text("On Samsung this opens as a pop-up and should close within a second. If it opens full "
+                + "screen instead: Recents → tap the \"Pop-up Closer test\" icon → Open in pop-up view."));
         col.addView(button("Record screen in 5 s (open a pop-up meanwhile)", v -> {
             PopupCloserService s = PopupCloserService.instance;
             if (s == null) {

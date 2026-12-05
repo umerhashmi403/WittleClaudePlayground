@@ -332,14 +332,24 @@ public class PopupCloserService extends AccessibilityService {
     private void tap(int x, int y, Screen screen) {
         final int cx = Math.max(1, Math.min(screen.w - 2, x));
         final int cy = Math.max(1, Math.min(screen.h - 2, y));
-        blocker.withHole(() -> {
+        blocker.withHole(done -> {
             Path p = new Path();
             p.moveTo(cx, cy);
             GestureDescription g = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(p, 0, 60))
                     .build();
-            boolean dispatched = dispatchGesture(g, null, null);
-            if (!dispatched) DiagLog.log(this, "  tap dispatch refused at " + cx + "," + cy);
+            boolean dispatched = dispatchGesture(g, new GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription gd) { done.run(); }
+
+                @Override public void onCancelled(GestureDescription gd) {
+                    DiagLog.log(PopupCloserService.this, "  tap at " + cx + "," + cy + " was cancelled");
+                    done.run();
+                }
+            }, h);
+            if (!dispatched) {
+                DiagLog.log(this, "  tap dispatch refused at " + cx + "," + cy);
+                done.run();
+            }
         });
     }
 

@@ -143,6 +143,19 @@ close_test() { # name label-for-wait start-args...
   sleep 1
 }
 
+# Warm-up: the first freeform window after boot sometimes makes the emulator's SystemUI stall
+# ("System UI isn't responding"). Open and dismiss one before the real tests.
+dbg --es cmd pause
+sh_ am start --windowingMode 5 -n com.android.settings/.Settings > /dev/null
+sleep 12
+sh_ am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+sh_ am force-stop com.android.settings > /dev/null
+sh_ input keyevent KEYCODE_HOME > /dev/null
+sleep 3
+sh_ am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+dbg --es cmd resume
+sleep 2
+
 close_test close-settings-freeform com.android.settings --windowingMode 5 -n com.android.settings/.Settings
 close_test close-test-window-freeform "$PKG" --windowingMode 5 -n "$PKG/.TestTargetActivity"
 # Same window, opened the way the app's own "Open a test pop-up" button does (launch bounds).
@@ -260,7 +273,7 @@ if launch_target; then
   hold true "$FILTER"
   mark
   dbg --es cmd selftap --ei x "$CX" --ei y "$CY"
-  sleep 2
+  sleep 3
   if since | grep -q "TARGET touch"; then
     result own-tap-through-blocker PASS "overlay=true filter=$FILTER"
   else

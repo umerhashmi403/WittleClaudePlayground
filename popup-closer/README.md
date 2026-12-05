@@ -24,8 +24,16 @@ There is no anti-tamper.
 2. Open the app → **Turn on the accessibility service**. If the switch is greyed out (Android 13+):
    App info → ⋮ → **Allow restricted settings**, then turn it on.
 3. **Activate device admin**.
-4. **Open a test pop-up**: it should close by itself. If not, use **Record screen in 5 s** while a pop-up is
+4. **Open a test pop-up** (Samsung opens it as a pop-up): it should close by itself. If not, use **Record screen in 5 s** while a pop-up is
    open, then **Share diagnostics**.
+
+## Verified
+- Samsung Galaxy S24 FE (SM-S721U1), One UI 8 / Android 16: pop-up bar is a separate SystemUI window with
+  `com.android.systemui:id/close_window` ("Close <app>"); test pop-up, Settings and the app itself closed in
+  190–350 ms.
+- Emulators API 30/35/36 (CI). Touch-blocking measurements with real touchscreen input: the overlay blocks taps
+  and drags on the pop-up and the 3-button Back key but not gesture-nav Back; the Android 15+ touchscreen claim
+  blocks all of them; the app's own taps get through on both.
 
 ## Build / test
 ```
