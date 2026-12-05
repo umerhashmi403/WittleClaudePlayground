@@ -17,7 +17,8 @@ public class TestTargetActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         TextView tv = new TextView(this);
-        tv.setText("Pop-up Closer test window\n\nIf this is in a pop-up, it should close on its own.");
+        tv.setText("Pop-up Closer test window\n\nPut this window in pop-up view (Recents → its icon → "
+                + "Open in pop-up view). It should then close on its own.");
         tv.setGravity(Gravity.CENTER);
         tv.setTextSize(18);
         tv.setPadding(48, 48, 48, 48);

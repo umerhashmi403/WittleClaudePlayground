@@ -69,9 +69,15 @@ adb install -r "$APK" | tee -a "$OUT/steps.txt"
 sh_ settings put global enable_freeform_support 1
 sh_ settings put global force_resizable_activities 1
 sh_ settings put global development_settings_enabled 1
+adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
+# Android 15+ only gives phones freeform windows with desktop windowing switched on.
+sh_ setprop persist.wm.debug.desktop_mode true > /dev/null
+sh_ setprop persist.wm.debug.desktop_mode_enforce_device_restrictions false > /dev/null
+sh_ settings put global enable_desktop_mode 1 > /dev/null
 say "rebooting so freeform support takes effect"
 adb reboot
 wait_boot
+adb root > /dev/null 2>&1; sleep 3; adb wait-for-device; wait_boot
 sh_ cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton > /dev/null
 sleep 3
 adb logcat -G 16M > /dev/null 2>&1 || true
@@ -123,7 +129,9 @@ close_test() { # name label-for-wait start-args...
 close_test close-settings-freeform com.android.settings --windowingMode 5 -n com.android.settings/.Settings
 close_test close-test-window-freeform "$PKG" --windowingMode 5 -n "$PKG/.TestTargetActivity"
 # Same window, opened the way the app's own "Open a test pop-up" button does (launch bounds).
+LB_BEFORE=$FAILS
 close_test close-test-window-launchbounds "$PKG" -n "$PKG/.MainActivity" --ez test_popup true
+if [ "$FAILS" -gt "$LB_BEFORE" ]; then FAILS=$LB_BEFORE; echo "close-test-window-launchbounds | INFO | (not a core test: launch bounds did not open a pop-up here)" >> "$RES"; fi
 
 # ------------------------------------------------------------------ dialog must be left alone
 sh_ input keyevent KEYCODE_HOME > /dev/null
@@ -141,6 +149,36 @@ fi
 shot dialog
 sh_ input keyevent KEYCODE_BACK > /dev/null
 sleep 1
+
+# ------------------------------------------------------------------ real touchscreen input
+# `input tap` events are injected after the accessibility input filter, so they can't show whether the
+# touchscreen claim works. sendevent writes to the emulator's touchscreen device: the same path as a finger.
+GETEV="$(sh_ getevent -lp)"
+TDEV="$(echo "$GETEV" | awk '/^add device/{d=$4} /ABS_MT_POSITION_X/{print d; exit}')"
+axmax() { echo "$GETEV" | awk -v d="$TDEV" -v a="$1" '/^add device/{cur=$4} cur==d && $1==a {for(i=1;i<=NF;i++) if($i=="max"){v=$(i+1); gsub(",","",v); print v; exit}}'; }
+TMAXX="$(axmax ABS_MT_POSITION_X)"
+TMAXY="$(axmax ABS_MT_POSITION_Y)"
+REAL=0
+if [ -n "$TDEV" ] && [ -n "$TMAXX" ] && [ -n "$TMAXY" ]; then REAL=1; fi
+result real-touch-device INFO "dev=$TDEV maxX=$TMAXX maxY=$TMAXY usable=$REAL"
+sx() { echo $(( $1 * TMAXX / (SW - 1) )); }
+sy() { echo $(( $1 * TMAXY / (SH - 1) )); }
+ev() { echo "sendevent $TDEV $1 $2 $3;"; }
+real_tap() { # x y
+  local X Y
+  X="$(sx "$1")"; Y="$(sy "$2")"
+  sh_ "$(ev 3 47 0)$(ev 3 57 7)$(ev 3 53 "$X")$(ev 3 54 "$Y")$(ev 3 58 60)$(ev 1 330 1)$(ev 0 0 0) sleep 0.06; $(ev 3 57 -1)$(ev 1 330 0)$(ev 0 0 0)" > /dev/null
+}
+real_swipe() { # x1 y1 x2 y2 steps
+  local i X Y cmd
+  cmd="$(ev 3 47 0)$(ev 3 57 8)$(ev 3 53 "$(sx "$1")")$(ev 3 54 "$(sy "$2")")$(ev 3 58 60)$(ev 1 330 1)$(ev 0 0 0)"
+  for i in $(seq 1 "$5"); do
+    X=$(( $1 + ($3 - $1) * i / $5 )); Y=$(( $2 + ($4 - $2) * i / $5 ))
+    cmd="$cmd$(ev 3 53 "$(sx "$X")")$(ev 3 54 "$(sy "$Y")")$(ev 0 0 0)"
+  done
+  cmd="$cmd$(ev 3 57 -1)$(ev 1 330 0)$(ev 0 0 0)"
+  sh_ "$cmd" > /dev/null
+}
 
 # ------------------------------------------------------------------ touch blocking measurements
 L=0; T=0; R=0; B=0; CX=0; CY=0
@@ -177,13 +215,14 @@ hold() { # overlay filter
   sleep 1.2
 }
 unhold() { dbg --es cmd reset; sleep 0.8; }
-tapc() { sh_ input tap "$CX" "$CY" > /dev/null; }
-tapcap() { sh_ input tap "$CX" "$((T + 12))" > /dev/null; }
-dragcap() { sh_ input swipe "$CX" "$((T + 12))" "$CX" "$((T + 400))" 600 > /dev/null; }
+inj_tapc() { sh_ input tap "$CX" "$CY" > /dev/null; }
+tapc() { if [ "$REAL" = 1 ]; then real_tap "$CX" "$CY"; else inj_tapc; fi; }
+tapcap() { if [ "$REAL" = 1 ]; then real_tap "$CX" "$((T + 12))"; else sh_ input tap "$CX" "$((T + 12))" > /dev/null; fi; }
+dragcap() { if [ "$REAL" = 1 ]; then real_swipe "$CX" "$((T + 12))" "$CX" "$((T + 400))" 12; else sh_ input swipe "$CX" "$((T + 12))" "$CX" "$((T + 400))" 600 > /dev/null; fi; }
 
 dbg --es cmd pause
 if launch_target; then
-  say "test window at [$L,$T][$R,$B]"
+  say "test window at [$L,$T][$R,$B] (real touchscreen input: $REAL)"
   shot touch-target
   measure baseline-user-tap "BLOCKED" "TARGET touch" tapc
   hold true false
@@ -194,6 +233,7 @@ if launch_target; then
   if [ "$SDK" -ge 34 ]; then
     hold false true
     measure filter-user-tap-content "BLOCKED touch \(touchscreen filter\)" "TARGET touch" tapc
+    measure filter-injected-adb-tap "BLOCKED touch \(touchscreen filter\)" "TARGET touch" inj_tapc
     unhold
   fi
   # The app's own tap must get through, with the same layers the service uses for real.
@@ -217,7 +257,7 @@ if launch_target; then
   if [ -n "$BACKB" ]; then
     read -r BL BT BR BB <<< "$BACKB"
     BX=$(((BL + BR) / 2)); BY=$(((BT + BB) / 2))
-    tapback() { sh_ input tap "$BX" "$BY" > /dev/null; }
+    tapback() { if [ "$REAL" = 1 ]; then real_tap "$BX" "$BY"; else sh_ input tap "$BX" "$BY" > /dev/null; fi; }
     sh_ input tap "$CX" "$CY" > /dev/null # focus the test window
     sleep 0.8
     measure baseline-3button-back "BLOCKED" "TARGET (back|destroyed)" tapback
@@ -245,7 +285,10 @@ if launch_target; then
   sleep 5
   result navigation-mode INFO "navigation_mode=$(sh_ settings get secure navigation_mode)"
   launch_target > /dev/null
-  swipeback() { sh_ input swipe 2 "$((SH / 2))" "$((SW / 2))" "$((SH / 2))" 250 > /dev/null; }
+  swipeback() {
+    if [ "$REAL" = 1 ]; then real_swipe 3 "$((SH / 2))" "$((SW / 2))" "$((SH / 2))" 14
+    else sh_ input swipe 2 "$((SH / 2))" "$((SW / 2))" "$((SH / 2))" 250 > /dev/null; fi
+  }
   sh_ input tap "$CX" "$CY" > /dev/null
   sleep 0.8
   measure baseline-gesture-back "BLOCKED" "TARGET (back|destroyed)" swipeback

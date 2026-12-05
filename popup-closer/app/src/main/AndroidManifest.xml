@@ -18,11 +18,10 @@
             </intent-filter>
         </activity>
 
-        <!-- Test window, opened as a pop-up from the app (and by CI). -->
+        <!-- Test window. Shown in Recents (own task) so it can be put into pop-up view by hand. -->
         <activity
             android:name=".TestTargetActivity"
             android:exported="true"
-            android:excludeFromRecents="true"
             android:label="Pop-up Closer test"
             android:resizeableActivity="true"
             android:taskAffinity="dev.wittle.popupcloser.test" />
