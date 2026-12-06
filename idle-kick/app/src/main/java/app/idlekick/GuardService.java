@@ -62,6 +62,7 @@ public class GuardService extends Service {
     private View watcher;
     private Overlays.Pill pill;
     private long lastQueryWall, lastBeat;
+    private String lastBackupTop;
     private int lastCount = -1;
 
     static void start(Context c) {
@@ -174,6 +175,10 @@ public class GuardService extends Service {
                 String k = en.getKey();
                 top = k.substring(0, k.indexOf('/'));
             }
+        }
+        if (!java.util.Objects.equals(top, lastBackupTop)) {
+            Util.debug("backup top=" + top + " resumed=" + resumedAt.keySet());
+            lastBackupTop = top;
         }
         // Shared-screen check is skipped here (visibleTarget = null): usage events can't reliably
         // tell split screen apart from a stale entry, and a false kick would lock the app out.

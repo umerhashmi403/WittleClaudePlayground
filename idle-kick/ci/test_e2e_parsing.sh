@@ -9,7 +9,7 @@ source ci/e2e.sh
 bad=0
 expect() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2' want '$3'"; bad=1; fi; }
 find_touch_device >/dev/null
-expect "touch device is the first multi-touch screen" "$TOUCH_DEV" "/dev/input/event1"
+expect "touch device is multi_touch_1 even when listed after event12" "$TOUCH_DEV" "/dev/input/event1"
 expect "touch max X" "$MAXX" "1079"
 expect "touch max Y" "$MAXY" "2399"
 expect "top resumed package" "$(top_pkg)" "app.idlekick.testtarget"

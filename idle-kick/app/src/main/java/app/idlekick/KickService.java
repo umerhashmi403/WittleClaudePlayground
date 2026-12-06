@@ -55,6 +55,7 @@ public class KickService extends AccessibilityService {
     private boolean evalPosted;
     private long lastGuardCheck;
     private String lastTop;
+    private String pausedWhy = "";
     /** Last app seen in front; used while the pulled-down shade hides it from the window list. */
     private String appUnderShade;
 
@@ -166,13 +167,24 @@ public class KickService extends AccessibilityService {
 
         Map<String, Integer> lim = Rules.get(this).limits();
         if (lim.isEmpty() || !pm.isInteractive() || km.isKeyguardLocked()) {
+            String why = lim.isEmpty() ? "no rules" : !pm.isInteractive() ? "screen off" : "keyguard";
+            if (!why.equals(pausedWhy)) {
+                Util.debug("paused: " + why);
+                pausedWhy = why;
+            }
             logic.reset(now);
             covered = false;
             pill.hide();
             return;
         }
 
+        if (!pausedWhy.isEmpty()) {
+            Util.debug("resumed (was " + pausedWhy + ")");
+            pausedWhy = "";
+        }
+
         List<AccessibilityWindowInfo> ws = new ArrayList<>(getWindows());
+        StringBuilder sum = BuildConfig.DEBUG ? new StringBuilder() : null;
         ws.sort((x, y) -> Integer.compare(y.getLayer(), x.getLayer())); // top-most first
         long screen = screenArea();
 
@@ -184,6 +196,13 @@ public class KickService extends AccessibilityService {
 
         for (AccessibilityWindowInfo w : ws) {
             int type = w.getType();
+            if (sum != null) {
+                w.getBoundsInScreen(rect);
+                sum.append(' ').append(type).append(':')
+                        .append(type == AccessibilityWindowInfo.TYPE_APPLICATION ? pkgOf(w) : "-")
+                        .append(':').append((long) rect.width() * rect.height() * 100 / Math.max(1, screen))
+                        .append('%').append(w.isFocused() ? "F" : "");
+            }
             if (type == AccessibilityWindowInfo.TYPE_APPLICATION) {
                 if (!w.isInPictureInPictureMode()) sawApp = true;
                 String p = pkgOf(w);
@@ -221,7 +240,8 @@ public class KickService extends AccessibilityService {
         if (covered != bigSystemOnTop) Util.debug("covered=" + bigSystemOnTop);
         covered = bigSystemOnTop;
         if (!java.util.Objects.equals(topPkg, lastTop)) {
-            Util.debug("top=" + topPkg + " target=" + visibleTarget + " other=" + otherApp);
+            Util.debug("top=" + topPkg + " target=" + visibleTarget + " other=" + otherApp
+                    + (sum != null ? " windows=[" + sum.toString().trim() + "]" : ""));
             lastTop = topPkg;
         }
         logic.step(now, lim, topPkg, visibleTarget, otherApp);

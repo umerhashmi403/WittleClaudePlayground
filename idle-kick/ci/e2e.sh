@@ -74,29 +74,45 @@ boot_wait() {
         sleep 2
     done
     sleep 5
-    dsh input keyevent KEYCODE_WAKEUP >/dev/null
-    dsh wm dismiss-keyguard >/dev/null 2>&1 || true
+    unlock
+}
+
+unlock() {
+    dsh svc power stayon true >/dev/null 2>&1
+    for _ in 1 2 3; do
+        dsh input keyevent KEYCODE_WAKEUP >/dev/null
+        dsh wm dismiss-keyguard >/dev/null 2>&1 || true
+        dsh input keyevent 82 >/dev/null   # MENU: dismisses an insecure lock screen
+        sleep 1
+    done
     dsh input keyevent KEYCODE_HOME >/dev/null
 }
 
 # ------------------------------------------------------------------ device / app setup
 
+# The emulator has several multi-touch devices (one per possible display) and getevent lists
+# them in no fixed order: on API 34 the first one was event12, which isn't the main screen.
+# Pick "..._multi_touch_1" by name; otherwise the lowest-numbered touch device.
+touch_candidates() { # prints "dev|name|maxX|maxY" per multi-touch device
+    awk '
+      /^add device/ {dev=$4}
+      /name:/ {n=$0; sub(/^[^"]*"/, "", n); sub(/".*$/, "", n); name[dev]=n}
+      /ABS_MT_POSITION_X/ {for (i=1;i<=NF;i++) if ($i=="max") {v=$(i+1); gsub(",","",v); mx[dev]=v}}
+      /ABS_MT_POSITION_Y/ {for (i=1;i<=NF;i++) if ($i=="max") {v=$(i+1); gsub(",","",v); my[dev]=v}}
+      END {for (d in mx) print d "|" name[d] "|" mx[d] "|" my[d]}'
+}
+
 find_touch_device() {
-    local cur="" line
-    while IFS= read -r line; do
-        case "$line" in
-            "add device"*) cur=${line##* } ;;
-            *ABS_MT_POSITION_X*)
-                if [ -z "$TOUCH_DEV" ]; then
-                    TOUCH_DEV=$cur
-                    MAXX=$(echo "$line" | grep -oE 'max [0-9]+' | awk '{print $2}')
-                fi ;;
-            *ABS_MT_POSITION_Y*)
-                if [ "$cur" = "$TOUCH_DEV" ] && [ "$MAXY" = "0" ]; then
-                    MAXY=$(echo "$line" | grep -oE 'max [0-9]+' | awk '{print $2}')
-                fi ;;
-        esac
-    done < <(dsh getevent -pl 2>/dev/null)
+    local getev list pick
+    getev=$(dsh getevent -pl 2>/dev/null)
+    echo "$getev" > "$OUT/getevent.txt" 2>/dev/null || true
+    list=$(echo "$getev" | touch_candidates)
+    pick=$(echo "$list" | grep -E '\|[^|]*multi_touch_1\|' | head -1)
+    [ -n "$pick" ] || pick=$(echo "$list" | sort -t'|' -k1,1V | head -1)
+    if [ -n "$pick" ]; then
+        IFS='|' read -r TOUCH_DEV _ MAXX MAXY <<<"$pick"
+    fi
+    log "touch devices: $(echo "$list" | tr '\n' ' ')"
     log "touchscreen: dev=$TOUCH_DEV maxX=$MAXX maxY=$MAXY"
 }
 
@@ -113,10 +129,20 @@ sleep 0.06; sendevent $d 3 57 -1; sendevent $d 1 330 0; sendevent $d 0 0 0" >/de
 # Fake tap (what an auto-clicker / `input` produces).
 fake_tap() { dsh input tap 540 1200 >/dev/null; }
 
+# Reset the setting first so the freshly installed service always gets a clean bind, then wait
+# for it: on a just-booted emulator the first bind can take tens of seconds.
 enable_a11y() {
+    dsh settings delete secure enabled_accessibility_services >/dev/null
+    dsh settings put secure accessibility_enabled 0
+    sleep 1
+    adb logcat -c
     dsh settings put secure enabled_accessibility_services "$APP/$APP.KickService"
     dsh settings put secure accessibility_enabled 1
-    wait_log "accessibility enforcer connected" 20 >/dev/null
+    if ! wait_log "accessibility enforcer connected" 60 >/dev/null; then
+        log "WARNING: accessibility enforcer did not connect within 60s"
+        dsh dumpsys accessibility > "$OUT/a11y-not-connected-${SCEN// /_}.txt" 2>&1
+        return 1
+    fi
 }
 
 disable_a11y() {
@@ -148,6 +174,15 @@ add_rule() { # add_rule <pkgs> <duration> <idle_seconds> [key]
 
 launch() { dsh am start -W -n "$1/$ACT" "${@:2}" >/dev/null; sleep 1; }
 
+# add_rule, then make sure the expected enforcer has actually taken it on before the test starts.
+rule_engaged() { # rule_engaged <pkgs> <duration> <idle> <accessibility|backup>
+    add_rule "$1" "$2" "$3"
+    if ! wait_log "mode=$4 rules=" 20 >/dev/null; then
+        fail "enforcer '$4' not engaged after adding the rule"
+        return 1
+    fi
+}
+
 # ------------------------------------------------------------------ scenarios
 
 s_input_classification() {
@@ -168,7 +203,7 @@ s_input_classification() {
 s_idle_kick() {
     begin "Idle kick (accessibility)"
     fresh_install 1
-    add_rule $TGT 10m 8
+    rule_engaged $TGT 10m 8 accessibility
     launch $TGT
     check "target app in front after launch" test "$(top_pkg)" = "$TGT"
     sleep 5
@@ -183,7 +218,7 @@ s_real_taps_keep_open() {
     begin "Real taps keep it open"
     [ -n "$TOUCH_DEV" ] || { skip "no sendevent touchscreen"; return; }
     fresh_install 1
-    add_rule $TGT 10m 8
+    rule_engaged $TGT 10m 8 accessibility
     launch $TGT
     for _ in 1 2 3 4 5; do sleep 3; real_tap 500 600; done   # 15s of use, a tap every 3s
     check "no kick while tapping every 3s for 15s" bash -c "! adb logcat -d -s IdleKick:I | grep -q 'KICK pkg=$TGT'"
@@ -195,7 +230,7 @@ s_real_taps_keep_open() {
 s_fake_taps_ignored() {
     begin "Fake taps ignored"
     fresh_install 1
-    add_rule $TGT 10m 8
+    rule_engaged $TGT 10m 8 accessibility
     launch $TGT
     for _ in 1 2 3 4; do sleep 2; fake_tap; done
     check "kicked despite input-tap every 2s" wait_log "KICK pkg=$TGT" 8
@@ -205,7 +240,7 @@ s_fake_taps_ignored() {
 s_behind_shade() {
     begin "Behind the notification shade"
     fresh_install 1
-    add_rule $TGT 10m 8
+    rule_engaged $TGT 10m 8 accessibility
     launch $TGT
     dsh cmd statusbar expand-notifications
     sleep 1
@@ -219,7 +254,7 @@ s_shade_taps_ignored() {
     begin "Taps on the shade ignored"
     [ -n "$TOUCH_DEV" ] || { skip "no sendevent touchscreen"; return; }
     fresh_install 1
-    add_rule $TGT 10m 8
+    rule_engaged $TGT 10m 8 accessibility
     launch $TGT
     dsh cmd statusbar expand-notifications
     sleep 2
@@ -235,7 +270,7 @@ s_shade_taps_ignored() {
 s_pip_sharing() {
     begin "Other app's picture-in-picture"
     fresh_install 1
-    add_rule $TGT 10m 30
+    rule_engaged $TGT 10m 30 accessibility
     launch $TGT
     launch $OTH --ez pip true
     sleep 2
@@ -251,7 +286,7 @@ s_backup_engine() {
     begin "Backup enforcer (accessibility off)"
     fresh_install 0
     add_rule $TGT 10m 8
-    check "switches to backup enforcer" wait_log "mode=backup" 10
+    check "switches to backup enforcer" wait_log "mode=backup" 20
     launch $TGT
     check "backup kicks idle app" wait_log "KICK pkg=$TGT engine=backup" 15
     sleep 1
@@ -321,7 +356,7 @@ s_clock_change() {
 s_reboot() {
     begin "Survives reboot"
     fresh_install 1
-    add_rule $TGT 30m 8
+    rule_engaged $TGT 30m 8 accessibility
     sleep 2
     adb reboot
     boot_wait
@@ -332,8 +367,13 @@ s_reboot() {
         sleep 2; boot_log=$(adb logcat -d -b main -s IdleKick:I | tr -d '\r')
     done
     check "accessibility enforcer back after reboot" grep -q "accessibility enforcer connected" <<<"$boot_log"
-    sleep 3
-    adb logcat -c
+    for _ in $(seq 1 15); do
+        adb logcat -d -s IdleKick:I | grep -q "mode=accessibility rules=1" && break
+        sleep 2
+    done
+    unlock
+    sleep 2
+    adb logcat -d -s IdleKick:I > "$OUT/after-reboot-before-launch.txt" 2>/dev/null
     launch $TGT
     check "rule still enforced after reboot" wait_log "KICK pkg=$TGT" 15
     end
@@ -349,7 +389,8 @@ adb root >/dev/null 2>&1 && sleep 2 && adb wait-for-device
 adb install -r -g "$APKS/testtarget.apk" >/dev/null
 adb install -r -g "$APKS/testother.apk" >/dev/null
 dsh settings put system screen_off_timeout 1800000
-dsh svc power stayon true
+dsh locksettings set-disabled true >/dev/null 2>&1 || dsh cmd lock_settings set-disabled true >/dev/null 2>&1
+unlock
 find_touch_device
 
 s_input_classification

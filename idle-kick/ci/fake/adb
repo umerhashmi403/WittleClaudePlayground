@@ -3,6 +3,9 @@
 case "$*" in
   "shell getevent -pl")
     printf 'add device 1: /dev/input/event2\r\n  name:     "virtio_input_keyboard"\r\n  events:\r\n    KEY (0001): KEY_ESC\r\n'
+    printf 'add device 4: /dev/input/event12\r\n  name:     "virtio_input_multi_touch_11"\r\n  events:\r\n'
+    printf '                ABS_MT_POSITION_X     : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0\r\n'
+    printf '                ABS_MT_POSITION_Y     : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0\r\n'
     printf 'add device 2: /dev/input/event1\r\n  name:     "virtio_input_multi_touch_1"\r\n  events:\r\n'
     printf '    ABS (0003): ABS_MT_SLOT           : value 0, min 0, max 9, fuzz 0, flat 0, resolution 0\r\n'
     printf '                ABS_MT_POSITION_X     : value 0, min 0, max 1079, fuzz 0, flat 0, resolution 0\r\n'
