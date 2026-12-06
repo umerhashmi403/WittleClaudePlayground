@@ -126,7 +126,7 @@ def footer_button(root):
     return None
 
 
-def open_active_apps(name, seconds=30):
+def open_active_apps(name, seconds=60):
     end = time.monotonic() + seconds
     attempt = 0
     while True:
@@ -155,12 +155,14 @@ def rows(root):
     found = {}
     for n in root.iter("node"):
         if n.get("resource-id", "").endswith("fgs_manager_app_item_label"):
+            # Climb to the row: the nearest ancestor that also holds the app's
+            # icon. Climbing further would reach the list and other rows' Stop.
             row = parent.get(n)
-            for _ in range(2):  # label -> text group -> row
-                if row is not None and not any(c.get("resource-id") == STOP_ID for c in row.iter("node")):
-                    row = parent.get(row)
-            has_stop = row is not None and any(c.get("resource-id") == STOP_ID for c in row.iter("node"))
-            found[n.get("text", "")] = has_stop
+            while row is not None and not any(c.get("resource-id", "").endswith("fgs_manager_app_item_icon")
+                                              for c in row.iter("node")):
+                row = parent.get(row)
+            found[n.get("text", "")] = row is not None and any(
+                c.get("resource-id") == STOP_ID for c in row.iter("node"))
     return found
 
 

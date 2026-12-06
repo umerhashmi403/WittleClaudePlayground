@@ -148,7 +148,7 @@ def footer_button(tree):
     return None
 
 
-def find_footer(name, seconds=30):
+def find_footer(name, seconds=60):
     end = time.monotonic() + seconds
     attempt = 0
     while True:

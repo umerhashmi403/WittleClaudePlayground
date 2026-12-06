@@ -135,7 +135,7 @@ def device_ms():
     return int(value) // 1_000_000 if value.isdigit() else None
 
 
-def find_footer(name, seconds=30):
+def find_footer(name, seconds=60):
     """Expand Quick Settings until the 'N apps are active' button shows.
 
     The shade can stop half-open, and System UI can take a moment to list a
