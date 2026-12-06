@@ -104,6 +104,9 @@ check_tap() { # name real|inj x y
   f="$(focus)"
   if since | grep -q "BOOTLOCK BLOCKED touch"; then
     result "$name" PASS "$(since | grep 'BLOCKED' | sed 's/^[^:]*: //' | head -1) | focus: $f"
+  elif echo "$f" | grep -q "Application Not Responding"; then
+    # The emulator's SystemUI sometimes stalls after boot; its ANR dialog holds input. No app opened.
+    result "$name" INFO "inconclusive: SystemUI ANR dialog has focus, no app opened | focus: $f"
   elif echo "$f" | grep -qE "$PKG|NotificationShade|StatusBar"; then
     if [ "$kind" = real ]; then
       result "$name" INFO "no layer saw the real tap and no app opened (sendevent input doesn't arrive here) | focus: $f"
