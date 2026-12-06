@@ -1,6 +1,7 @@
 package dev.antipin.menu;
 
 import android.app.Activity;
+import android.app.admin.DevicePolicyManager;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -16,6 +17,7 @@ import java.util.Date;
 
 public final class StatusActivity extends Activity {
     private TextView status;
+    private Button admin;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -33,6 +35,13 @@ public final class StatusActivity extends Activity {
         settings.setText("Open Accessibility settings");
         settings.setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         layout.addView(settings);
+        admin = new Button(this);
+        admin.setOnClickListener(view -> startActivity(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, new ComponentName(this, AdminReceiver.class))
+                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "While active, Android will not uninstall "
+                        + "Recents Menu Guard, and App info cannot force stop it. To undo, deactivate it "
+                        + "under Device admin apps in Settings.")));
+        layout.addView(admin);
         setContentView(layout);
     }
 
@@ -51,8 +60,13 @@ public final class StatusActivity extends Activity {
         String result = prefs.contains("lastRequest")
                 ? (prefs.getBoolean("accepted", false) ? "accepted" : "declined") : "none";
         boolean blockRecents = MenuGuard.config(this).getBoolean("blockRecents", true);
+        boolean adminActive = getSystemService(DevicePolicyManager.class)
+                .isAdminActive(new ComponentName(this, AdminReceiver.class));
+        admin.setEnabled(!adminActive);
+        admin.setText(adminActive ? "Device admin active" : "Activate device admin");
         status.setText("Service enabled: " + (enabled ? "yes" : "no") +
                 "\nLast connected: " + timestamp(prefs.getLong("connected", 0)) +
+                "\nDevice admin: " + (adminActive ? "active (uninstall blocked)" : "not active") +
                 "\nRecents screen block: " + (blockRecents ? "on" : "off") +
                 "\nRecents blocks: " + prefs.getInt("recentsBlocks", 0) +
                 "\nLast block: " + timestamp(prefs.getLong("lastRecentsBlock", 0)) +
@@ -68,6 +82,11 @@ public final class StatusActivity extends Activity {
                 + prefs.getString("panelTrigger", "n/a") + ")" +
                 "\nWindow change to request: " + (prefs.getLong("panelLatencyMs", -1) < 0 ? "n/a"
                         : prefs.getLong("panelLatencyMs", -1) + " ms") +
+                "\nAfter-boot nudge: " + timestamp(prefs.getLong("nudgeRequested", 0)) +
+                " (" + prefs.getString("nudgeResult", "none") + "; opened "
+                + timestamp(prefs.getLong("nudgeResumed", 0)) + ")" +
+                "\nAt the last action: event delivery " + prefs.getLong("eventDelayMs", -1)
+                + " ms, longest poll gap " + prefs.getLong("pollGapMs", 0) + " ms (normal 750)" +
                 "\nLast pin detected: " + timestamp(prefs.getLong("pinSeen", 0)) +
                 "\n" + prefs.getString("pinResult", "No pin observed"));
     }

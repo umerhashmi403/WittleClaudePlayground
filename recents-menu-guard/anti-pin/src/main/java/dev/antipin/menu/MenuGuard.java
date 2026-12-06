@@ -2,7 +2,12 @@ package dev.antipin.menu;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,6 +40,9 @@ public final class MenuGuard extends AccessibilityService {
     private ActivityManager activityManager;
     private final Runnable poll = new Runnable() {
         @Override public void run() {
+            long now = SystemClock.uptimeMillis();
+            if (lastPollAt != 0) maxPollGap = Math.max(maxPollGap, now - lastPollAt);
+            lastPollAt = now;
             inspectPinState(false);
             if (!pinned) {
                 inspectRecentsScreen("poll");
@@ -50,6 +58,60 @@ public final class MenuGuard extends AccessibilityService {
         status(this).edit().putLong("connected", System.currentTimeMillis()).apply();
         handler.removeCallbacks(poll);
         handler.post(poll);
+        maybeNudge();
+    }
+
+    // ---- After-boot nudge ----
+    // After a reboot the guard reacts slowly until the app has been opened
+    // once. So once per boot, right after unlock, open an activity that draws
+    // nothing and closes at once.
+    private BroadcastReceiver unlockReceiver;
+    private final Runnable nudge = this::nudgeNow;
+
+    private static int bootCount(Context context) {
+        return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+    }
+
+    private void maybeNudge() {
+        if (!config(this).getBoolean("bootNudge", true)) return;
+        int boot = bootCount(this);
+        if (boot < 0 || status(this).getInt("nudgedBoot", -1) == boot) return;
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        if (keyguard != null && keyguard.isKeyguardLocked()) {
+            if (unlockReceiver != null) return;
+            unlockReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent intent) {
+                    handler.removeCallbacks(nudge);
+                    handler.postDelayed(nudge, 400);
+                }
+            };
+            IntentFilter filter = new IntentFilter(Intent.ACTION_USER_PRESENT);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlockReceiver, filter, Context.RECEIVER_EXPORTED);
+            else registerReceiver(unlockReceiver, filter);
+            return;
+        }
+        handler.removeCallbacks(nudge);
+        handler.postDelayed(nudge, 400);
+    }
+
+    private void nudgeNow() {
+        int boot = bootCount(this);
+        SharedPreferences prefs = status(this);
+        if (boot < 0 || prefs.getInt("nudgedBoot", -1) == boot) return;
+        String result;
+        try {
+            startActivity(new Intent(this, NudgeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+            result = "started";
+        } catch (RuntimeException e) {
+            result = "failed: " + e.getClass().getSimpleName();
+        }
+        prefs.edit().putInt("nudgedBoot", boot).putLong("nudgeRequested", System.currentTimeMillis())
+                .putString("nudgeResult", result).apply();
+        if (unlockReceiver != null) {
+            unregisterReceiver(unlockReceiver);
+            unlockReceiver = null;
+        }
     }
 
     @Override public void onSystemActionsChanged() {
@@ -116,6 +178,11 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     @Override public void onDestroy() {
+        handler.removeCallbacks(nudge);
+        if (unlockReceiver != null) {
+            unregisterReceiver(unlockReceiver);
+            unlockReceiver = null;
+        }
         handler.removeCallbacks(recentsFollowUp);
         handler.removeCallbacks(checkAfterLayout);
         recheckPending = false;
@@ -143,6 +210,9 @@ public final class MenuGuard extends AccessibilityService {
         if (!isMenuHost(event.getPackageName())) return;
         boolean stateChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
         if (stateChange) lastWindowEvent = SystemClock.uptimeMillis();
+        // How long this event took to reach the guard after the launcher or
+        // System UI sent it. A held-back process shows up here.
+        if (event.getEventTime() > 0) lastEventDelay = SystemClock.uptimeMillis() - event.getEventTime();
         inspectRecentsScreen(stateChange ? "state event" : "content event");
         inspectActiveMenu();
         // Content changes in System UI are frequent (clock, notifications), so
@@ -293,6 +363,7 @@ public final class MenuGuard extends AccessibilityService {
                         .putLong("lastRecentsBlock", System.currentTimeMillis())
                         .putLong("recentsLatencyMs", latency)
                         .putString("recentsTrigger", trigger);
+                putResponsiveness(edit);
             }
             edit.apply();
             // Check again even if the launcher sends no further events.
@@ -311,11 +382,11 @@ public final class MenuGuard extends AccessibilityService {
 
     private static boolean isRecentsScreen(AccessibilityNodeInfo root) {
         // Launcher3's Recents list (also its fallback Recents used with a
-        // third-party Home app) and its Screenshot/Select bar have dedicated
-        // view ids; the bar can show before the list does. One UI shows Close all.
+        // third-party Home app) has a dedicated view id; One UI shows Close all.
+        // Do not use Launcher3's Screenshot/Select bar: it is in the Home
+        // screen's tree too, and matching it blocks Home.
         String pkg = root.getPackageName().toString();
         return hasVisibleId(root, pkg + ":id/overview_panel")
-                || hasVisibleId(root, pkg + ":id/overview_actions_view")
                 || hasText(root, "close all", RECENTS_LABEL)
                 || hasText(root, "no recent", RECENTS_LABEL);
     }
@@ -379,6 +450,16 @@ public final class MenuGuard extends AccessibilityService {
     private long lastPanelTime;
     // Arrival uptime of the latest window change, to report how quickly the panel was handled.
     private long lastWindowEvent;
+    // Responsiveness diagnostics, reported with each Active apps or Recents action.
+    private long lastEventDelay = -1;
+    private long lastPollAt;
+    private long maxPollGap;
+
+    private void putResponsiveness(SharedPreferences.Editor edit) {
+        edit.putLong("eventDelayMs", lastEventDelay).putLong("pollGapMs", maxPollGap)
+                .putLong("responsivenessAt", System.currentTimeMillis());
+        maxPollGap = 0;
+    }
 
     private void inspectActiveAppsPanel(boolean allWindows, String trigger) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -427,11 +508,14 @@ public final class MenuGuard extends AccessibilityService {
                 : (accepted ? "Done not found; Back accepted" : "Done not found; Back declined");
         long latency = lastWindowEvent == 0 || now - lastWindowEvent > 5000 ? -1 : now - lastWindowEvent;
         SharedPreferences prefs = status(this);
-        prefs.edit().putInt("panelRequests", prefs.getInt("panelRequests", 0) + 1)
+        SharedPreferences.Editor edit = prefs.edit()
+                .putInt("panelRequests", prefs.getInt("panelRequests", 0) + 1)
                 .putLong("lastPanelRequest", System.currentTimeMillis())
                 .putLong("panelLatencyMs", latency)
                 .putString("panelTrigger", trigger)
-                .putString("panelResult", result).apply();
+                .putString("panelResult", result);
+        putResponsiveness(edit);
+        edit.apply();
         return true;
     }
 

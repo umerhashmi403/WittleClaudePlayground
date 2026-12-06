@@ -1,0 +1,4 @@
+<!-- No policies: being an active device admin is what blocks uninstall. -->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies />
+</device-admin>

@@ -1,0 +1,18 @@
+package dev.antipin.menu;
+
+import android.app.Activity;
+
+/**
+ * Opened once per boot by the guard, right after unlock, and closed at once.
+ * Opening the app once after a reboot ends the guard's after-boot sluggishness,
+ * so the guard does that open itself. It draws nothing.
+ */
+public final class NudgeActivity extends Activity {
+    @Override protected void onResume() {
+        super.onResume();
+        MenuGuard.status(this).edit().putLong("nudgeResumed", System.currentTimeMillis()).apply();
+        // A NoDisplay activity must finish before onResume returns.
+        finish();
+        overridePendingTransition(0, 0);
+    }
+}
