@@ -100,7 +100,8 @@ def dialog_state(name):
 def footer_button(tree):
     for n in tree:
         label = (n.get("text", "") + " " + n.get("content-desc", "")).lower()
-        if re.search(r"\b\d+ active apps?\b", label):
+        # API 34 labels the footer "1 app is active"; older builds "1 active app".
+        if re.search(r"\b\d+ (active apps?|apps? (is|are) active)\b", label):
             x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
             return (x1 + x2) // 2, (y1 + y2) // 2
     return None
@@ -124,7 +125,7 @@ def open_active_apps(name):
     point = footer_button(tree)
     if point is None:
         capture(name + "-shade")
-        raise AssertionError("No 'N active app' button in expanded Quick Settings")
+        raise AssertionError("No active-apps footer button in expanded Quick Settings")
     start = device_ms()
     shell("input", "tap", *map(str, point))
     return start
