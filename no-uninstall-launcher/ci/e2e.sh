@@ -98,11 +98,19 @@ result real-touch-device INFO "dev=$TDEV maxX=$TMAXX maxY=$TMAXY"
 root_
 adb install -r "$APK" | tee -a "$OUT/steps.txt"
 sh_ cmd package set-home-activity "$PKG/.HomeActivity" > /dev/null
-mark
-sh_ settings put secure enabled_accessibility_services "$SVC"
-sh_ settings put secure accessibility_enabled 1
-if wait_since "service connected" 40; then
-  result service-connects PASS "before reboot"
+# Right after an install, the accessibility manager can rewrite the setting from its own state,
+# so give it a moment and retry until the service actually connects.
+sleep 5
+CONNECTED=0
+for attempt in 1 2 3 4; do
+  mark
+  sh_ settings put secure enabled_accessibility_services "$SVC"
+  sh_ settings put secure accessibility_enabled 1
+  if wait_since "service connected" 15; then CONNECTED=$attempt; break; fi
+  say "service not connected (attempt $attempt), setting is now: $(sh_ settings get secure enabled_accessibility_services)"
+done
+if [ "$CONNECTED" -gt 0 ]; then
+  result service-connects PASS "before reboot, attempt $CONNECTED"
 else
   diag no-connect
   result service-connects FAIL "service never connected after enabling it"
