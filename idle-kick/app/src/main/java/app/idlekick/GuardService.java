@@ -61,7 +61,7 @@ public class GuardService extends Service {
     private UsageStatsManager usm;
     private View watcher;
     private Overlays.Pill pill;
-    private long lastQueryWall, lastBeat;
+    private long lastQueryWall, lastBeat, lastFullScan;
     private String lastBackupTop;
     private int lastCount = -1;
 
@@ -217,10 +217,22 @@ public class GuardService extends Service {
         logic.touched(SystemClock.elapsedRealtime());
     }
 
-    /** Replays usage events since last poll into resumedAt (last event per activity wins). */
+    /**
+     * Replays usage events since last poll into resumedAt (last event per activity wins, so
+     * replaying a window twice is harmless). Android can file an app-switch event seconds after
+     * it happened (seen on the API 34 emulator), so each poll re-reads the last 60s, and once a
+     * minute the whole picture is rebuilt from the last 3 hours.
+     */
     private void pollEvents() {
         long nowW = System.currentTimeMillis();
-        long from = lastQueryWall == 0 ? nowW - 3 * 3_600_000L : lastQueryWall - 2000;
+        long from;
+        if (lastQueryWall == 0 || nowW - lastFullScan >= 60_000 || nowW < lastFullScan) {
+            resumedAt.clear();
+            from = nowW - 3 * 3_600_000L;
+            lastFullScan = nowW;
+        } else {
+            from = lastQueryWall - 60_000;
+        }
         UsageEvents evs = usm.queryEvents(from, nowW);
         UsageEvents.Event e = new UsageEvents.Event();
         while (evs != null && evs.hasNextEvent()) {
@@ -252,6 +264,7 @@ public class GuardService extends Service {
         }
         if (pill != null) pill.hide();
         lastQueryWall = 0;
+        lastFullScan = 0;
         resumedAt.clear();
     }
 

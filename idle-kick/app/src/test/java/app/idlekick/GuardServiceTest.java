@@ -171,6 +171,23 @@ public class GuardServiceTest {
     }
 
     @Test
+    public void backupCatchesAppSwitchEventsThatArriveLate() {
+        // API 34 emulator: the locked app's "resumed" event was filed seconds after the switch,
+        // with its original timestamp, after the backup had already polled past that moment.
+        TestEnv.addRule(T, 30, 3_600_000);
+        long now = System.currentTimeMillis();
+        UsageStatsManager usm = app.getSystemService(UsageStatsManager.class);
+        shadowOf(usm).addEvent("com.launcher", now - 20_000, UsageEvents.Event.ACTIVITY_RESUMED);
+        svc.step();                                   // polls up to "now": launcher in front
+        // Filed only now, but stamped 8s ago: older than the old 2s re-read window.
+        shadowOf(usm).addEvent("com.launcher", now - 8_001, UsageEvents.Event.ACTIVITY_PAUSED);
+        shadowOf(usm).addEvent(T, now - 8_000, UsageEvents.Event.ACTIVITY_RESUMED);
+        svc.step();
+        at(31_000);
+        assertTrue("late event picked up and enforced", wentHome());
+    }
+
+    @Test
     public void backupIgnoresPausedApp() {
         TestEnv.addRule(T, 30, 3_600_000);
         usage(T, UsageEvents.Event.ACTIVITY_RESUMED);

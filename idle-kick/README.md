@@ -1,4 +1,4 @@
-# Idle Kick (v1.2)
+# Idle Kick (v1.3)
 
 While a rule is running, if a locked app is in front (including behind the pulled-down
 notification shade) and the screen gets no real touch for the idle limit (default 30 s),
@@ -129,7 +129,7 @@ emergency apps.
 
 See `AUDIT.md` for findings and the full test inventory.
 
-- **Local:** `./gradlew :app:testDebugUnitTest`. That's 92 JUnit/Robolectric tests, no device
+- **Local:** `./gradlew :app:testDebugUnitTest`. That's 93 JUnit/Robolectric tests, no device
   needed.
 - **Emulator:** `ci/e2e.sh` runs 13 end-to-end scenarios on a booted emulator. It installs
   `apks/app-debug.apk`, `apks/testtarget.apk` and `apks/testother.apk`.

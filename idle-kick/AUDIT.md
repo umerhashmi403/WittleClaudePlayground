@@ -1,4 +1,4 @@
-# Idle Kick: code audit (v1.1 → v1.2), 2026-12-04
+# Idle Kick: code audit (v1.1 → v1.3), 2026-12-04/05
 
 Scope: every Java, XML and Gradle file in `app/`, reviewed line by line. The review covered
 correctness, bypasses, Android-version pitfalls, data loss and security.
@@ -8,7 +8,7 @@ correctness, bypasses, Android-version pitfalls, data loss and security.
 - **Medium:** wrong behaviour in a realistic case.
 - **Low:** edge case.
 
-## Fixed in v1.2
+## Fixed in v1.2 / v1.3
 
 | # | Sev | Finding | Fix | Covered by |
 |---|---|---|---|---|
@@ -20,6 +20,7 @@ correctness, bypasses, Android-version pitfalls, data loss and security.
 | 6 | Low | Duration fields could overflow: a huge number wrapped around in `amount × unit`. | The number is bounds-checked before multiplying. | `UiAndWiringTest` (2 tests) |
 | 7 | Low | The idle logic used `0` to mean "no shared-screen timer yet". That's only wrong if the clock reads exactly 0, which never happens on a phone, but the tests caught it. | Uses a proper sentinel. | `IdleLogicTest` (3 tests) |
 | 9 | High | **Locked app wasn't enforced while the shade was pulled down.** Found by the first emulator run. With the shade fully down, Android removes the app behind it from the accessibility window list, so the enforcer saw no app in front. You could open Renshuu, pull the shade down and idle forever. The shade *detection* itself worked. | While the shade covers the screen, the last app seen in front still counts as in front (it stays resumed underneath). | `KickServiceTest.lockedAppHiddenFromWindowListByTheShadeStillCountsAsInFront` (reproduces the emulator's window list), e2e *Behind the notification shade* |
+| 10 | Medium | **Backup enforcer could miss an app switch for good.** Found by the emulator (API 34). Android sometimes files an app-switch event seconds late, stamped with the original time. The backup re-read only the last 2 s, so a late "Renshuu opened" event was never seen. The backup then still thought the home screen was in front and never enforced. | Each poll re-reads the last 60 s (replaying is harmless), and the full picture is rebuilt from the last 3 h once a minute. | `GuardServiceTest.backupCatchesAppSwitchEventsThatArriveLate`. A mutation check confirmed it fails on the old code |
 | 8 | Doc | **Wrong claim about the backup enforcer.** The backup's touch watcher is an app overlay, which Android layers *below* the keyboard, status bar, shade and nav bar. It never hears about touches on those. So in backup mode, **typing on the keyboard doesn't count as a touch**, and neither do shade taps. I had written that shade taps count. | Corrected in the README and code comments. A behaviour limit, not fixable without accessibility. | — |
 
 Also added: logging (kicks, mode changes, rule changes; every touch in debug builds only), test
@@ -41,21 +42,32 @@ hooks, and the release key moved out of git.
 - The heartbeat broadcast is readable by other apps (rule count and mode only). The WAKE
   activity can be started by any app (it only starts the service). Both are harmless.
 
-## Verified only on a real device or emulator (not by unit tests)
+## Verified on real Android emulators (GitHub Actions, API 34 / 35 / 36)
 
-These depend on Android internals that Robolectric fakes. The emulator suite (CI) covers the
-first five:
+These depend on Android internals that Robolectric fakes, so they were checked end to end:
 
-1. The 1-pixel accessibility overlay actually receives `ACTION_OUTSIDE` for touches.
-2. Real finger taps have a positive device id; `input tap` and accessibility gestures don't.
-3. The pulled-down shade shows up as a big focused `TYPE_SYSTEM` window.
-4. The backup enforcer may open the home screen from the background (overlay permission).
-5. Rules and enforcement survive a reboot.
-6. Sideload "restricted settings" flow, device admin, and One UI specifics (your phone only).
+1. ✅ The 1-pixel accessibility overlay receives `ACTION_OUTSIDE` for touches anywhere on screen.
+2. ✅ Kernel-level finger taps arrive with a physical device id (4 / 12 in the logs). `input tap`
+   arrives with −1 and is ignored.
+3. ✅ The pulled-down shade is a big focused `TYPE_SYSTEM` window. Android then **removes the app
+   behind it from the window list** (finding #9).
+4. ✅ The backup enforcer can open the home screen from the background (overlay permission).
+5. ✅ Rules and enforcement survive a reboot, and the clock-change attack fails on a real system.
+6. ⏳ Not verifiable on an emulator: the sideload "restricted settings" flow, device admin
+   prompts, and Samsung One UI specifics (shade, pop-up view). Use the main screen's self-test
+   on the phone.
+
+Test-harness problems found and fixed along the way (not app bugs):
+
+- On API 34 the first multi-touch device listed wasn't the main screen's.
+- On a cold API 36 emulator, the first taps landed before any window existed.
+- Reinstalling the app between scenarios let a late package-removed cleanup strip the new
+  install from the accessibility list. The real phone never reinstalls (uninstall is blocked).
+- On API 34, System UI froze (ANR) right after reboot.
 
 ## Test inventory
 
-**Local** (`./gradlew :app:testDebugUnitTest`): **92 tests, all passing.** Robolectric 4.18.1, API 34.
+**Local** (`./gradlew :app:testDebugUnitTest`): **93 tests, all passing.** Robolectric 4.18.1, API 34.
 
 | Suite | Tests | What |
 |---|---|---|
@@ -63,11 +75,11 @@ first five:
 | RulesTest | 24 | Countdown, expiry, restarts, reboot credit/no credit, clock-tamper attack, stricter-only edits, no remove API, parsing |
 | RuleReceiverTest | 11 | Key required, caps, unknown/never-lockable packages, bad input |
 | KickServiceTest | 18 | Window classification (front/shade/PiP/split/tiny/system dialogs), real vs injected touches, screen off/lock, expiry, warning pill, overlay flags |
-| GuardServiceTest | 11 | Status modes, heartbeat, notification, backup kick, touches, paused app, overlay alpha, sticky restart |
+| GuardServiceTest | 12 | Status modes, heartbeat, notification, backup kick, touches, paused app, overlay alpha, sticky restart |
 | UiAndWiringTest | 14 | Main screen, +Time/Shorter-idle dialogs (incl. refusal and overflow), picker (lockable only, create, add-apps), no remove/cancel controls, wake/boot/job, device admin, manifest |
 | SmokeTest | 1 | Robolectric sanity |
 
-**Emulator** (`ci/e2e.sh`, runs in GitHub Actions on API 34 and 35): 13 scenarios, ~30 checks.
+**Emulator** (`ci/e2e.sh`, runs in GitHub Actions on API 34, 35 and 36): 13 scenarios, ~31 checks.
 
 - touch classification
 - idle kick

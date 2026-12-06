@@ -161,10 +161,20 @@ disable_a11y() {
     dsh settings put secure accessibility_enabled 0
 }
 
+INSTALLED=0
 fresh_install() { # fresh_install [a11y=1]
     local a11y=${1:-1}
-    adb uninstall $APP >/dev/null 2>&1
-    adb install -r -g "$APKS/app-debug.apk" >/dev/null || { fail "install app"; return 1; }
+    if [ "$INSTALLED" = 0 ]; then
+        adb uninstall $APP >/dev/null 2>&1
+        adb install -r -g "$APKS/app-debug.apk" >/dev/null || { fail "install app"; return 1; }
+        INSTALLED=1
+    else
+        # Wipe the app's data instead of reinstalling. After an uninstall, a slow emulator finished
+        # its package-removed cleanup ~10s late and stripped the NEW install from the enabled
+        # accessibility services (API 34). Uninstall can't happen on the real phone anyway.
+        dsh pm clear $APP >/dev/null
+        dsh pm grant $APP android.permission.POST_NOTIFICATIONS >/dev/null 2>&1
+    fi
     dsh appops set $APP SYSTEM_ALERT_WINDOW allow
     dsh appops set $APP GET_USAGE_STATS allow
     dsh dumpsys deviceidle whitelist +$APP >/dev/null
@@ -394,9 +404,16 @@ s_reboot() {
         sleep 2
     done
     unlock
-    sleep 2
+    # On API 34 System UI was still unresponsive (ANR) right after boot; wait for the home screen.
+    for _ in $(seq 1 30); do
+        [ "$(top_pkg)" = "$(home_pkg)" ] && break
+        unlock; sleep 2
+    done
+    sleep 3
     adb logcat -d -s IdleKick:I > "$OUT/after-reboot-before-launch.txt" 2>/dev/null
     launch $TGT
+    if [ "$(top_pkg)" != "$TGT" ]; then sleep 3; launch $TGT; fi
+    check "target in front after reboot" test "$(top_pkg)" = "$TGT"
     check "rule still enforced after reboot" wait_log "KICK pkg=$TGT" 15
     end
 }
