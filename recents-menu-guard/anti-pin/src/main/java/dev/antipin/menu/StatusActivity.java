@@ -56,7 +56,8 @@ public final class StatusActivity extends Activity {
                 "\nLast request: " + timestamp(prefs.getLong("lastRequest", 0)) + " (" + result + ")" +
                 "\nActive apps dismissals: " + prefs.getInt("panelRequests", 0) +
                 "\nLast dismissal: " + timestamp(prefs.getLong("lastPanelRequest", 0)) +
-                " (" + prefs.getString("panelResult", "none") + ")" +
+                " (" + prefs.getString("panelResult", "none") + ", via "
+                + prefs.getString("panelTrigger", "n/a") + ")" +
                 "\nWindow change to request: " + (prefs.getLong("panelLatencyMs", -1) < 0 ? "n/a"
                         : prefs.getLong("panelLatencyMs", -1) + " ms") +
                 "\nLast pin detected: " + timestamp(prefs.getLong("pinSeen", 0)) +

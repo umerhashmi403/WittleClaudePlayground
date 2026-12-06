@@ -28,7 +28,7 @@ public final class MenuGuard extends AccessibilityService {
         @Override public void run() {
             inspectPinState(false);
             if (!pinned) inspectActiveMenu();
-            inspectActiveAppsPanel(true);
+            inspectActiveAppsPanel(true, "poll");
             handler.postDelayed(this, 750);
         }
     };
@@ -84,9 +84,10 @@ public final class MenuGuard extends AccessibilityService {
             prefs.edit().putString("pinResult", value).apply();
     }
 
+    private String recheckTrigger = "recheck";
     private final Runnable checkAfterLayout = () -> {
         inspectActiveMenu();
-        inspectActiveAppsPanel(true);
+        inspectActiveAppsPanel(true, recheckTrigger);
     };
 
     @Override public void onDestroy() {
@@ -103,21 +104,26 @@ public final class MenuGuard extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            // Window-change events can carry an event time of 0, so use arrival time.
+            // Window-change events carry no package (so the service declares no
+            // package filter) and can carry an event time of 0, so use arrival time.
+            // The Active apps dialog can open over the shade without becoming
+            // the active window.
             lastWindowEvent = SystemClock.uptimeMillis();
-            // Window add/remove events carry no package. The Active apps
-            // dialog can open over the shade without becoming the active window.
+            recheckTrigger = "window change";
             handler.removeCallbacks(checkAfterLayout);
             handler.postDelayed(checkAfterLayout, 65);
             return;
         }
+        // Events from other apps are ignored here, unread.
         if (!isMenuHost(event.getPackageName())) return;
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastWindowEvent = SystemClock.uptimeMillis();
+        boolean stateChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        if (stateChange) lastWindowEvent = SystemClock.uptimeMillis();
         inspectActiveMenu();
         // Content changes in System UI are frequent (clock, notifications), so
         // only a window state change pays for a scan of every window.
-        inspectActiveAppsPanel(type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+        inspectActiveAppsPanel(stateChange, stateChange ? "state event" : "content event");
         // The launcher's click event can precede the popup's accessible layout.
+        recheckTrigger = "recheck";
         handler.removeCallbacks(checkAfterLayout);
         handler.postDelayed(checkAfterLayout, 65);
     }
@@ -215,11 +221,11 @@ public final class MenuGuard extends AccessibilityService {
     // Arrival uptime of the latest window change, to report how quickly the panel was handled.
     private long lastWindowEvent;
 
-    private void inspectActiveAppsPanel(boolean allWindows) {
+    private void inspectActiveAppsPanel(boolean allWindows, String trigger) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null) {
             try {
-                if (dismissActiveApps(root)) return;
+                if (dismissActiveApps(root, trigger)) return;
             } finally {
                 root.recycle();
             }
@@ -235,7 +241,7 @@ public final class MenuGuard extends AccessibilityService {
                 AccessibilityNodeInfo windowRoot = window.getRoot();
                 if (windowRoot != null) {
                     try {
-                        handled = dismissActiveApps(windowRoot);
+                        handled = dismissActiveApps(windowRoot, trigger);
                     } finally {
                         windowRoot.recycle();
                     }
@@ -245,7 +251,7 @@ public final class MenuGuard extends AccessibilityService {
         }
     }
 
-    private boolean dismissActiveApps(AccessibilityNodeInfo root) {
+    private boolean dismissActiveApps(AccessibilityNodeInfo root, String trigger) {
         if (!isMenuHost(root.getPackageName()) || !isActiveAppsPanel(root)) return false;
         long now = SystemClock.uptimeMillis();
         boolean sameWindow = root.getWindowId() == lastPanelWindow;
@@ -265,6 +271,7 @@ public final class MenuGuard extends AccessibilityService {
         prefs.edit().putInt("panelRequests", prefs.getInt("panelRequests", 0) + 1)
                 .putLong("lastPanelRequest", System.currentTimeMillis())
                 .putLong("panelLatencyMs", latency)
+                .putString("panelTrigger", trigger)
                 .putString("panelResult", result).apply();
         return true;
     }

@@ -245,7 +245,8 @@ for trial in range(5):
     guard_ms = int(status.get("panelLatencyMs", -1))
     latencies.append(latency)
     guard_latencies.append(guard_ms)
-    print("Trial", trial, "result:", status.get("panelResult"), "| dialog still open:", is_open,
+    print("Trial", trial, "result:", status.get("panelResult"), "| via:", status.get("panelTrigger"),
+          "| dialog still open:", is_open,
           "| window-change-to-request ms:", guard_ms,
           "| tap-command-to-request ms (includes adb input start-up):", latency, "|", details, flush=True)
     assert not is_open, "Active apps dialog still open after the guard's request"
