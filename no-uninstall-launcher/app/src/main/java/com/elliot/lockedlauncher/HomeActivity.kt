@@ -21,6 +21,7 @@ import android.widget.EditText
 import android.widget.GridView
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import java.util.concurrent.Executors
 
 /**
@@ -113,6 +114,10 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Backup for the after-reboot touch lock, in case the accessibility
+        // service isn't running yet (or is off): this screen refuses to open apps
+        // until the same 60 s have passed. Starts the countdown if nothing has.
+        BootLockState.startIfFirst(this, sawLocked = false, source = "home")
         loadApps() // cheap enough, and catches anything a broadcast missed
         updateAdminBanner()
         updateGuardBanner()
@@ -212,6 +217,11 @@ class HomeActivity : Activity() {
     }
 
     private fun launch(app: AppEntry) {
+        val left = BootLockState.remainingMs(this)
+        if (left > 0) {
+            Toast.makeText(this, getString(R.string.boot_lock_toast, ((left + 999) / 1000).toInt()), Toast.LENGTH_SHORT).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(app.component)

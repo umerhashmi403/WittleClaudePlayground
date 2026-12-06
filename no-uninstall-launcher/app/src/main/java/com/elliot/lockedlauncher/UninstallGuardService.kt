@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -32,6 +33,11 @@ import android.widget.TextView
  * Lock-out safety: the shield covers the navigation buttons, so it must never get
  * stuck. If the uninstaller is somehow still on screen after HARD_LIMIT_MS, the
  * shield drops anyway (fail-open) rather than leaving the phone unusable.
+ *
+ * The same service also runs the after-reboot touch lock (BootLock): for 60 s
+ * after the first unlock following a reboot, every touch is swallowed so Tasker
+ * can finish its boot tasks. The service is direct-boot aware so it's already
+ * running on the lock screen and the lock starts the moment the phone is unlocked.
  */
 class UninstallGuardService : AccessibilityService() {
 
@@ -42,10 +48,15 @@ class UninstallGuardService : AccessibilityService() {
     private var blockStarted = 0L      // reset by each new uninstall event
     private var firstBlockAt = 0L      // set once per blocking episode, for the hard limit
     private val handler = Handler(Looper.getMainLooper())
+    private var bootLock: BootLock? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         windowManager = getSystemService(WindowManager::class.java)
+        if (bootLock == null) {
+            bootLock = BootLock(this).also { it.onServiceConnected() }
+        }
         if (shield == null) {
             // If the window can't be added (unexpected OEM behaviour), don't crash:
             // a crashing accessibility service gets switched off by Android.
@@ -62,7 +73,20 @@ class UninstallGuardService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    /** Only called while the boot lock claims touchscreen input (Android 15+). */
+    override fun onMotionEvent(event: MotionEvent) {
+        bootLock?.onClaimedMotion(event)
+    }
+
+    /** BOOT_COMPLETED arrived: show the lock again if its end moved later. */
+    fun refreshBootLock() {
+        bootLock?.refresh()
+    }
+
     override fun onDestroy() {
+        if (instance === this) instance = null
+        bootLock?.destroy()
+        bootLock = null
         handler.removeCallbacksAndMessages(null)
         shield?.let { runCatching { windowManager.removeViewImmediate(it) } }
         shield = null
@@ -194,6 +218,11 @@ class UninstallGuardService : AccessibilityService() {
     }
 
     companion object {
+        /** The running service, for BootReceiver. Main thread only. */
+        @Volatile
+        var instance: UninstallGuardService? = null
+            private set
+
         private const val BASE_FLAGS =
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
