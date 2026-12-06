@@ -24,7 +24,7 @@ public final class StatusActivity extends Activity {
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         layout.setPadding(pad, pad, pad, pad);
         TextView description = new TextView(this);
-        description.setText("Enable Recents Menu Guard in Accessibility. When the Recents screen opens, the guard requests Back, then taps the latest app's card if Recents is still open, then Home. If an app-icon menu in Recents still appears, the guard looks for the English menu and asks Android to close it. A fast tap can still win. When the Active apps panel opens, the guard presses Done (or Back if Done is not found). If an app gets pinned, the guard checks for a system-provided unpin action.");
+        description.setText("Enable Recents Menu Guard in Accessibility. When the Recents screen opens, the guard requests Back; if Recents is still open it requests Back again, then taps the latest app's card, then Home. If an app-icon menu in Recents still appears, the guard looks for the English menu and asks Android to close it. A fast tap can still win. When the Active apps panel opens, the guard presses Done (or Back if Done is not found). If an app gets pinned, the guard checks for a system-provided unpin action.");
         layout.addView(description);
         status = new TextView(this);
         status.setPadding(0, pad, 0, pad);

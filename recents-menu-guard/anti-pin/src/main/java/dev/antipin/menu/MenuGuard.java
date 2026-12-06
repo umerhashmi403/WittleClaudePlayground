@@ -235,12 +235,13 @@ public final class MenuGuard extends AccessibilityService {
 
     // ---- Recents screen block ----
     // As soon as the Recents screen shows, request Back: from an app it
-    // returns to that app, and it needs no search for a card. If Recents is
-    // still showing 250 ms later, tap the most visible task card (the app
-    // you came from). If it is still showing after that, request Home.
+    // returns to that app, and it needs no search for a card. The launcher
+    // can drop a Back that lands while Recents is still animating in, so if
+    // Recents is still showing 250 ms later, request Back once more; then tap
+    // the most visible task card (the app you came from); then request Home.
     private static final Pattern RECENTS_LABEL =
             Pattern.compile("close all|clear all|no recent apps|no recent items");
-    private int recentsStep; // 0 idle, 1 Back sent, 2 card tap sent, 3 Home sent
+    private int recentsStep; // 0 idle, 1 Back, 2 second Back, 3 card tap, 4 Home
     private long recentsStepTime;
     private final Runnable recentsFollowUp = () -> inspectRecentsScreen("follow-up");
 
@@ -256,7 +257,7 @@ public final class MenuGuard extends AccessibilityService {
                 return;
             }
             boolean newSequence = recentsStep == 0 || now - recentsStepTime > 1500;
-            if (!newSequence && now - recentsStepTime < (recentsStep == 3 ? 600 : 250)) return;
+            if (!newSequence && now - recentsStepTime < (recentsStep == 4 ? 600 : 250)) return;
             String action;
             boolean accepted;
             if (newSequence) {
@@ -265,15 +266,19 @@ public final class MenuGuard extends AccessibilityService {
                 accepted = performGlobalAction(GLOBAL_ACTION_BACK);
             } else if (recentsStep == 1) {
                 recentsStep = 2;
+                action = "Second Back";
+                accepted = performGlobalAction(GLOBAL_ACTION_BACK);
+            } else if (recentsStep == 2) {
+                recentsStep = 3;
                 action = "Card tap";
                 accepted = clickLatestCard(root);
                 if (!accepted) {
-                    recentsStep = 3;
+                    recentsStep = 4;
                     action = "Home (no card found)";
                     accepted = performGlobalAction(GLOBAL_ACTION_HOME);
                 }
             } else {
-                recentsStep = 3;
+                recentsStep = 4;
                 action = "Home";
                 accepted = performGlobalAction(GLOBAL_ACTION_HOME);
             }
