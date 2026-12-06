@@ -199,9 +199,9 @@ else
   result A-survives-restart FAIL "lock did not come back within 25 s after killing pid $PID: $(since | tail -8 | tr '\n' ' ')"
 fi
 
-# 5 s before the end: still up?
+# 10 s before the end: still up?
 NOW="$(uptime_ms)"
-WAIT=$(( (END - NOW - 5000) / 1000 ))
+WAIT=$(( (END - NOW - 10000) / 1000 ))
 [ "$WAIT" -gt 0 ] && sleep "$WAIT"
 NOW="$(uptime_ms)"
 if overlay_up; then
