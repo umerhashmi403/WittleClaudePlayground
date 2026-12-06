@@ -7,16 +7,25 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.content.SharedPreferences;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
 public final class MenuGuard extends AccessibilityService {
     static SharedPreferences status(Context context) {
         return context.getSharedPreferences("status", Context.MODE_PRIVATE);
+    }
+
+    // Settings. "blockRecents" defaults to on; there is no switch in the app.
+    // The CI menu test turns it off with run-as to reach the card menu.
+    static SharedPreferences config(Context context) {
+        return context.getSharedPreferences("config", Context.MODE_PRIVATE);
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -27,7 +36,10 @@ public final class MenuGuard extends AccessibilityService {
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             inspectPinState(false);
-            if (!pinned) inspectActiveMenu();
+            if (!pinned) {
+                inspectRecentsScreen("poll");
+                inspectActiveMenu();
+            }
             inspectActiveAppsPanel(true, "poll");
             handler.postDelayed(this, 750);
         }
@@ -88,6 +100,7 @@ public final class MenuGuard extends AccessibilityService {
     private boolean recheckPending;
     private final Runnable checkAfterLayout = () -> {
         recheckPending = false;
+        inspectRecentsScreen(recheckTrigger);
         inspectActiveMenu();
         inspectActiveAppsPanel(true, recheckTrigger);
     };
@@ -103,6 +116,7 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     @Override public void onDestroy() {
+        handler.removeCallbacks(recentsFollowUp);
         handler.removeCallbacks(checkAfterLayout);
         recheckPending = false;
         handler.removeCallbacks(poll);
@@ -129,6 +143,7 @@ public final class MenuGuard extends AccessibilityService {
         if (!isMenuHost(event.getPackageName())) return;
         boolean stateChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
         if (stateChange) lastWindowEvent = SystemClock.uptimeMillis();
+        inspectRecentsScreen(stateChange ? "state event" : "content event");
         inspectActiveMenu();
         // Content changes in System UI are frequent (clock, notifications), so
         // only a window state change pays for a scan of every window.
@@ -216,6 +231,129 @@ public final class MenuGuard extends AccessibilityService {
             }
         }
         return false;
+    }
+
+    // ---- Recents screen block ----
+    // As soon as the Recents screen shows, request Back: from an app it
+    // returns to that app, and it needs no search for a card. If Recents is
+    // still showing 250 ms later, tap the most visible task card (the app
+    // you came from). If it is still showing after that, request Home.
+    private static final Pattern RECENTS_LABEL =
+            Pattern.compile("close all|clear all|no recent apps|no recent items");
+    private int recentsStep; // 0 idle, 1 Back sent, 2 card tap sent, 3 Home sent
+    private long recentsStepTime;
+    private final Runnable recentsFollowUp = () -> inspectRecentsScreen("follow-up");
+
+    private void inspectRecentsScreen(String trigger) {
+        if (pinned || !config(this).getBoolean("blockRecents", true)) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        long now = SystemClock.uptimeMillis();
+        if (root == null) return;
+        try {
+            if (!isLauncher(root.getPackageName()) || !isRecentsScreen(root)) {
+                // Recents has closed; the next opening starts again with Back.
+                if (recentsStep != 0 && now - recentsStepTime > 200) recentsStep = 0;
+                return;
+            }
+            boolean newSequence = recentsStep == 0 || now - recentsStepTime > 1500;
+            if (!newSequence && now - recentsStepTime < (recentsStep == 3 ? 600 : 250)) return;
+            String action;
+            boolean accepted;
+            if (newSequence) {
+                recentsStep = 1;
+                action = "Back";
+                accepted = performGlobalAction(GLOBAL_ACTION_BACK);
+            } else if (recentsStep == 1) {
+                recentsStep = 2;
+                action = "Card tap";
+                accepted = clickLatestCard(root);
+                if (!accepted) {
+                    recentsStep = 3;
+                    action = "Home (no card found)";
+                    accepted = performGlobalAction(GLOBAL_ACTION_HOME);
+                }
+            } else {
+                recentsStep = 3;
+                action = "Home";
+                accepted = performGlobalAction(GLOBAL_ACTION_HOME);
+            }
+            recentsStepTime = now;
+            SharedPreferences prefs = status(this);
+            SharedPreferences.Editor edit = prefs.edit()
+                    .putString("recentsLastStep", action + (accepted ? " accepted" : " declined"))
+                    .putInt("recentsSteps", recentsStep);
+            if (newSequence) {
+                long latency = lastWindowEvent == 0 || now - lastWindowEvent > 5000 ? -1 : now - lastWindowEvent;
+                edit.putInt("recentsBlocks", prefs.getInt("recentsBlocks", 0) + 1)
+                        .putLong("lastRecentsBlock", System.currentTimeMillis())
+                        .putLong("recentsLatencyMs", latency)
+                        .putString("recentsTrigger", trigger);
+            }
+            edit.apply();
+            // Check again even if the launcher sends no further events.
+            handler.removeCallbacks(recentsFollowUp);
+            handler.postDelayed(recentsFollowUp, 260);
+        } finally {
+            root.recycle();
+        }
+    }
+
+    private static boolean isLauncher(CharSequence name) {
+        return name != null && ("com.sec.android.app.launcher".contentEquals(name)
+                || "com.android.launcher3".contentEquals(name)
+                || "com.google.android.apps.nexuslauncher".contentEquals(name));
+    }
+
+    private static boolean isRecentsScreen(AccessibilityNodeInfo root) {
+        // Launcher3's Recents list (also its fallback Recents used with a
+        // third-party Home app) has a dedicated view id; One UI shows Close all.
+        List<AccessibilityNodeInfo> panels = root.findAccessibilityNodeInfosByViewId(
+                root.getPackageName() + ":id/overview_panel");
+        boolean visible = false;
+        for (AccessibilityNodeInfo panel : panels) {
+            visible |= panel.isVisibleToUser();
+            panel.recycle();
+        }
+        return visible || hasText(root, "close all", RECENTS_LABEL)
+                || hasText(root, "no recent", RECENTS_LABEL);
+    }
+
+    // The card of the app you came from is centered, so it is the largest
+    // visible clickable element that is smaller than the screen and tall
+    // enough to be a card rather than a button.
+    private static boolean clickLatestCard(AccessibilityNodeInfo root) {
+        Rect screen = new Rect();
+        root.getBoundsInScreen(screen);
+        long screenArea = (long) screen.width() * screen.height();
+        List<AccessibilityNodeInfo> seen = new ArrayList<>();
+        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        AccessibilityNodeInfo best = null;
+        long bestArea = 0;
+        Rect bounds = new Rect();
+        for (int i = 0; i < root.getChildCount(); i++) {
+            AccessibilityNodeInfo child = root.getChild(i);
+            if (child != null) queue.add(child);
+        }
+        while (!queue.isEmpty() && seen.size() < 400) {
+            AccessibilityNodeInfo node = queue.poll();
+            seen.add(node);
+            if (node.isVisibleToUser() && node.isClickable() && node.isEnabled()) {
+                node.getBoundsInScreen(bounds);
+                long area = (long) bounds.width() * bounds.height();
+                if (area < screenArea * 9 / 10 && bounds.height() > screen.height() / 4 && area > bestArea) {
+                    best = node;
+                    bestArea = area;
+                }
+            }
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) queue.add(child);
+            }
+        }
+        boolean accepted = best != null && best.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        for (AccessibilityNodeInfo node : seen) node.recycle();
+        for (AccessibilityNodeInfo node : queue) node.recycle();
+        return accepted;
     }
 
     // ---- Active apps panel ----

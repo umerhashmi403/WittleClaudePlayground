@@ -127,6 +127,15 @@ def check_display_after_back(stage):
 
 apk, = pathlib.Path("anti-pin/build/outputs/apk/debug").glob("*.apk")
 adb("install", "-r", str(apk))
+# From 1.3 the guard closes the whole Recents screen by default. This test
+# exercises the app-icon menu backstop, so turn the screen block off before
+# the app's process first starts and loads its settings.
+subprocess.run(["adb", "exec-in", "run-as " + PACKAGE + " sh -c 'mkdir -p shared_prefs && cat > shared_prefs/config.xml'"],
+               input="<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+                     "<map><boolean name=\"blockRecents\" value=\"false\" /></map>\n",
+               text=True, check=True, timeout=30)
+print("Recents screen block turned off for the menu test:",
+      shell("run-as", PACKAGE, "cat", "shared_prefs/config.xml"), flush=True)
 shell("am", "start", "-W", "-n", PACKAGE + "/.StatusActivity")
 shell("settings", "put", "system", "lock_to_app_enabled", "0")
 shell("wm", "dismiss-keyguard")

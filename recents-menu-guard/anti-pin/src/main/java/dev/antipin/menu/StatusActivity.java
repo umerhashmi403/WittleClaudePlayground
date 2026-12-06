@@ -24,7 +24,7 @@ public final class StatusActivity extends Activity {
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         layout.setPadding(pad, pad, pad, pad);
         TextView description = new TextView(this);
-        description.setText("Enable Recents Menu Guard in Accessibility. When you tap an app icon in Recents, the guard looks for the English menu and asks Android to close it. A fast tap can still win. When the Active apps panel opens, the guard presses Done (or Back if Done is not found). If an app gets pinned, the guard checks for a system-provided unpin action.");
+        description.setText("Enable Recents Menu Guard in Accessibility. When the Recents screen opens, the guard requests Back, then taps the latest app's card if Recents is still open, then Home. If an app-icon menu in Recents still appears, the guard looks for the English menu and asks Android to close it. A fast tap can still win. When the Active apps panel opens, the guard presses Done (or Back if Done is not found). If an app gets pinned, the guard checks for a system-provided unpin action.");
         layout.addView(description);
         status = new TextView(this);
         status.setPadding(0, pad, 0, pad);
@@ -50,8 +50,16 @@ public final class StatusActivity extends Activity {
         SharedPreferences prefs = MenuGuard.status(this);
         String result = prefs.contains("lastRequest")
                 ? (prefs.getBoolean("accepted", false) ? "accepted" : "declined") : "none";
+        boolean blockRecents = MenuGuard.config(this).getBoolean("blockRecents", true);
         status.setText("Service enabled: " + (enabled ? "yes" : "no") +
                 "\nLast connected: " + timestamp(prefs.getLong("connected", 0)) +
+                "\nRecents screen block: " + (blockRecents ? "on" : "off") +
+                "\nRecents blocks: " + prefs.getInt("recentsBlocks", 0) +
+                "\nLast block: " + timestamp(prefs.getLong("lastRecentsBlock", 0)) +
+                " (last step: " + prefs.getString("recentsLastStep", "none") + ", via "
+                + prefs.getString("recentsTrigger", "n/a") + ")" +
+                "\nWindow change to first request: " + (prefs.getLong("recentsLatencyMs", -1) < 0 ? "n/a"
+                        : prefs.getLong("recentsLatencyMs", -1) + " ms") +
                 "\nBack requests: " + prefs.getInt("requests", 0) +
                 "\nLast request: " + timestamp(prefs.getLong("lastRequest", 0)) + " (" + result + ")" +
                 "\nActive apps dismissals: " + prefs.getInt("panelRequests", 0) +

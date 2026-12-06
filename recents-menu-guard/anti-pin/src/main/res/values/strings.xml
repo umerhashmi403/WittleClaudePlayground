@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Recents Menu Guard</string>
-    <string name="service_description">When the English Recents app-icon menu appears, this service requests Back to close it. When the English Active apps panel appears, it presses Done, or requests Back if Done is not found. If pinning is active, it can request an unpin action offered by Android. It reads launcher and System UI menu labels. You can turn it off here at any time.</string>
+    <string name="service_description">When the English Recents app-icon menu appears, this service requests Back to close it. When the Recents screen opens, it requests Back, then taps the latest app card if Recents is still open, then Home. When the English Active apps panel appears, it presses Done, or requests Back if Done is not found. If pinning is active, it can request an unpin action offered by Android. It reads launcher and System UI menu labels. You can turn it off here at any time.</string>
 </resources>
