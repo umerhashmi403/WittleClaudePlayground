@@ -9,7 +9,7 @@ on:
     inputs:
       api_levels:
         description: 'Emulator API levels (JSON list)'
-        default: '[34, 35, 36]'
+        default: '[35, 36]'
 
 permissions:
   contents: read
@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Emulator API levels for push-triggered runs.
-  PUSH_API_LEVELS: '[35]'
+  # Emulator API levels for push-triggered runs: Android 15 and 16, the versions that matter.
+  PUSH_API_LEVELS: '[35, 36]'
 
 jobs:
   # Fast checks: compile, Robolectric unit tests, lint, script parsing.

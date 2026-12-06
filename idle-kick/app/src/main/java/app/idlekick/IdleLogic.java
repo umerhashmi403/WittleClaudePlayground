@@ -14,8 +14,13 @@ final class IdleLogic {
 
     private static final long NEVER = Long.MIN_VALUE / 4; // "not yet", safe to subtract from
 
+    /** The same app back in front within this long counts as never having left (window flicker). */
+    static final long REFRONT_GRACE_MS = 5000;
+
     private String front;
     private long frontSince, lastTouch = NEVER, multiSince = NEVER, lastKick = NEVER;
+    private String lostPkg;
+    private long lostAt = NEVER, lostFrontSince;
 
     // Result of the last step()
     int action;
@@ -76,8 +81,18 @@ final class IdleLogic {
     }
 
     private void setFront(String p, long now) {
-        if (!Objects.equals(p, front)) {
-            front = p;
+        if (Objects.equals(p, front)) return;
+        if (front != null) {
+            lostPkg = front;
+            lostAt = now;
+            lostFrontSince = frontSince;
+        }
+        front = p;
+        // A window-list blip (transition, dialog, lock-screen flicker) mustn't restart the clock:
+        // the API 36 emulator showed the app vanishing from the list for ~2s at a time.
+        if (p != null && p.equals(lostPkg) && now - lostAt <= REFRONT_GRACE_MS) {
+            frontSince = lostFrontSince;
+        } else {
             frontSince = now;
         }
     }

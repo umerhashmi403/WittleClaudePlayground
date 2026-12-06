@@ -71,10 +71,18 @@ public class IdleLogicTest {
     public void leavingAndReturningRestartsTheClock() {
         step(0, T);
         step(20_000, OTHER);
-        assertEquals(IdleLogic.NONE, step(25_000, T));   // back at 25s
-        assertEquals(IdleLogic.NONE, step(44_000, T));   // 19s idle: fine
-        assertEquals(IdleLogic.WARN, step(54_000, T));   // 29s idle: countdown, not kicked
-        assertEquals(IdleLogic.KICK, step(55_000, T));
+        assertEquals(IdleLogic.NONE, step(30_000, T));   // back at 30s, 10s later
+        assertEquals(IdleLogic.NONE, step(49_000, T));   // 19s idle: fine
+        assertEquals(IdleLogic.WARN, step(59_000, T));   // 29s idle: countdown, not kicked
+        assertEquals(IdleLogic.KICK, step(60_000, T));
+    }
+
+    @Test
+    public void briefWindowFlickerDoesNotRestartTheClock() {
+        step(0, T);
+        step(20_000, null);                              // vanished from the window list...
+        assertEquals(IdleLogic.WARN, step(22_000, T));   // ...back 2s later: still 22s idle
+        assertEquals(IdleLogic.KICK, step(30_000, T));
     }
 
     @Test

@@ -404,6 +404,16 @@ s_reboot() {
         sleep 2
     done
     unlock
+    # Let boot settle. On API 36 the lock screen came back ~16s after boot and stayed ~30s while
+    # boot broadcasts were still finishing. Wait until Idle Kick itself reports it's not paused by
+    # the lock screen, and that has held for 10s.
+    local stable=0 last
+    for _ in $(seq 1 60); do
+        last=$(adb logcat -d -s IdleKick:I | tr -d '\r' | grep -E "paused: keyguard|resumed \(was keyguard" | tail -1)
+        if echo "$last" | grep -q "paused: keyguard"; then stable=0; unlock; else stable=$((stable + 2)); fi
+        [ "$stable" -ge 10 ] && break
+        sleep 2
+    done
     # On API 34 System UI was still unresponsive (ANR) right after boot; wait for the home screen.
     for _ in $(seq 1 30); do
         [ "$(top_pkg)" = "$(home_pkg)" ] && break
