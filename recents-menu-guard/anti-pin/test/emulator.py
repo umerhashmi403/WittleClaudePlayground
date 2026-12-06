@@ -130,10 +130,12 @@ adb("install", "-r", str(apk))
 # From 1.3 the guard closes the whole Recents screen by default. This test
 # exercises the app-icon menu backstop, so turn the screen block off before
 # the app's process first starts and loads its settings.
-subprocess.run(["adb", "exec-in", "run-as " + PACKAGE + " sh -c 'mkdir -p shared_prefs && cat > shared_prefs/config.xml'"],
-               input="<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
-                     "<map><boolean name=\"blockRecents\" value=\"false\" /></map>\n",
-               text=True, check=True, timeout=30)
+config = pathlib.Path("rmg-config.xml")
+config.write_text("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+                  "<map><boolean name=\"blockRecents\" value=\"false\" /></map>\n")
+adb("push", str(config), "/data/local/tmp/rmg-config.xml")
+shell("chmod", "644", "/data/local/tmp/rmg-config.xml")
+shell("run-as " + PACKAGE + " sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/rmg-config.xml shared_prefs/config.xml'")
 print("Recents screen block turned off for the menu test:",
       shell("run-as", PACKAGE, "cat", "shared_prefs/config.xml"), flush=True)
 shell("am", "start", "-W", "-n", PACKAGE + "/.StatusActivity")

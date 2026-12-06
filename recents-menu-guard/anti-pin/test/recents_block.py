@@ -130,11 +130,21 @@ settle()
 # Control: guard off, Recents opens over Settings and stays open.
 shell("settings", "delete", "secure", "enabled_accessibility_services")
 time.sleep(2)
-open_app()
-shell("input", "keyevent", "KEYCODE_APP_SWITCH")
-time.sleep(2.5)
-tree = nodes("control-recents")
-capture("control-recents")
+# The Pixel launcher covers Recents with a one-time "Select text and images"
+# tip the first time it opens. Clear it with Back and reopen.
+for attempt in range(3):
+    open_app()
+    shell("input", "keyevent", "KEYCODE_APP_SWITCH")
+    time.sleep(2.5)
+    tree = nodes("control-recents")
+    capture("control-recents")
+    if is_recents(tree):
+        break
+    print("Control attempt", attempt, "covered or not open; labels:", sorted(labels(tree))[:10], flush=True)
+    shell("input", "keyevent", "KEYCODE_BACK")
+    time.sleep(1)
+    shell("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1.5)
 print("Control (guard off): Recents open after 2.5 s:", is_recents(tree), "| focus:", focus(), flush=True)
 print("Control Recents labels:", sorted(labels(tree))[:40], flush=True)
 assert is_recents(tree), "Control: Recents did not open with the guard off"
