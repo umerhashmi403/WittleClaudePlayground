@@ -131,18 +131,29 @@ fake_tap() { dsh input tap 540 1200 >/dev/null; }
 
 # Reset the setting first so the freshly installed service always gets a clean bind, then wait
 # for it: on a just-booted emulator the first bind can take tens of seconds.
+# (Toggling accessibility_enabled off/on in quick succession made API 34 unbind the service
+# half a second after it connected, so only the service list is reset, and the bind is
+# re-checked a few seconds later.)
 enable_a11y() {
-    dsh settings delete secure enabled_accessibility_services >/dev/null
-    dsh settings put secure accessibility_enabled 0
-    sleep 1
-    adb logcat -c
-    dsh settings put secure enabled_accessibility_services "$APP/$APP.KickService"
-    dsh settings put secure accessibility_enabled 1
-    if ! wait_log "accessibility enforcer connected" 60 >/dev/null; then
-        log "WARNING: accessibility enforcer did not connect within 60s"
-        dsh dumpsys accessibility > "$OUT/a11y-not-connected-${SCEN// /_}.txt" 2>&1
-        return 1
-    fi
+    local attempt
+    for attempt in 1 2; do
+        dsh settings delete secure enabled_accessibility_services >/dev/null
+        sleep 2
+        adb logcat -c
+        dsh settings put secure enabled_accessibility_services "$APP/$APP.KickService"
+        dsh settings put secure accessibility_enabled 1
+        if wait_log "accessibility enforcer connected" 60 >/dev/null; then
+            sleep 3
+            if ! ik_log | grep -E "accessibility enforcer (connected|stopped)" | tail -1 | grep -q stopped; then
+                return 0
+            fi
+            log "accessibility enforcer dropped right after connecting (attempt $attempt)"
+        else
+            log "WARNING: accessibility enforcer did not connect within 60s (attempt $attempt)"
+        fi
+    done
+    dsh dumpsys accessibility > "$OUT/a11y-not-connected-${SCEN// /_}.txt" 2>&1
+    return 1
 }
 
 disable_a11y() {
@@ -188,6 +199,10 @@ rule_engaged() { # rule_engaged <pkgs> <duration> <idle> <accessibility|backup>
 s_input_classification() {
     begin "Touch classification"
     fresh_install 1
+    # Tap over a real app window: on a just-booted emulator the home screen may not be drawn
+    # yet, and Android drops touches that land on no window at all.
+    launch $TGT
+    sleep 1
     if real_tap 500 500 && wait_log "touch real dev=[1-9]" 5 >/dev/null; then
         pass "kernel-level tap counted as real ($(ik_log | grep -oE 'touch real dev=[0-9]+' | head -1))"
     elif [ -z "$TOUCH_DEV" ]; then
@@ -392,6 +407,14 @@ dsh settings put system screen_off_timeout 1800000
 dsh locksettings set-disabled true >/dev/null 2>&1 || dsh cmd lock_settings set-disabled true >/dev/null 2>&1
 unlock
 find_touch_device
+
+# Warm-up: wait until the home screen is actually up before the first scenario.
+for _ in $(seq 1 30); do
+    [ "$(top_pkg)" = "$(home_pkg)" ] && break
+    unlock
+    sleep 2
+done
+log "home screen: $(top_pkg)"
 
 s_input_classification
 s_idle_kick
