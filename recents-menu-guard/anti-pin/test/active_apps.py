@@ -123,6 +123,14 @@ def expand_settings(name):
 def open_active_apps(name):
     tree = expand_settings(name + "-shade")
     point = footer_button(tree)
+    for attempt in range(3):
+        if point is not None:
+            break
+        # The shade sometimes stops at the half-open tile row; expand again.
+        shell("cmd", "statusbar", "expand-settings")
+        time.sleep(1.5)
+        tree = nodes(name + "-shade-retry-" + str(attempt))
+        point = footer_button(tree)
     if point is None:
         capture(name + "-shade")
         raise AssertionError("No active-apps footer button in expanded Quick Settings")
@@ -173,6 +181,8 @@ time.sleep(1)
 # False positive check: Quick Settings with the footer visible must stay open.
 before = panel_count()
 tree = expand_settings("guarded-shade")
+if footer_button(tree) is None:
+    shell("cmd", "statusbar", "expand-settings")
 time.sleep(2.5)
 tree = nodes("guarded-shade-later")
 still_open = footer_button(tree) is not None
