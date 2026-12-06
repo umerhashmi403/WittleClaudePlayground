@@ -103,7 +103,8 @@ public final class MenuGuard extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            lastWindowEvent = event.getEventTime();
+            // Window-change events can carry an event time of 0, so use arrival time.
+            lastWindowEvent = SystemClock.uptimeMillis();
             // Window add/remove events carry no package. The Active apps
             // dialog can open over the shade without becoming the active window.
             handler.removeCallbacks(checkAfterLayout);
@@ -111,7 +112,7 @@ public final class MenuGuard extends AccessibilityService {
             return;
         }
         if (!isMenuHost(event.getPackageName())) return;
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastWindowEvent = event.getEventTime();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastWindowEvent = SystemClock.uptimeMillis();
         inspectActiveMenu();
         // Content changes in System UI are frequent (clock, notifications), so
         // only a window state change pays for a scan of every window.
@@ -211,7 +212,7 @@ public final class MenuGuard extends AccessibilityService {
     private static final Pattern DONE = Pattern.compile("done");
     private int lastPanelWindow = -1;
     private long lastPanelTime;
-    // Uptime of the latest window change, to report how quickly the panel was handled.
+    // Arrival uptime of the latest window change, to report how quickly the panel was handled.
     private long lastWindowEvent;
 
     private void inspectActiveAppsPanel(boolean allWindows) {

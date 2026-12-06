@@ -97,6 +97,29 @@ def dialog_state(name):
     return stop_row or title or ocr_title, details
 
 
+def handle_anr(tree):
+    """Tap Wait on a 'System UI isn't responding' dialog. Returns True if one was shown."""
+    if not any("isn't responding" in label or "isn’t responding" in label for label in labels(tree)):
+        return False
+    for n in tree:
+        if n.get("text", "").strip().lower() == "wait":
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+            shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+            break
+    print("Dismissed an emulator 'isn't responding' dialog with Wait", flush=True)
+    time.sleep(3)
+    return True
+
+
+def settle(seconds=90):
+    """Wait until two consecutive screen dumps show no 'not responding' dialog."""
+    end = time.monotonic() + seconds
+    clean = 0
+    while clean < 2 and time.monotonic() < end:
+        clean = 0 if handle_anr(nodes("settle")) else clean + 1
+        time.sleep(2)
+
+
 def footer_button(tree):
     for n in tree:
         label = (n.get("text", "") + " " + n.get("content-desc", "")).lower()
@@ -127,6 +150,11 @@ def find_footer(name, seconds=30):
         shell("cmd", "statusbar", "expand-settings")
         time.sleep(1.5)
         tree = nodes(name + "-shade")
+        if handle_anr(tree):
+            if time.monotonic() > end:
+                return tree, None
+            attempt = 0
+            continue
         point = footer_button(tree)
         if point is not None or time.monotonic() > end:
             return tree, point
@@ -163,6 +191,7 @@ subprocess.run(["adb", "shell", "pm", "grant", PROBE, "android.permission.POST_N
                capture_output=True, timeout=30)
 shell("input", "keyevent", "KEYCODE_WAKEUP")
 shell("wm", "dismiss-keyguard")
+settle()
 shell("am", "start", "-W", "-n", PROBE + "/.ProbeActivity")
 wait_for(lambda: "isForeground=true" in shell("dumpsys", "activity", "services", PROBE),
          "Probe foreground service did not start")
