@@ -52,6 +52,7 @@ class BootLock(private val svc: AccessibilityService) {
     private var endAt = 0L
     private var sawLocked = false
     private var lastTouchLog = 0L
+    private var shownSecs = -1
 
     val isActive: Boolean get() = view != null || filterOn
 
@@ -103,7 +104,12 @@ class BootLock(private val svc: AccessibilityService) {
                 release("time up")
                 return
             }
-            label?.text = svc.getString(R.string.boot_lock_message, ((left + 999) / 1000).toInt())
+            val secs = ((left + 999) / 1000).toInt()
+            if (secs != shownSecs) {
+                shownSecs = secs
+                label?.text = svc.getString(R.string.boot_lock_message, secs)
+                if (secs % 10 == 0) Log.i(BootLockState.TAG, "BOOTLOCK tick left=$left now=$now")
+            }
             if (Build.VERSION.SDK_INT >= 31) {
                 svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
             }

@@ -20,8 +20,9 @@ What's deliberately missing:
 3. The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
 **Option B: GitHub, without installing anything**
-1. Push this folder to a private GitHub repo. The included workflow
-   (`.github/workflows/build.yml`) builds the APK on every push.
+1. In the WittleClaudePlayground repo, the `locked-launcher` workflow
+   (`.github/workflows/locked-launcher.yml`) builds the APK and runs the emulator
+   tests on every push that changes this folder.
 2. Open the repo's Actions tab, pick the latest run, and download
    `locked-launcher-apk`.
 
@@ -109,6 +110,43 @@ Test these on the F24:
    probably won't catch them. StayFocused/Family Link need to cover those.
 4. **Language.** If the phone isn't in English, the text fallback won't match. The
    class-name check should still work.
+
+## After a reboot: 60-second touch lock (for Tasker)
+
+After the phone restarts, the uninstall blocker service also puts up a black
+"Starting up… Apps unlock in N s" screen that swallows every touch, so Tasker can
+finish its boot tasks before any app can be opened (`BootLock.kt`).
+
+- **When it starts:** the moment the phone is first unlocked after the reboot. It
+  never covers the lock screen, so the PIN can always be entered. When Android
+  sends `BOOT_COMPLETED` (the broadcast Tasker's *Device Boot* event runs on), the
+  minute restarts from then, so Tasker always gets a full 60 s. The lock can be
+  longer than 60 s, never shorter.
+- **What it blocks:** taps anywhere, including the status bar (so the notification
+  shade can't be pulled down) and the 3-button navigation keys. On Android 15+ it
+  also claims touchscreen input before the system sees it, which stops gesture
+  navigation (swipe home, back, recents) too. It closes the notification shade
+  every 0.5 s in case anything opens it. Power and volume buttons still work.
+- **Can't be cut short:** the countdown uses `elapsedRealtime` (time since boot,
+  including sleep), so changing the clock or sleeping the phone doesn't shorten it.
+  It's saved in device-protected storage, so if the service crashes or is
+  restarted, it comes back with the same end time.
+- **Backup:** if the accessibility service isn't running, the home screen itself
+  refuses to open apps for the same minute (it shows a "Starting up" toast).
+- **Not a reboot:** turning the service on, or updating the app, more than 10
+  minutes after boot doesn't start a lock. (On first install within 10 minutes of a
+  reboot, you'll get one 60 s lock.)
+- **Trade-off:** during that minute touches can't answer an incoming call either.
+
+The accessibility service needs to be on for the full-screen lock, so the setup
+in the section above still applies. The service is now *direct-boot aware*, so
+Android starts it on the lock screen and the lock is ready the instant you unlock.
+
+Tested on Android emulators (API 30, 35, 36) by `ci/e2e.sh`, which reboots with
+and without a PIN, taps with real touchscreen events, kills the service mid-lock,
+and checks the lock comes off no earlier than 60 s. Test on the F24 too: reboot,
+unlock, and try to open an app, pull down the shade and swipe home during the
+minute.
 
 ## Optional: hide store/cleaner icons
 

@@ -28,6 +28,26 @@ result() { # name status detail
 }
 sh_() { adb shell "$@" 2>&1 | tr -d '\r'; }
 applog() { adb logcat -d -v brief -s "$TAG:*" 2>/dev/null | tr -d '\r'; }
+MK=""
+mark() { MK="MARK-$RANDOM-$SECONDS"; adb shell log -p i -t "$TAG" "$MK"; sleep 0.3; }
+since() { applog | awk -v m="$MK" 'found{print} index($0,m){found=1}'; }
+wait_since() { # pattern timeout-seconds
+  local i=0
+  while [ "$i" -lt $(($2 * 4)) ]; do
+    since | grep -qE "$1" && return 0
+    sleep 0.25
+    i=$((i + 1))
+  done
+  return 1
+}
+root_() { adb root > /dev/null 2>&1; sleep 2; adb wait-for-device; }
+diag() { # name
+  {
+    echo "== settings"; sh_ settings get secure enabled_accessibility_services; sh_ settings get secure accessibility_enabled
+    echo "== dumpsys accessibility"; sh_ dumpsys accessibility | head -60
+    echo "== windows"; sh_ dumpsys window windows | grep -nE "Window #|LockedLauncherBootLock|mHasSurface|isVisible" | head -80
+  } > "$OUT/diag-$1.txt" 2>&1
+}
 uptime_ms() { sh_ cat /proc/uptime | awk '{printf "%d", $1 * 1000}'; }
 wait_log() { # pattern timeout-seconds
   local i=0
@@ -38,7 +58,7 @@ wait_log() { # pattern timeout-seconds
   done
   return 1
 }
-overlay_up() { sh_ dumpsys window windows | grep -q "LockedLauncherBootLock"; }
+overlay_up() { sh_ dumpsys window windows | grep -qE "Window #[0-9]+ Window\{[^}]*LockedLauncherBootLock"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
 reboot_and_wait() {
   adb reboot
@@ -75,22 +95,33 @@ real_tap() { # x y
 }
 result real-touch-device INFO "dev=$TDEV maxX=$TMAXX maxY=$TMAXY"
 
+root_
 adb install -r "$APK" | tee -a "$OUT/steps.txt"
 sh_ cmd package set-home-activity "$PKG/.HomeActivity" > /dev/null
+mark
 sh_ settings put secure enabled_accessibility_services "$SVC"
 sh_ settings put secure accessibility_enabled 1
-sleep 3
+if wait_since "service connected" 40; then
+  result service-connects PASS "before reboot"
+else
+  diag no-connect
+  result service-connects FAIL "service never connected after enabling it"
+  finish
+fi
+sleep 2
 
 # ======================================================================= A: no PIN
 say "A: rebooting (no PIN)"
 reboot_and_wait
 T_BOOT="$(uptime_ms)"
+root_
 if wait_log "BOOTLOCK on" 90; then
   ON="$(applog | grep 'BOOTLOCK on' | head -1)"
   START="$(applog | grep 'BOOTLOCK start=' | head -1 | num start)"
   END="$(echo "$ON" | num end)"
   result A-lock-starts PASS "$(applog | grep -E 'BOOTLOCK (start|on|waiting)' | sed 's/^[^:]*: //' | tr '\n' ' ' | cut -c1-400) | boot_completed seen at ${T_BOOT}ms"
 else
+  diag A-no-lock
   result A-lock-starts FAIL "no BOOTLOCK on within 90 s: $(applog | tail -15 | tr '\n' ' ' | cut -c1-600)"
   finish
 fi
@@ -98,21 +129,23 @@ sleep 1
 shot A-locked
 if overlay_up; then result A-overlay-window PASS "LockedLauncherBootLock window present"; else result A-overlay-window FAIL "no overlay window in dumpsys"; fi
 
+diag A-locked
 # Real tap in the middle of the screen (where the launcher's app grid is).
-applog > /dev/null; adb logcat -c
+mark
 real_tap $((SW / 2)) $((SH / 2))
 sleep 1.2
-if applog | grep -q "BOOTLOCK BLOCKED touch"; then
-  result A-real-tap-blocked PASS "$(applog | grep 'BLOCKED' | sed 's/^[^:]*: //' | head -2 | tr '\n' ' ')"
+if since | grep -q "BOOTLOCK BLOCKED touch"; then
+  result A-real-tap-blocked PASS "$(since | grep 'BLOCKED' | sed 's/^[^:]*: //' | head -2 | tr '\n' ' ')"
 else
   result A-real-tap-blocked FAIL "no BLOCKED log for a real tap"
 fi
 # Tap on the status bar and the nav bar area.
-adb logcat -c
+mark
 real_tap $((SW / 2)) 10
+sleep 0.4
 real_tap $((SW / 2)) $((SH - 20))
 sleep 1.2
-result A-bar-taps INFO "$(applog | grep -c 'BLOCKED touch') of 2 blocked"
+result A-bar-taps INFO "$(since | grep -c 'BLOCKED touch') of 2 blocked"
 
 # Notification shade: try to open it, then see if it's still open a second later.
 sh_ cmd statusbar expand-notifications > /dev/null
@@ -126,13 +159,12 @@ fi
 
 # Kill the app process: Android restarts the service, which must resume the same countdown.
 PID="$(sh_ pidof "$PKG")"
-adb root > /dev/null 2>&1; sleep 2; adb wait-for-device
-adb logcat -c
+mark
 sh_ kill -9 "$PID" > /dev/null
 say "killed pid $PID"
-if wait_log "BOOTLOCK on" 25; then
-  END2="$(applog | grep 'BOOTLOCK on' | head -1 | num end)"
-  NOW2="$(applog | grep 'BOOTLOCK on' | head -1 | num now)"
+if wait_since "BOOTLOCK on" 25; then
+  END2="$(since | grep 'BOOTLOCK on' | head -1 | num end)"
+  NOW2="$(since | grep 'BOOTLOCK on' | head -1 | num now)"
   # Same end, or a later one if BOOT_COMPLETED restarted the minute meanwhile; never earlier.
   if [ -n "$END2" ] && [ "$END2" -ge "$END" ]; then
     result A-survives-restart PASS "service back at ${NOW2}ms, end before kill=$END, after=$END2"
@@ -141,7 +173,7 @@ if wait_log "BOOTLOCK on" 25; then
     result A-survives-restart FAIL "end moved earlier: $END -> $END2"
   fi
 else
-  result A-survives-restart FAIL "lock did not come back within 25 s after killing pid $PID: $(applog | tail -8 | tr '\n' ' ')"
+  result A-survives-restart FAIL "lock did not come back within 25 s after killing pid $PID: $(since | tail -8 | tr '\n' ' ')"
 fi
 
 # 5 s before the end: still up?
@@ -154,13 +186,13 @@ if overlay_up; then
 else
   result A-up-before-end FAIL "overlay gone at ${NOW}ms, $((END - NOW))ms before end=$END"
 fi
-adb logcat -c
+mark
 real_tap $((SW / 2)) $((SH / 2))
 sleep 1
-if applog | grep -q "BOOTLOCK BLOCKED touch"; then result A-tap-blocked-near-end PASS "blocked"; else result A-tap-blocked-near-end FAIL "tap not blocked $((END - NOW))ms before end"; fi
+if since | grep -q "BOOTLOCK BLOCKED touch"; then result A-tap-blocked-near-end PASS "blocked"; else result A-tap-blocked-near-end FAIL "tap not blocked $((END - NOW))ms before end"; fi
 
 if wait_log "BOOTLOCK off" 20; then
-  OFF="$(applog | grep 'BOOTLOCK off' | head -1)"
+  OFF="$(applog | grep 'BOOTLOCK off' | tail -1)"
   OFFNOW="$(echo "$OFF" | num now)"
   DUR=$((OFFNOW - START))
   if [ "$DUR" -ge "$LOCK_MS" ]; then
@@ -169,22 +201,25 @@ if wait_log "BOOTLOCK off" 20; then
     result A-lasts-60s FAIL "start=$START off=$OFFNOW lasted only ${DUR}ms"
   fi
 else
-  result A-lasts-60s FAIL "never came off: $(applog | tail -5 | tr '\n' ' ')"
+  diag A-never-off
+  result A-lasts-60s FAIL "never came off: $(applog | tail -8 | sed 's/^[^:]*: //' | tr '\n' ' ')"
 fi
 sleep 1
 shot A-unlocked
 if overlay_up; then result A-overlay-removed FAIL "overlay still present"; else result A-overlay-removed PASS "gone"; fi
-adb logcat -c
+mark
 real_tap $((SW / 2)) $((SH / 2))
 sleep 1
-if applog | grep -q "BLOCKED"; then result A-touch-restored FAIL "tap still blocked after the end"; else result A-touch-restored PASS "no BLOCKED log"; fi
+if since | grep -q "BLOCKED"; then result A-touch-restored FAIL "tap still blocked after the end"; else result A-touch-restored PASS "no BLOCKED log"; fi
 applog > "$OUT/app-log-A.txt"
+adb logcat -d -v threadtime > "$OUT/logcat-full-A.txt" 2>/dev/null || true
 
 # ======================================================================= B: with a PIN
 say "B: setting PIN 1234 and rebooting"
 sh_ locksettings set-pin 1234 | tee -a "$OUT/steps.txt"
 reboot_and_wait
-sleep 15
+root_
+sleep 12
 shot B-lockscreen
 if applog | grep -q "BOOTLOCK on"; then
   result B-lockscreen-not-covered FAIL "lock came on before the PIN was entered: $(applog | grep BOOTLOCK | tr '\n' ' ')"

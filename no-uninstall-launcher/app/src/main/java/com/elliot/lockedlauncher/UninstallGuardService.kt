@@ -53,6 +53,7 @@ class UninstallGuardService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        android.util.Log.i(BootLockState.TAG, "service connected")
         windowManager = getSystemService(WindowManager::class.java)
         if (bootLock == null) {
             bootLock = BootLock(this).also { it.onServiceConnected() }
@@ -85,6 +86,7 @@ class UninstallGuardService : AccessibilityService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        android.util.Log.i(BootLockState.TAG, "service destroyed")
         bootLock?.destroy()
         bootLock = null
         handler.removeCallbacksAndMessages(null)
