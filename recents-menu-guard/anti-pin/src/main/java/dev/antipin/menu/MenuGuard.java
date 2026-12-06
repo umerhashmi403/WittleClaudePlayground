@@ -85,13 +85,26 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private String recheckTrigger = "recheck";
+    private boolean recheckPending;
     private final Runnable checkAfterLayout = () -> {
+        recheckPending = false;
         inspectActiveMenu();
         inspectActiveAppsPanel(true, recheckTrigger);
     };
 
+    // Throttle, not debounce: System UI sends a steady stream of content
+    // events while a dialog animates in, and restarting the delay on each
+    // one would postpone the check until the stream stops.
+    private void scheduleRecheck(String trigger) {
+        recheckTrigger = trigger;
+        if (recheckPending) return;
+        recheckPending = true;
+        handler.postDelayed(checkAfterLayout, 65);
+    }
+
     @Override public void onDestroy() {
         handler.removeCallbacks(checkAfterLayout);
+        recheckPending = false;
         handler.removeCallbacks(poll);
         activityManager = null;
         super.onDestroy();
@@ -109,9 +122,7 @@ public final class MenuGuard extends AccessibilityService {
             // The Active apps dialog can open over the shade without becoming
             // the active window.
             lastWindowEvent = SystemClock.uptimeMillis();
-            recheckTrigger = "window change";
-            handler.removeCallbacks(checkAfterLayout);
-            handler.postDelayed(checkAfterLayout, 65);
+            scheduleRecheck("window change");
             return;
         }
         // Events from other apps are ignored here, unread.
@@ -123,9 +134,7 @@ public final class MenuGuard extends AccessibilityService {
         // only a window state change pays for a scan of every window.
         inspectActiveAppsPanel(stateChange, stateChange ? "state event" : "content event");
         // The launcher's click event can precede the popup's accessible layout.
-        recheckTrigger = "recheck";
-        handler.removeCallbacks(checkAfterLayout);
-        handler.postDelayed(checkAfterLayout, 65);
+        scheduleRecheck("recheck");
     }
 
     private void inspectActiveMenu() {
@@ -277,12 +286,11 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private static boolean isActiveAppsPanel(AccessibilityNodeInfo root) {
+        // This row exists only in the Active apps dialog, so its presence is
+        // enough, even before the dialog's entry animation makes it visible.
         List<AccessibilityNodeInfo> stops = root.findAccessibilityNodeInfosByViewId(STOCK_STOP_ID);
-        boolean stockRow = false;
-        for (AccessibilityNodeInfo stop : stops) {
-            stockRow |= stop.isVisibleToUser();
-            stop.recycle();
-        }
+        boolean stockRow = !stops.isEmpty();
+        for (AccessibilityNodeInfo stop : stops) stop.recycle();
         if (stockRow) return true;
         return hasText(root, "active app", PANEL_TITLE) && hasText(root, "done", DONE);
     }
