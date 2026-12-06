@@ -203,7 +203,14 @@ s_input_classification() {
     # yet, and Android drops touches that land on no window at all.
     launch $TGT
     sleep 1
-    if real_tap 500 500 && wait_log "touch real dev=[1-9]" 5 >/dev/null; then
+    # On a cold API 36 emulator the first tap can still find no touchable window (Android logs
+    # "Dropping event because there is no touchable window"), so retry a few times.
+    local got=0
+    for _ in 1 2 3 4 5; do
+        real_tap 500 500 || break
+        if wait_log "touch real dev=[1-9]" 3 >/dev/null; then got=1; break; fi
+    done
+    if [ "$got" = 1 ]; then
         pass "kernel-level tap counted as real ($(ik_log | grep -oE 'touch real dev=[0-9]+' | head -1))"
     elif [ -z "$TOUCH_DEV" ]; then
         skip "no touchscreen device found for sendevent"

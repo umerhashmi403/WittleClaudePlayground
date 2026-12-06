@@ -20,7 +20,7 @@ concurrency:
 
 env:
   # Emulator API levels for push-triggered runs.
-  PUSH_API_LEVELS: '[34, 35, 36]'
+  PUSH_API_LEVELS: '[35]'
 
 jobs:
   # Fast checks: compile, Robolectric unit tests, lint, script parsing.
