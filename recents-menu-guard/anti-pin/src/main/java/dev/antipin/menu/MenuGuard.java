@@ -311,16 +311,23 @@ public final class MenuGuard extends AccessibilityService {
 
     private static boolean isRecentsScreen(AccessibilityNodeInfo root) {
         // Launcher3's Recents list (also its fallback Recents used with a
-        // third-party Home app) has a dedicated view id; One UI shows Close all.
-        List<AccessibilityNodeInfo> panels = root.findAccessibilityNodeInfosByViewId(
-                root.getPackageName() + ":id/overview_panel");
-        boolean visible = false;
-        for (AccessibilityNodeInfo panel : panels) {
-            visible |= panel.isVisibleToUser();
-            panel.recycle();
-        }
-        return visible || hasText(root, "close all", RECENTS_LABEL)
+        // third-party Home app) and its Screenshot/Select bar have dedicated
+        // view ids; the bar can show before the list does. One UI shows Close all.
+        String pkg = root.getPackageName().toString();
+        return hasVisibleId(root, pkg + ":id/overview_panel")
+                || hasVisibleId(root, pkg + ":id/overview_actions_view")
+                || hasText(root, "close all", RECENTS_LABEL)
                 || hasText(root, "no recent", RECENTS_LABEL);
+    }
+
+    private static boolean hasVisibleId(AccessibilityNodeInfo root, String id) {
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(id);
+        boolean visible = false;
+        for (AccessibilityNodeInfo node : nodes) {
+            visible |= node.isVisibleToUser();
+            node.recycle();
+        }
+        return visible;
     }
 
     // The card of the app you came from is centered, so it is the largest

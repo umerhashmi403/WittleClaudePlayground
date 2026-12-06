@@ -101,7 +101,8 @@ def focus():
 
 
 def is_recents(tree):
-    return any(n.get("resource-id", "").endswith(":id/overview_panel") for n in tree)
+    return any(n.get("resource-id", "").endswith((":id/overview_panel", ":id/overview_actions_view"))
+               for n in tree)
 
 
 def device_ms():

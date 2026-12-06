@@ -30,7 +30,7 @@ def wait_for(check, description, seconds=35):
 
 def nodes():
     # UIAutomator can be killed by the emulator while the launcher is starting.
-    for attempt in range(5):
+    for attempt in range(8):
         try:
             shell("rm", "-f", "/data/local/tmp/guard-layout.xml")
             shell("uiautomator", "dump", "/data/local/tmp/guard-layout.xml")
@@ -38,8 +38,8 @@ def nodes():
             ET.fromstring(data)
             break
         except (subprocess.CalledProcessError, ET.ParseError):
-            if attempt == 4: raise
-            time.sleep(1)
+            if attempt == 7: raise
+            time.sleep(1.5)
 
     pathlib.Path("last-layout.xml").write_text(data)
     return list(ET.fromstring(data).iter("node"))
