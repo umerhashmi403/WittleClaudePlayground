@@ -28,10 +28,9 @@ final class TestEnv {
 
     static final long WALL0 = 1_765_000_000_000L; // Dec 2025-ish
 
-    /** Rules clock that follows Robolectric's SystemClock, with a wall clock tests can shift. */
+    /** Rules clock that moves with Robolectric's SystemClock (so TestEnv.advance moves it too). */
     static final class SyncedClock implements Rules.Clock {
         long wallMinusElapsed = WALL0;
-        @Override public long elapsed() { return SystemClock.elapsedRealtime(); }
         @Override public long wall() { return wallMinusElapsed + SystemClock.elapsedRealtime(); }
     }
 

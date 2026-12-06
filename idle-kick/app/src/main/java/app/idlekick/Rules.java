@@ -1,10 +1,7 @@
 package app.idlekick;
 
-import android.content.ContentResolver;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.SystemClock;
-import android.provider.Settings;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -22,26 +19,17 @@ import java.util.Map;
  * There is deliberately no way to remove or shorten a rule: they only end by running out. The only
  * edits allowed make a rule stricter: more time, more apps, or a shorter idle limit.
  *
- * Countdown is tamper-resistant: within one boot it uses elapsedRealtime (can't be changed by the
- * user). Across a reboot it credits the wall-clock gap only if automatic network time was on before
- * AND after the reboot AND the wall clock didn't jump during the previous boot (someone set the
- * clock back, saved, then rebooted). Otherwise the off-time simply isn't counted: the rule runs
- * longer, never shorter. Stored in app-private storage, which file manager apps can't reach.
+ * Each rule ends at a fixed time on the phone's clock. Changing the clock changes when rules end;
+ * there is no protection against that (by choice). Stored in app-private storage, which file
+ * manager apps can't reach.
  */
 final class Rules {
 
-    /** Wall-vs-elapsed drift beyond this within one boot means the clock was changed by hand. */
-    static final long CLOCK_JUMP_MS = 120_000;
-
     /** Time source; replaced by tests. */
     interface Clock {
-        long elapsed();
         long wall();
 
-        Clock SYSTEM = new Clock() {
-            @Override public long elapsed() { return SystemClock.elapsedRealtime(); }
-            @Override public long wall() { return System.currentTimeMillis(); }
-        };
+        Clock SYSTEM = System::currentTimeMillis;
     }
 
     static Clock clock = Clock.SYSTEM;
@@ -52,7 +40,8 @@ final class Rules {
         String[] labels;
         int idleSec;
         long totalMs;
-        long remainingMs;
+        long endsAt;        // phone-clock time the rule ends
+        long remainingMs;   // endsAt - now, filled in on copies
         long createdWall;
         String source;
 
@@ -81,28 +70,25 @@ final class Rules {
         inst = null;
     }
 
-    private final ContentResolver cr;
     private final SharedPreferences sp;
     private final List<Rule> rules = new ArrayList<>();
-    private long lastElapsed, lastWall, lastSave, lastOffset;
-    private int lastBoot;
-    private boolean lastAuto, jumped;
 
     private Rules(Context c) {
-        cr = c.getContentResolver();
         sp = c.getSharedPreferences("rules", Context.MODE_PRIVATE);
         load();
     }
 
     static Rule create(String[] pkgs, String[] labels, int idleSec, long durMs, String source) {
+        long now = clock.wall();
         Rule r = new Rule();
-        r.id = clock.wall() * 1000 + (seq++ % 1000); // unique even for same-ms adds
+        r.id = now * 1000 + (seq++ % 1000); // unique even for same-ms adds
         r.pkgs = pkgs;
         r.labels = labels;
         r.idleSec = Math.max(MIN_IDLE, Math.min(MAX_IDLE, idleSec));
         r.totalMs = durMs;
+        r.endsAt = now + durMs;
         r.remainingMs = durMs;
-        r.createdWall = clock.wall();
+        r.createdWall = now;
         r.source = source;
         return r;
     }
@@ -110,54 +96,24 @@ final class Rules {
     synchronized void add(Rule r) {
         advance();
         rules.add(r);
-        saveNow();
+        save();
         Util.log("rule added id=" + r.id + " pkgs=" + String.join(",", r.pkgs) + " idle="
-                + r.idleSec + "s ms=" + r.remainingMs + " src=" + r.source);
+                + r.idleSec + "s ms=" + r.totalMs + " src=" + r.source);
     }
 
-    /** Count down every rule by the real time that has passed. Cheap; call as often as you like. */
+    /** Drops rules whose end time has passed. Cheap; call as often as you like. */
     synchronized void advance() {
-        long e = clock.elapsed();
-        long w = clock.wall();
-        int b = bootCount();
-        boolean auto = autoTime();
-        long delta;
-        if (b == lastBoot && e >= lastElapsed) {
-            delta = e - lastElapsed;
-            long offset = w - e;
-            if (Math.abs(offset - lastOffset) > CLOCK_JUMP_MS) {
-                jumped = true; // wall clock changed by hand during this boot
-                Util.log("wall clock jump detected (" + (offset - lastOffset) / 1000 + "s)");
-            }
-            lastOffset = offset;
-        } else {
-            // A reboot happened since we last counted. Credit the off-time only if the wall clock
-            // was network-set on both sides and wasn't moved by hand during the last boot.
-            boolean trusted = auto && lastAuto && !jumped;
-            delta = trusted ? Math.max(0, w - lastWall) : 0;
-            Util.log("reboot detected; credited " + delta / 1000 + "s of off-time (trusted=" + trusted + ")");
-            jumped = false;
-            lastOffset = w - e;
-        }
-        lastElapsed = e;
-        lastWall = w;
-        lastBoot = b;
-        lastAuto = auto;
+        long now = clock.wall();
         boolean changed = false;
-        if (delta > 0) {
-            for (Iterator<Rule> it = rules.iterator(); it.hasNext(); ) {
-                Rule r = it.next();
-                r.remainingMs -= delta;
-                if (r.remainingMs <= 0) {
-                    it.remove();
-                    changed = true;
-                    Util.log("rule ended id=" + r.id);
-                }
+        for (Iterator<Rule> it = rules.iterator(); it.hasNext(); ) {
+            Rule r = it.next();
+            if (r.endsAt <= now) {
+                it.remove();
+                changed = true;
+                Util.log("rule ended id=" + r.id);
             }
         }
-        // Saving more or less often doesn't affect accuracy within a boot (the countdown resumes from
-        // the saved elapsedRealtime); it only bounds how much off-time a reboot can lose.
-        if (changed || (!rules.isEmpty() && e - lastSave >= 30_000)) save();
+        if (changed) save();
     }
 
     // ---- "only stricter" edits. Each returns false if the rule has already ended.
@@ -166,9 +122,9 @@ final class Rules {
         advance();
         Rule r = live(id);
         if (r == null || addMs <= 0) return false;
-        r.remainingMs += addMs;
+        r.endsAt += addMs;
         r.totalMs += addMs;
-        saveNow();
+        save();
         Util.log("rule extended id=" + id + " +" + addMs + "ms");
         return true;
     }
@@ -187,7 +143,7 @@ final class Rules {
         }
         r.pkgs = p.toArray(new String[0]);
         r.labels = l.toArray(new String[0]);
-        saveNow();
+        save();
         Util.log("rule apps added id=" + id + " pkgs=" + String.join(",", r.pkgs));
         return true;
     }
@@ -197,7 +153,7 @@ final class Rules {
         Rule r = live(id);
         if (r == null || idleSec >= r.idleSec || idleSec < MIN_IDLE) return false;
         r.idleSec = idleSec;
-        saveNow();
+        save();
         Util.log("rule tightened id=" + id + " idle=" + idleSec + "s");
         return true;
     }
@@ -217,7 +173,8 @@ final class Rules {
     private static Rule copy(Rule r) {
         Rule c = new Rule();
         c.id = r.id; c.pkgs = r.pkgs.clone(); c.labels = r.labels.clone(); c.idleSec = r.idleSec;
-        c.totalMs = r.totalMs; c.remainingMs = r.remainingMs; c.createdWall = r.createdWall;
+        c.totalMs = r.totalMs; c.endsAt = r.endsAt; c.createdWall = r.createdWall;
+        c.remainingMs = r.endsAt - clock.wall();
         c.source = r.source;
         return c;
     }
@@ -232,7 +189,7 @@ final class Rules {
         advance();
         List<Rule> out = new ArrayList<>();
         for (Rule r : rules) out.add(copy(r));
-        out.sort((a, b) -> Long.compare(a.remainingMs, b.remainingMs));
+        out.sort((a, b) -> Long.compare(a.endsAt, b.endsAt));
         return out;
     }
 
@@ -249,17 +206,8 @@ final class Rules {
         return m;
     }
 
-    /** Asynchronous save, for the periodic countdown. */
+    /** Saves synchronously: a just-added or extended rule must survive an instant kill. */
     synchronized void save() {
-        write(false);
-    }
-
-    /** Synchronous save, for user-made changes: a just-added rule must survive an instant kill. */
-    private void saveNow() {
-        write(true);
-    }
-
-    private void write(boolean sync) {
         JSONArray arr = new JSONArray();
         try {
             for (Rule r : rules) {
@@ -269,40 +217,18 @@ final class Rules {
                 o.put("labels", new JSONArray(java.util.Arrays.asList(r.labels)));
                 o.put("idle", r.idleSec);
                 o.put("total", r.totalMs);
-                o.put("rem", r.remainingMs);
+                o.put("end", r.endsAt);
                 o.put("created", r.createdWall);
                 o.put("src", r.source);
                 arr.put(o);
             }
         } catch (JSONException ignored) {
         }
-        SharedPreferences.Editor ed = sp.edit()
-                .putString("rules", arr.toString())
-                .putLong("le", lastElapsed)
-                .putLong("lw", lastWall)
-                .putInt("lb", lastBoot)
-                .putLong("lo", lastOffset)
-                .putBoolean("la", lastAuto)
-                .putBoolean("lj", jumped);
-        if (sync) ed.commit();
-        else ed.apply();
-        lastSave = clock.elapsed();
+        sp.edit().putString("rules", arr.toString()).commit();
     }
 
     private void load() {
-        lastElapsed = sp.getLong("le", -1);
-        lastWall = sp.getLong("lw", -1);
-        lastBoot = sp.getInt("lb", Integer.MIN_VALUE);
-        lastOffset = sp.getLong("lo", Long.MIN_VALUE);
-        lastAuto = sp.getBoolean("la", false);
-        jumped = sp.getBoolean("lj", false);
-        if (lastElapsed < 0) {
-            lastElapsed = clock.elapsed();
-            lastWall = clock.wall();
-            lastBoot = bootCount();
-            lastAuto = autoTime();
-        }
-        if (lastOffset == Long.MIN_VALUE) lastOffset = lastWall - lastElapsed; // upgrade from 1.1
+        long now = clock.wall();
         try {
             JSONArray arr = new JSONArray(sp.getString("rules", "[]"));
             for (int i = 0; i < arr.length(); i++) {
@@ -313,7 +239,8 @@ final class Rules {
                 r.labels = strings(o.getJSONArray("labels"));
                 r.idleSec = o.getInt("idle");
                 r.totalMs = o.getLong("total");
-                r.remainingMs = o.getLong("rem");
+                // Rules saved by 1.0-1.2 stored time remaining ("rem") instead of an end time.
+                r.endsAt = o.has("end") ? o.getLong("end") : now + o.optLong("rem", 0);
                 r.createdWall = o.getLong("created");
                 r.source = o.optString("src", "you");
                 rules.add(r);
@@ -326,14 +253,6 @@ final class Rules {
         String[] s = new String[a.length()];
         for (int i = 0; i < s.length; i++) s[i] = a.getString(i);
         return s;
-    }
-
-    private int bootCount() {
-        return Settings.Global.getInt(cr, Settings.Global.BOOT_COUNT, -1);
-    }
-
-    private boolean autoTime() {
-        return Settings.Global.getInt(cr, Settings.Global.AUTO_TIME, 0) == 1;
     }
 
     /** "2d 3h", "1h 05m", "4m 09s". */

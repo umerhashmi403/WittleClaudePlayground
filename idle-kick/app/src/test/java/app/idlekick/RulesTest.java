@@ -6,9 +6,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import android.content.ContentResolver;
-import android.provider.Settings;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -21,36 +18,26 @@ import java.lang.reflect.Modifier;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Rule store: countdown, persistence, reboot/clock-tamper handling, stricter-only edits.
- * Uses a fully fake clock so reboots can be simulated exactly.
- */
+/** Rule store: countdown on the phone's clock, persistence, stricter-only edits, parsing. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class RulesTest {
 
     private static final long MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
-    /** elapsed and wall advance together, like a running phone. */
     static final class FakeClock implements Rules.Clock {
-        long e = 500_000, w = TestEnv.WALL0;
-        @Override public long elapsed() { return e; }
+        long w = TestEnv.WALL0;
         @Override public long wall() { return w; }
-        void pass(long ms) { e += ms; w += ms; }
+        void pass(long ms) { w += ms; }
     }
 
     private FakeClock clk;
-    private ContentResolver cr;
-    private int boot = 7;
 
     @Before
     public void setUp() {
         TestEnv.reset();
         clk = new FakeClock();
         Rules.clock = clk;
-        cr = TestEnv.ctx().getContentResolver();
-        Settings.Global.putInt(cr, Settings.Global.BOOT_COUNT, boot);
-        autoTime(true);
     }
 
     @After
@@ -59,25 +46,8 @@ public class RulesTest {
         Rules.resetForTest();
     }
 
-    private void autoTime(boolean on) {
-        Settings.Global.putInt(cr, Settings.Global.AUTO_TIME, on ? 1 : 0);
-    }
-
     private Rules rules() {
         return Rules.get(TestEnv.ctx());
-    }
-
-    /** Process dies (state already saved), phone is off for offMs, then boots. */
-    private void reboot(long offMs) {
-        Rules.resetForTest();
-        clk.w += offMs;
-        clk.e = 12_000; // elapsedRealtime restarts near zero
-        Settings.Global.putInt(cr, Settings.Global.BOOT_COUNT, ++boot);
-    }
-
-    /** What the running services do every second. */
-    private void tick() {
-        rules().count();
     }
 
     private long only() {
@@ -88,7 +58,7 @@ public class RulesTest {
     // ------------------------------------------------------------------ countdown
 
     @Test
-    public void countsDownWithElapsedTime() {
+    public void countsDownOnThePhoneClock() {
         TestEnv.addRule("jp.t", 30, 10 * MIN);
         clk.pass(4 * MIN);
         assertEquals(6 * MIN, only());
@@ -97,29 +67,29 @@ public class RulesTest {
     @Test
     public void expiresAndDisappears() {
         TestEnv.addRule("jp.t", 30, MIN);
-        clk.pass(MIN + 1);
+        clk.pass(MIN);
         assertEquals(0, rules().count());
         assertTrue(rules().limits().isEmpty());
     }
 
     @Test
-    public void changingWallClockWithinABootChangesNothing() {
+    public void followsTheClockWhenItIsChanged() {
+        // By choice there is no clock-tamper protection: rules end at a fixed clock time.
         TestEnv.addRule("jp.t", 30, 10 * MIN);
-        clk.w += 30 * DAY;          // clock set a month forward
-        clk.pass(MIN);
-        assertEquals(9 * MIN, only());
-        clk.w -= 60 * DAY;          // and two months back
-        clk.pass(MIN);
-        assertEquals(8 * MIN, only());
+        clk.pass(5 * MIN);
+        assertEquals(5 * MIN, only());
+        clk.w -= HOUR;                       // clock set back: rule lasts longer
+        assertEquals(65 * MIN, only());
+        clk.w += 2 * HOUR;                   // clock set forward past the end: rule is over
+        assertEquals(0, rules().count());
     }
 
     @Test
-    public void survivesProcessRestartWithinTheSameBoot() {
+    public void survivesProcessRestartAndReboot() {
         TestEnv.addRule("jp.t", 30, 10 * MIN);
         clk.pass(2 * MIN);
-        rules().save();
-        Rules.resetForTest();       // process killed and restarted
-        clk.pass(MIN);              // time passes while dead counts too
+        Rules.resetForTest();                // process killed / phone rebooted
+        clk.pass(MIN);                       // time passes while it's down
         assertEquals(7 * MIN, only());
     }
 
@@ -130,86 +100,19 @@ public class RulesTest {
         assertEquals(10 * MIN, only());
     }
 
-    // ------------------------------------------------------------------ reboots and clock tampering
-
     @Test
-    public void rebootWithNetworkTimeCreditsOffTime() {
-        TestEnv.addRule("jp.t", 30, 60 * MIN);
-        clk.pass(10 * MIN);
-        tick();
-        rules().save();
-        reboot(20 * MIN);
-        assertEquals(30 * MIN, only());
-    }
-
-    @Test
-    public void rebootWithoutNetworkTimeCreditsNothing() {
-        TestEnv.addRule("jp.t", 30, 60 * MIN);
-        autoTime(false);
-        clk.pass(10 * MIN);
-        tick();
-        rules().save();
-        reboot(20 * MIN);
-        assertEquals(50 * MIN, only());
-    }
-
-    @Test
-    public void networkTimeOnlyAfterRebootCreditsNothing() {
-        autoTime(false);
-        TestEnv.addRule("jp.t", 30, 60 * MIN);
-        clk.pass(10 * MIN);
-        tick();
-        rules().save();
-        autoTime(true);             // turned on while phone is off / right after boot
-        reboot(20 * MIN);
-        assertEquals(50 * MIN, only());
-    }
-
-    @Test
-    public void clockSetBackThenRebootIsNotABypass() {
-        // Attack: turn off network time, set the clock a week back, let a save record it,
-        // turn network time back on, and reboot before the clock resyncs. A naive wall-clock gap
-        // would credit a whole week on the next boot and end the rule.
-        TestEnv.addRule("jp.t", 30, 60 * MIN);
-        autoTime(false);
-        clk.w -= 7 * DAY;
-        clk.pass(MIN);
-        tick();                     // notices the jump
-        rules().save();
-        autoTime(true);             // network time back on, clock not resynced yet
-        clk.pass(MIN);
-        tick();
-        rules().save();
-        reboot(MIN + 7 * DAY);      // after the boot the clock is correct again
-        assertEquals("off-time not credited after a hand-set clock", 58 * MIN, only());
-    }
-
-    @Test
-    public void clockJumpFlagClearsAfterOneReboot() {
-        TestEnv.addRule("jp.t", 30, 60 * MIN);
-        clk.w -= 7 * DAY;
-        clk.pass(MIN);
-        tick();
-        rules().save();
-        reboot(MIN + 7 * DAY);      // not credited
-        long afterFirst = only();
-        assertEquals(59 * MIN, afterFirst);
-        clk.pass(MIN);
-        tick();
-        rules().save();
-        reboot(10 * MIN);           // clean boot: credited again
-        assertEquals(afterFirst - MIN - 10 * MIN, only());
-    }
-
-    @Test
-    public void smallNetworkCorrectionsAreNotTreatedAsTampering() {
-        TestEnv.addRule("jp.t", 30, 60 * MIN);
-        clk.w += 45_000;            // NTP nudges the clock by 45s
-        clk.pass(MIN);
-        tick();
-        rules().save();
-        reboot(10 * MIN);
-        assertEquals(60 * MIN - MIN - 10 * MIN, only());
+    public void migratesRulesSavedByOlderVersions() {
+        // 1.0-1.2 stored time remaining ("rem") instead of an end time.
+        TestEnv.ctx().getSharedPreferences("rules", android.content.Context.MODE_PRIVATE).edit()
+                .putString("rules", "[{\"id\":7,\"pkgs\":[\"jp.t\"],\"labels\":[\"T\"],\"idle\":30,"
+                        + "\"total\":3600000,\"rem\":1800000,\"created\":1,\"src\":\"you\"}]")
+                .commit();
+        Rules.resetForTest();
+        Rules.Rule r = rules().find(7);
+        assertNotNull(r);
+        assertEquals(30 * MIN, r.remainingMs);
+        clk.pass(31 * MIN);
+        assertEquals(0, rules().count());
     }
 
     // ------------------------------------------------------------------ stricter-only edits

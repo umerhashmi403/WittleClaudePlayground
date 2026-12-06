@@ -14,7 +14,7 @@ correctness, bypasses, Android-version pitfalls, data loss and security.
 |---|---|---|---|---|
 | 1 | High | **Tasker API open to every app.** `ADD_RULE` was exported with no check. Any installed app could stack unremovable rules (7 days each, no limit on count) on any app. Uninstall is blocked, so they couldn't be undone. | ADD_RULE now needs a per-install secret key, shown on the main screen. The key comparison is constant-time. | `RuleReceiverTest` (6 tests), e2e *Tasker API safety* |
 | 2 | High | **Home screen, phone and emergency apps were lockable.** Locking the launcher would loop the HOME kick. Locking the dialer or in-call screen would kick a call screen to home. The picker offered the dialer. | Never-lockable list: Idle Kick, systemui, phone/telecom/dialer/in-call, emergency, plus every app that answers the HOME intent. Applied in the picker and the Tasker API. | `RuleReceiverTest.neverLocksPhoneHomeOrItself`, `UiAndWiringTest.pickerOffersOnlyLockableApps`, e2e |
-| 3 | Medium | **Clock-tamper bypass across a reboot.** Turn off network time, set the clock back, let a save record it, turn network time back on, then reboot before the clock resyncs. The next boot credited the whole gap (days) as off-time and ended the rules. Needs Settings or ADB access, so it was mitigated by your lock, but it was still a hole. | Off-time is credited only if network time was on before **and** after the reboot **and** the clock didn't jump (>2 min) during the previous boot. Otherwise nothing is credited, so rules only ever run longer. | `RulesTest` (6 reboot/clock tests). A mutation check confirmed these tests fail on the old code. e2e *Clock change* |
+| 3 | — | ~~Clock-tamper bypass across a reboot~~. Fixed in 1.2, then **removed in 1.3 at your request**: the whole clock-tamper protection is gone, so this no longer applies. | Rules now simply end at a fixed time on the phone's clock; changing the clock changes when they end. | `RulesTest.followsTheClockWhenItIsChanged` documents the new behaviour |
 | 4 | Medium | **New or extended rules were saved asynchronously.** A kill in the next few milliseconds could lose a rule that was just started. | User edits now save synchronously (`commit`); the periodic countdown still saves asynchronously. | `RulesTest.justAddedRuleSurvivesAnImmediateKill` |
 | 5 | Medium | **False "shade is covering" detection.** An app window whose package couldn't be read was skipped. A big focused system window *under* it then looked like it was on top, so real touches were ignored and you'd be kicked while using the app. | Track "passed the top app window" separately from "identified its package". | `KickServiceTest.bigSystemWindowBelowAnUnreadableAppWindowIsNotCovering`. A mutation check confirmed it fails on the old code |
 | 6 | Low | Duration fields could overflow: a huge number wrapped around in `amount × unit`. | The number is bounds-checked before multiplying. | `UiAndWiringTest` (2 tests) |
@@ -56,7 +56,7 @@ These depend on Android internals that Robolectric fakes, so they were checked e
 3. ✅ The pulled-down shade is a big focused `TYPE_SYSTEM` window. Android then **removes the app
    behind it from the window list** (finding #9).
 4. ✅ The backup enforcer can open the home screen from the background (overlay permission).
-5. ✅ Rules and enforcement survive a reboot, and the clock-change attack fails on a real system.
+5. ✅ Rules and enforcement survive a reboot.
 6. ⏳ Not verifiable on an emulator: the sideload "restricted settings" flow, device admin
    prompts, and Samsung One UI specifics (shade, pop-up view). Use the main screen's self-test
    on the phone.
@@ -71,19 +71,19 @@ Test-harness problems found and fixed along the way (not app bugs):
 
 ## Test inventory
 
-**Local** (`./gradlew :app:testDebugUnitTest`): **95 tests, all passing.** Robolectric 4.18.1, API 34.
+**Local** (`./gradlew :app:testDebugUnitTest`): **90 tests, all passing.** Robolectric 4.18.1, API 34.
 
 | Suite | Tests | What |
 |---|---|---|
 | IdleLogicTest | 15 | Idle clock, warning, kick timing, shared screen, held finger, reset |
-| RulesTest | 24 | Countdown, expiry, restarts, reboot credit/no credit, clock-tamper attack, stricter-only edits, no remove API, parsing |
+| RulesTest | 19 | Countdown on the phone clock, expiry, restarts, migration from older versions, stricter-only edits, no remove API, parsing |
 | RuleReceiverTest | 11 | Key required, caps, unknown/never-lockable packages, bad input |
 | KickServiceTest | 18 | Window classification (front/shade/PiP/split/tiny/system dialogs), real vs injected touches, screen off/lock, expiry, warning pill, overlay flags |
 | GuardServiceTest | 12 | Status modes, heartbeat, notification, backup kick, touches, paused app, overlay alpha, sticky restart |
 | UiAndWiringTest | 14 | Main screen, +Time/Shorter-idle dialogs (incl. refusal and overflow), picker (lockable only, create, add-apps), no remove/cancel controls, wake/boot/job, device admin, manifest |
 | SmokeTest | 1 | Robolectric sanity |
 
-**Emulator** (`ci/e2e.sh`, runs in GitHub Actions on Android 15 and 16): 13 scenarios, 31 checks.
+**Emulator** (`ci/e2e.sh`, runs in GitHub Actions on Android 15 and 16): 12 scenarios, 29 checks.
 
 - touch classification
 - idle kick
@@ -96,5 +96,4 @@ Test-harness problems found and fixed along the way (not app bugs):
 - nothing enforcing
 - Tasker API safety
 - rule expiry
-- clock change
 - reboot

@@ -36,14 +36,8 @@ time, the same way StayFocused and Tasker stay alive. It:
 - runs the backup enforcer when needed,
 - restarts itself after a reboot, an app update, or every ~15 min if it was killed.
 
-**Countdown.** Within a boot it uses a clock you can't change. Across a reboot it counts the
-time the phone was off only if three things hold:
-
-- automatic network time was on before the reboot,
-- it's on after the reboot,
-- the clock wasn't moved by hand during the previous boot.
-
-So changing the clock can't end a rule early.
+**Countdown.** Each rule ends at a fixed time on the phone's clock. Changing the phone's clock
+changes when rules end. There's deliberately no protection against that.
 
 **Storage.** Rules live in app-private storage, which file manager apps can't reach. Device admin
 makes Settings grey out Clear storage and Force stop.
@@ -129,9 +123,9 @@ emergency apps.
 
 See `AUDIT.md` for findings and the full test inventory.
 
-- **Local:** `./gradlew :app:testDebugUnitTest`. That's 95 JUnit/Robolectric tests, no device
+- **Local:** `./gradlew :app:testDebugUnitTest`. That's 90 JUnit/Robolectric tests, no device
   needed.
-- **Emulator:** `ci/e2e.sh` runs 13 end-to-end scenarios on a booted emulator. It installs
+- **Emulator:** `ci/e2e.sh` runs 12 end-to-end scenarios on a booted emulator. It installs
   `apks/app-debug.apk`, `apks/testtarget.apk` and `apks/testother.apk`.
 - **GitHub Actions:** `.github/workflows/idle-kick.yml` (at the repo root) runs build, unit tests
   and lint, then the emulator suite on Android 15 and 16 (API 35 and 36). It runs on every push

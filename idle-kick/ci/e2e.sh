@@ -376,21 +376,6 @@ s_expiry() {
     end
 }
 
-s_clock_change() {
-    begin "Clock change can't end a rule"
-    fresh_install 1
-    add_rule $TGT 10m 8
-    dsh settings put global auto_time 0
-    dsh cmd alarm set-time $(( ($(date +%s) + 30 * 86400) * 1000 )) >/dev/null 2>&1 \
-        || dsh su 0 date "$(date -d '+30 days' +%m%d%H%M%Y.%S)" >/dev/null 2>&1
-    sleep 3
-    check "clock jump noticed" wait_log "wall clock jump detected" 8
-    launch $TGT
-    check "rule still enforced after setting clock +30 days" wait_log "KICK pkg=$TGT" 15
-    dsh settings put global auto_time 1
-    end
-}
-
 s_reboot() {
     begin "Survives reboot"
     fresh_install 1
@@ -467,7 +452,6 @@ s_backup_engine
 s_no_enforcer
 s_tasker_api
 s_expiry
-s_clock_change
 s_reboot
 
 {
