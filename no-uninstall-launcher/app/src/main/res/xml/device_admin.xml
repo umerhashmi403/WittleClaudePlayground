@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No policies are requested. Being an active device admin is enough to make
+     Android refuse to uninstall this app until admin is turned off. -->
+<device-admin>
+    <uses-policies />
+</device-admin>
