@@ -16,9 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     defaults:
       run:
         working-directory: recents-menu-guard
@@ -35,10 +34,62 @@ jobs:
         run: gradle --no-daemon :anti-pin:assembleDebug :fgs-probe:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: RecentsMenuGuard-APK
-          path: recents-menu-guard/anti-pin/build/outputs/apk/debug/*.apk
+          name: apks
+          path: |
+            recents-menu-guard/anti-pin/build/outputs/apk/debug/*.apk
+            recents-menu-guard/fgs-probe/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-      - name: Enable Android emulator acceleration
+
+  # The new feature, on the Android versions that matter: 15 and 16.
+  active-apps:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: recents-menu-guard
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install screen verification tool
+        run: command -v tesseract || (sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr)
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          working-directory: recents-menu-guard
+          script: bash anti-pin/test/run.sh active_apps.py results/active-apps-api${{ matrix.api }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-active-apps-api${{ matrix.api }}
+          path: recents-menu-guard/results/
+
+  # The shipped 1.1 Recents test, unchanged, as a regression check.
+  recents-api34:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: recents-menu-guard
+      - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -52,18 +103,31 @@ jobs:
           arch: x86_64
           profile: pixel_2
           working-directory: recents-menu-guard
-          script: bash anti-pin/test/ci.sh results
-      - name: Push results to the rmg-ci-results branch
+          script: bash anti-pin/test/run.sh emulator.py results/recents-api34
+      - uses: actions/upload-artifact@v4
         if: always()
-        working-directory: .
+        with:
+          name: results-recents-api34
+          path: recents-menu-guard/results/
+
+  publish:
+    needs: [build, active-apps, recents-api34]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+      - name: Push results to the rmg-ci-results branch
         run: |
+          shopt -s nullglob
           mkdir -p out
-          cp -r recents-menu-guard/results/. out/ 2>/dev/null || true
-          cp recents-menu-guard/anti-pin/build/outputs/apk/debug/*.apk out/ 2>/dev/null || true
+          for d in downloaded/results-*; do cp -r "$d"/. out/; done
+          cp downloaded/apks/anti-pin/build/outputs/apk/debug/anti-pin-debug.apk out/RecentsMenuGuard-1.2.apk 2>/dev/null || true
           {
             echo "run ${{ github.run_number }} for ${{ github.sha }}"
-            echo "job=${{ job.status }}"
-            cat out/results.txt 2>/dev/null || echo "no emulator results"
+            echo "build=${{ needs.build.result }} active-apps=${{ needs.active-apps.result }} recents-api34=${{ needs.recents-api34.result }}"
+            for f in out/*/results.txt; do cat "$f"; done
           } > out/SUMMARY.txt
           cat out/SUMMARY.txt
           cd out

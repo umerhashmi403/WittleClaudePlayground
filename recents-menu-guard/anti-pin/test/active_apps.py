@@ -1,7 +1,7 @@
-"""Exercise the stock Active apps dialog on a disposable CI emulator.
+"""Exercise the stock Active apps dialog on a fresh, disposable CI emulator.
 
-Runs after emulator.py. A test-only probe app holds a real foreground
-service so System UI lists one active app with a Stop button.
+Runs on its own emulator (API 35 and 36 in CI). A test-only probe app holds
+a real foreground service so System UI lists an active app with a Stop button.
 """
 import pathlib
 import re
@@ -112,27 +112,33 @@ def device_ms():
     return int(value) // 1_000_000 if value.isdigit() else None
 
 
-def expand_settings(name):
-    shell("cmd", "statusbar", "collapse")
-    time.sleep(0.6)
-    shell("cmd", "statusbar", "expand-settings")
-    time.sleep(2)
-    return nodes(name)
+def find_footer(name, seconds=30):
+    """Expand Quick Settings until the 'N apps are active' button shows.
+
+    The shade can stop half-open, and System UI can take a moment to list a
+    newly started foreground service, so keep re-expanding for a while.
+    """
+    end = time.monotonic() + seconds
+    attempt = 0
+    while True:
+        if attempt % 3 == 0:
+            shell("cmd", "statusbar", "collapse")
+            time.sleep(0.6)
+        shell("cmd", "statusbar", "expand-settings")
+        time.sleep(1.5)
+        tree = nodes(name + "-shade")
+        point = footer_button(tree)
+        if point is not None or time.monotonic() > end:
+            return tree, point
+        attempt += 1
 
 
 def open_active_apps(name):
-    tree = expand_settings(name + "-shade")
-    point = footer_button(tree)
-    for attempt in range(3):
-        if point is not None:
-            break
-        # The shade sometimes stops at the half-open tile row; expand again.
-        shell("cmd", "statusbar", "expand-settings")
-        time.sleep(1.5)
-        tree = nodes(name + "-shade-retry-" + str(attempt))
-        point = footer_button(tree)
+    tree, point = find_footer(name)
     if point is None:
         capture(name + "-shade")
+        print("Shade labels:", sorted(labels(tree)), flush=True)
+        print("Probe services:", shell("dumpsys", "activity", "services", PROBE)[:3000], flush=True)
         raise AssertionError("No active-apps footer button in expanded Quick Settings")
     start = device_ms()
     shell("input", "tap", *map(str, point))
@@ -146,6 +152,10 @@ def close_everything():
     time.sleep(0.6)
 
 
+print("Android", shell("getprop", "ro.build.version.release"),
+      "API", shell("getprop", "ro.build.version.sdk"), flush=True)
+guard, = pathlib.Path("anti-pin/build/outputs/apk/debug").glob("*.apk")
+adb("install", "-r", str(guard))
 # A real foreground service, started while the probe is in the foreground.
 probe, = pathlib.Path("fgs-probe/build/outputs/apk/debug").glob("*.apk")
 adb("install", "-r", str(probe))
@@ -180,9 +190,8 @@ time.sleep(1)
 
 # False positive check: Quick Settings with the footer visible must stay open.
 before = panel_count()
-tree = expand_settings("guarded-shade")
-if footer_button(tree) is None:
-    shell("cmd", "statusbar", "expand-settings")
+tree, point = find_footer("guarded-shade")
+assert point is not None, "Quick Settings footer missing for the false-positive check"
 time.sleep(2.5)
 tree = nodes("guarded-shade-later")
 still_open = footer_button(tree) is not None
