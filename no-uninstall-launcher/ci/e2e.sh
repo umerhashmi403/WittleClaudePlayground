@@ -93,6 +93,27 @@ real_tap() { # x y
   local X=$(( $1 * TMAXX / (SW - 1) )) Y=$(( $2 * TMAXY / (SH - 1) ))
   sh_ "$(ev 3 47 0)$(ev 3 57 7)$(ev 3 53 "$X")$(ev 3 54 "$Y")$(ev 3 58 60)$(ev 1 330 1)$(ev 0 0 0) sleep 0.06; $(ev 3 57 -1)$(ev 1 330 0)$(ev 0 0 0)" > /dev/null
 }
+focus() { sh_ dumpsys window | grep -E 'mCurrentFocus' | head -1 | sed 's/^ *//'; }
+# A tap on an app icon must be swallowed: either a layer logs BLOCKED, or (where the emulator's
+# touchscreen doesn't deliver sendevent input) nothing at all happens. It fails if another app opens.
+check_tap() { # name real|inj x y
+  local name="$1" kind="$2" x="$3" y="$4" f
+  mark
+  if [ "$kind" = real ]; then real_tap "$x" "$y"; else sh_ input tap "$x" "$y" > /dev/null; fi
+  sleep 2
+  f="$(focus)"
+  if since | grep -q "BOOTLOCK BLOCKED touch"; then
+    result "$name" PASS "$(since | grep 'BLOCKED' | sed 's/^[^:]*: //' | head -1) | focus: $f"
+  elif echo "$f" | grep -qE "$PKG|NotificationShade|StatusBar"; then
+    if [ "$kind" = real ]; then
+      result "$name" INFO "no layer saw the real tap and no app opened (sendevent input doesn't arrive here) | focus: $f"
+    else
+      result "$name" FAIL "injected tap not seen by the overlay | focus: $f"
+    fi
+  else
+    result "$name" FAIL "tap got through: $f"
+  fi
+}
 result real-touch-device INFO "dev=$TDEV maxX=$TMAXX maxY=$TMAXY"
 
 root_
@@ -138,15 +159,9 @@ shot A-locked
 if overlay_up; then result A-overlay-window PASS "LockedLauncherBootLock window present"; else result A-overlay-window FAIL "no overlay window in dumpsys"; fi
 
 diag A-locked
-# Real tap in the middle of the screen (where the launcher's app grid is).
-mark
-real_tap $((SW / 2)) $((SH / 2))
-sleep 1.2
-if since | grep -q "BOOTLOCK BLOCKED touch"; then
-  result A-real-tap-blocked PASS "$(since | grep 'BLOCKED' | sed 's/^[^:]*: //' | head -2 | tr '\n' ' ')"
-else
-  result A-real-tap-blocked FAIL "no BLOCKED log for a real tap"
-fi
+# Taps on app icons in the launcher's grid (first icon, and one mid-screen).
+check_tap A-real-tap-blocked real $((SW / 2)) $((SH / 2))
+check_tap A-injected-tap-blocked inj $((SW * 3 / 20)) $((SH * 3 / 16))
 # Tap on the status bar and the nav bar area.
 mark
 real_tap $((SW / 2)) 10
@@ -194,10 +209,9 @@ if overlay_up; then
 else
   result A-up-before-end FAIL "overlay gone at ${NOW}ms, $((END - NOW))ms before end=$END"
 fi
-mark
-real_tap $((SW / 2)) $((SH / 2))
-sleep 1
-if since | grep -q "BOOTLOCK BLOCKED touch"; then result A-tap-blocked-near-end PASS "blocked"; else result A-tap-blocked-near-end FAIL "tap not blocked $((END - NOW))ms before end"; fi
+sh_ cmd statusbar collapse > /dev/null
+check_tap A-real-tap-near-end real $((SW / 2)) $((SH / 2))
+check_tap A-injected-tap-near-end inj $((SW * 3 / 20)) $((SH * 3 / 16))
 
 if wait_log "BOOTLOCK off" 20; then
   OFF="$(applog | grep 'BOOTLOCK off' | tail -1)"
