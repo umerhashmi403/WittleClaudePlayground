@@ -1,0 +1,14 @@
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'dev.antipin.menu'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.antipin.menu'
+        minSdk 26
+        targetSdk 35
+        versionCode 3
+        versionName '1.2'
+    }
+}

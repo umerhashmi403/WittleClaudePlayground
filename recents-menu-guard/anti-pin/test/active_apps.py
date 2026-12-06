@@ -1,0 +1,203 @@
+"""Exercise the stock Active apps dialog on a disposable CI emulator.
+
+Runs after emulator.py. A test-only probe app holds a real foreground
+service so System UI lists one active app with a Stop button.
+"""
+import pathlib
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "dev.antipin.menu"
+SERVICE = PACKAGE + "/" + PACKAGE + ".MenuGuard"
+PROBE = "dev.antipin.probe"
+STOP_ID = "com.android.systemui:id/fgs_manager_app_item_stop_button"
+EVIDENCE = pathlib.Path("active-apps-evidence")
+EVIDENCE.mkdir(exist_ok=True)
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, timeout=90).strip()
+
+
+def shell(*args):
+    return adb("shell", *args)
+
+
+def wait_for(check, description, seconds=35):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.25)
+    print("Guard status:", read_status(), flush=True)
+    print("Accessibility state:", shell("dumpsys", "accessibility")[:6000], flush=True)
+    raise AssertionError(description)
+
+
+def nodes(name):
+    for attempt in range(5):
+        try:
+            shell("rm", "-f", "/data/local/tmp/aa-layout.xml")
+            shell("uiautomator", "dump", "/data/local/tmp/aa-layout.xml")
+            data = shell("cat", "/data/local/tmp/aa-layout.xml")
+            tree = list(ET.fromstring(data).iter("node"))
+            (EVIDENCE / (name + ".xml")).write_text(data)
+            return tree
+        except (subprocess.CalledProcessError, ET.ParseError):
+            if attempt == 4:
+                raise
+            time.sleep(1)
+
+
+def labels(tree):
+    return {n.get(k, "").strip().lower() for n in tree for k in ("text", "content-desc")} - {""}
+
+
+def capture(name):
+    path = EVIDENCE / (name + ".png")
+    path.write_bytes(subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30))
+    return path
+
+
+def screen_text(name):
+    path = capture(name)
+    text = subprocess.check_output(["tesseract", str(path), "stdout", "--psm", "11"],
+                                   text=True, stderr=subprocess.DEVNULL)
+    return " ".join(text.lower().split())
+
+
+def read_status():
+    result = subprocess.run(["adb", "shell", "run-as", PACKAGE, "cat", "shared_prefs/status.xml"],
+                            text=True, capture_output=True, timeout=15)
+    if result.returncode:
+        return {}
+    try:
+        items = ET.fromstring(result.stdout)
+    except ET.ParseError:
+        return {}
+    return {item.get("name"): item.get("value", item.text) for item in items}
+
+
+def panel_count():
+    return int(read_status().get("panelRequests", 0))
+
+
+def dialog_state(name):
+    """Return (open, details) using the accessibility tree and OCR of the screen."""
+    tree = nodes(name)
+    stop_row = any(n.get("resource-id") == STOP_ID for n in tree)
+    title = "active apps" in labels(tree)
+    ocr = screen_text(name)
+    ocr_title = re.search(r"(?<!\d )active apps\b", ocr) is not None
+    details = {"stop_row": stop_row, "title": title, "ocr_title": ocr_title,
+               "done_label": "done" in labels(tree)}
+    return stop_row or title or ocr_title, details
+
+
+def footer_button(tree):
+    for n in tree:
+        label = (n.get("text", "") + " " + n.get("content-desc", "")).lower()
+        if re.search(r"\b\d+ active apps?\b", label):
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+            return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def device_ms():
+    value = shell("date", "+%s%N")
+    return int(value) // 1_000_000 if value.isdigit() else None
+
+
+def expand_settings(name):
+    shell("cmd", "statusbar", "collapse")
+    time.sleep(0.6)
+    shell("cmd", "statusbar", "expand-settings")
+    time.sleep(2)
+    return nodes(name)
+
+
+def open_active_apps(name):
+    tree = expand_settings(name + "-shade")
+    point = footer_button(tree)
+    if point is None:
+        capture(name + "-shade")
+        raise AssertionError("No 'N active app' button in expanded Quick Settings")
+    start = device_ms()
+    shell("input", "tap", *map(str, point))
+    return start
+
+
+def close_everything():
+    shell("input", "keyevent", "KEYCODE_BACK")
+    time.sleep(0.4)
+    shell("cmd", "statusbar", "collapse")
+    time.sleep(0.6)
+
+
+# A real foreground service, started while the probe is in the foreground.
+probe, = pathlib.Path("fgs-probe/build/outputs/apk/debug").glob("*.apk")
+adb("install", "-r", str(probe))
+subprocess.run(["adb", "shell", "pm", "grant", PROBE, "android.permission.POST_NOTIFICATIONS"],
+               capture_output=True, timeout=30)
+shell("input", "keyevent", "KEYCODE_WAKEUP")
+shell("wm", "dismiss-keyguard")
+shell("am", "start", "-W", "-n", PROBE + "/.ProbeActivity")
+wait_for(lambda: "isForeground=true" in shell("dumpsys", "activity", "services", PROBE),
+         "Probe foreground service did not start")
+print("Probe foreground service running", flush=True)
+
+# Control: guard off, the dialog opens and stays open.
+shell("settings", "delete", "secure", "enabled_accessibility_services")
+time.sleep(3)
+open_active_apps("control")
+time.sleep(2.5)
+is_open, details = dialog_state("control-dialog")
+print("Control (guard off) dialog:", details, flush=True)
+print("Control dialog labels:", sorted(labels(nodes("control-labels"))), flush=True)
+assert is_open, "Control: Active apps dialog did not open with the guard off"
+print("Control passed: Active apps dialog stayed open for 2.5 s with the guard off", flush=True)
+close_everything()
+
+# Turn the guard back on and wait for a fresh connection.
+connected = int(read_status().get("connected", 0))
+shell("settings", "put", "secure", "enabled_accessibility_services", SERVICE)
+shell("settings", "put", "secure", "accessibility_enabled", "1")
+wait_for(lambda: int(read_status().get("connected", 0)) > connected,
+         "Guard did not reconnect after re-enabling", 60)
+time.sleep(1)
+
+# False positive check: Quick Settings with the footer visible must stay open.
+before = panel_count()
+tree = expand_settings("guarded-shade")
+time.sleep(2.5)
+tree = nodes("guarded-shade-later")
+still_open = footer_button(tree) is not None
+capture("guarded-shade-later")
+print("Quick Settings left open with guard on:", still_open,
+      "requests during check:", panel_count() - before, flush=True)
+assert still_open and panel_count() == before, "Guard acted on Quick Settings without the dialog"
+shell("cmd", "statusbar", "collapse")
+time.sleep(0.6)
+
+# Live trials: open the dialog from the footer and require the guard to close it.
+latencies = []
+for trial in range(5):
+    before = panel_count()
+    start = open_active_apps("trial-" + str(trial))
+    wait_for(lambda: panel_count() > before, "No guard request after opening Active apps", 10)
+    time.sleep(1.0)
+    is_open, details = dialog_state("trial-" + str(trial) + "-after")
+    status = read_status()
+    latency = int(status["lastPanelRequest"]) - start if start else None
+    latencies.append(latency)
+    print("Trial", trial, "result:", status.get("panelResult"), "| dialog still open:", is_open,
+          "| tap-command-to-request ms:", latency, "|", details, flush=True)
+    assert not is_open, "Active apps dialog still open after the guard's request"
+    shell("cmd", "statusbar", "collapse")
+    time.sleep(0.8)
+
+print("Active apps trials passed:", len(latencies), "of 5; tap-command-to-request ms:",
+      latencies, flush=True)
