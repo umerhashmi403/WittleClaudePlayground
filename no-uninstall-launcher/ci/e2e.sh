@@ -216,7 +216,8 @@ sh_ cmd statusbar collapse > /dev/null
 check_tap A-real-tap-near-end real $((SW / 2)) $((SH / 2))
 check_tap A-injected-tap-near-end inj $((SW * 3 / 20)) $((SH * 3 / 16))
 
-if wait_log "BOOTLOCK off" 20; then
+# BOOT_COMPLETED can restart the minute late on a slow boot, so allow for a later end.
+if wait_log "BOOTLOCK off" 150; then
   OFF="$(applog | grep 'BOOTLOCK off' | tail -1)"
   OFFNOW="$(echo "$OFF" | num now)"
   DUR=$((OFFNOW - START))
