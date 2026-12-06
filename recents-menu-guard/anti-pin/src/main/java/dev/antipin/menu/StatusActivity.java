@@ -47,6 +47,22 @@ public final class StatusActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        // Opening this screen is an allowed moment to start a foreground service.
+        KeepAliveService.start(this, "status screen");
+        refresh();
+        status.postDelayed(this::refresh, 1000);
+    }
+
+    private String keepAliveLine(SharedPreferences prefs) {
+        if (KeepAliveService.running) {
+            return "running since " + timestamp(prefs.getLong("keepAliveSince", 0))
+                    + " (started by " + prefs.getString("keepAliveFrom", "?") + ")";
+        }
+        return "not running (" + prefs.getString("keepAliveResult", "not started") + ")";
+    }
+
+    private void refresh() {
+        if (isFinishing()) return;
         AccessibilityManager manager = getSystemService(AccessibilityManager.class);
         boolean enabled = false;
         for (AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(
@@ -67,6 +83,9 @@ public final class StatusActivity extends Activity {
         status.setText("Service enabled: " + (enabled ? "yes" : "no") +
                 "\nLast connected: " + timestamp(prefs.getLong("connected", 0)) +
                 "\nDevice admin: " + (adminActive ? "active (uninstall blocked)" : "not active") +
+                "\nKeep-alive service: " + keepAliveLine(prefs) +
+                "\nGuard's own row in Active apps: " + prefs.getString("guardRow", "not seen yet")
+                + (prefs.contains("guardRowSeen") ? " (" + timestamp(prefs.getLong("guardRowSeen", 0)) + ")" : "") +
                 "\nRecents screen block: " + (blockRecents ? "on" : "off") +
                 "\nRecents blocks: " + prefs.getInt("recentsBlocks", 0) +
                 "\nLast block: " + timestamp(prefs.getLong("lastRecentsBlock", 0)) +

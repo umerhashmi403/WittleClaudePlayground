@@ -11,6 +11,8 @@ public final class NudgeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         MenuGuard.status(this).edit().putLong("nudgeResumed", System.currentTimeMillis()).apply();
+        // A visible activity is an allowed moment to start a foreground service.
+        KeepAliveService.start(this, "after-boot nudge");
         // A NoDisplay activity must finish before onResume returns.
         finish();
         overridePendingTransition(0, 0);

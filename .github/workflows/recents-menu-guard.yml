@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [35, 36]
-        test: [active_apps, recents_block, boot_check]
+        test: [active_apps, recents_block, boot_check, keepalive_check]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -125,7 +125,7 @@ jobs:
           shopt -s nullglob
           mkdir -p out
           for d in downloaded/results-*; do cp -r "$d"/. out/; done
-          cp downloaded/apks/anti-pin/build/outputs/apk/debug/anti-pin-debug.apk out/RecentsMenuGuard-1.4.apk 2>/dev/null || true
+          cp downloaded/apks/anti-pin/build/outputs/apk/debug/anti-pin-debug.apk out/RecentsMenuGuard-1.5.apk 2>/dev/null || true
           {
             echo "run ${{ github.run_number }} for ${{ github.sha }}"
             echo "build=${{ needs.build.result }} checks=${{ needs.checks.result }} recents-api34=${{ needs.recents-api34.result }}"

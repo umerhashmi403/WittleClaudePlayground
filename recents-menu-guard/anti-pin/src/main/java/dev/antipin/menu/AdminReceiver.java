@@ -11,6 +11,7 @@ import android.content.Intent;
 public final class AdminReceiver extends DeviceAdminReceiver {
     @Override public void onEnabled(Context context, Intent intent) {
         MenuGuard.status(context).edit().putLong("adminEnabled", System.currentTimeMillis()).apply();
+        KeepAliveService.start(context, "device admin activation");
     }
 
     @Override public CharSequence onDisableRequested(Context context, Intent intent) {
@@ -19,5 +20,7 @@ public final class AdminReceiver extends DeviceAdminReceiver {
 
     @Override public void onDisabled(Context context, Intent intent) {
         MenuGuard.status(context).edit().putLong("adminDisabled", System.currentTimeMillis()).apply();
+        // Without admin, the service would give Active apps a Stop button for the guard.
+        KeepAliveService.stop(context);
     }
 }

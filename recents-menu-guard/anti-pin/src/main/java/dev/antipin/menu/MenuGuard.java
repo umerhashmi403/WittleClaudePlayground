@@ -43,6 +43,10 @@ public final class MenuGuard extends AccessibilityService {
             long now = SystemClock.uptimeMillis();
             if (lastPollAt != 0) maxPollGap = Math.max(maxPollGap, now - lastPollAt);
             lastPollAt = now;
+            // About once a minute, restart the keep-alive service if it should be running.
+            if (++pollCount % 80 == 0 && !KeepAliveService.running && KeepAliveService.adminActive(MenuGuard.this)) {
+                KeepAliveService.start(MenuGuard.this, "guard check");
+            }
             inspectPinState(false);
             if (!pinned) {
                 inspectRecentsScreen("poll");
@@ -59,6 +63,7 @@ public final class MenuGuard extends AccessibilityService {
         handler.removeCallbacks(poll);
         handler.post(poll);
         maybeNudge();
+        KeepAliveService.start(this, "accessibility connect");
     }
 
     // ---- After-boot nudge ----
@@ -454,6 +459,7 @@ public final class MenuGuard extends AccessibilityService {
     private long lastEventDelay = -1;
     private long lastPollAt;
     private long maxPollGap;
+    private int pollCount;
 
     private void putResponsiveness(SharedPreferences.Editor edit) {
         edit.putLong("eventDelayMs", lastEventDelay).putLong("pollGapMs", maxPollGap)
@@ -515,8 +521,47 @@ public final class MenuGuard extends AccessibilityService {
                 .putString("panelTrigger", trigger)
                 .putString("panelResult", result);
         putResponsiveness(edit);
+        // Whether Android offers a Stop button for the guard itself in this panel.
+        String row = guardRow(root, getString(R.string.app_name));
+        if (row != null) edit.putString("guardRow", row).putLong("guardRowSeen", System.currentTimeMillis());
         edit.apply();
         return true;
+    }
+
+    private static final Pattern STOP = Pattern.compile("stop|stopped|stop .*");
+
+    /** "Stop button shown", "no Stop button", or null if the guard's row is not in this snapshot. */
+    private static String guardRow(AccessibilityNodeInfo root, String label) {
+        List<AccessibilityNodeInfo> labels = root.findAccessibilityNodeInfosByText(label);
+        String result = null;
+        for (AccessibilityNodeInfo node : labels) {
+            if (result == null && label.equalsIgnoreCase(String.valueOf(node.getText()).trim())) {
+                result = "no Stop button";
+                // The row is the label's parent or grandparent; going higher
+                // would reach the list and other apps' Stop buttons.
+                AccessibilityNodeInfo row = node.getParent();
+                for (int depth = 0; row != null && depth < 2; depth++) {
+                    boolean stop = rowHasStop(row);
+                    AccessibilityNodeInfo parent = depth == 0 && !stop ? row.getParent() : null;
+                    row.recycle();
+                    row = parent;
+                    if (stop) {
+                        result = "Stop button shown";
+                        break;
+                    }
+                }
+                if (row != null) row.recycle();
+            }
+            node.recycle();
+        }
+        return result;
+    }
+
+    private static boolean rowHasStop(AccessibilityNodeInfo row) {
+        List<AccessibilityNodeInfo> stock = row.findAccessibilityNodeInfosByViewId(STOCK_STOP_ID);
+        boolean found = !stock.isEmpty();
+        for (AccessibilityNodeInfo node : stock) node.recycle();
+        return found || hasText(row, "stop", STOP);
     }
 
     private static boolean isActiveAppsPanel(AccessibilityNodeInfo root) {
