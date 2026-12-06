@@ -185,6 +185,7 @@ time.sleep(0.6)
 
 # Live trials: open the dialog from the footer and require the guard to close it.
 latencies = []
+guard_latencies = []
 for trial in range(5):
     before = panel_count()
     start = open_active_apps("trial-" + str(trial))
@@ -193,12 +194,16 @@ for trial in range(5):
     is_open, details = dialog_state("trial-" + str(trial) + "-after")
     status = read_status()
     latency = int(status["lastPanelRequest"]) - start if start else None
+    guard_ms = int(status.get("panelLatencyMs", -1))
     latencies.append(latency)
+    guard_latencies.append(guard_ms)
     print("Trial", trial, "result:", status.get("panelResult"), "| dialog still open:", is_open,
-          "| tap-command-to-request ms:", latency, "|", details, flush=True)
+          "| window-change-to-request ms:", guard_ms,
+          "| tap-command-to-request ms (includes adb input start-up):", latency, "|", details, flush=True)
     assert not is_open, "Active apps dialog still open after the guard's request"
     shell("cmd", "statusbar", "collapse")
     time.sleep(0.8)
 
-print("Active apps trials passed:", len(latencies), "of 5; tap-command-to-request ms:",
-      latencies, flush=True)
+print("Active apps trials passed:", len(latencies), "of 5", flush=True)
+print("Window-change-to-request ms (measured by the guard):", guard_latencies, flush=True)
+print("Tap-command-to-request ms (includes adb input start-up):", latencies, flush=True)

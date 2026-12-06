@@ -103,6 +103,7 @@ public final class MenuGuard extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            lastWindowEvent = event.getEventTime();
             // Window add/remove events carry no package. The Active apps
             // dialog can open over the shade without becoming the active window.
             handler.removeCallbacks(checkAfterLayout);
@@ -110,6 +111,7 @@ public final class MenuGuard extends AccessibilityService {
             return;
         }
         if (!isMenuHost(event.getPackageName())) return;
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastWindowEvent = event.getEventTime();
         inspectActiveMenu();
         // Content changes in System UI are frequent (clock, notifications), so
         // only a window state change pays for a scan of every window.
@@ -209,6 +211,8 @@ public final class MenuGuard extends AccessibilityService {
     private static final Pattern DONE = Pattern.compile("done");
     private int lastPanelWindow = -1;
     private long lastPanelTime;
+    // Uptime of the latest window change, to report how quickly the panel was handled.
+    private long lastWindowEvent;
 
     private void inspectActiveAppsPanel(boolean allWindows) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -255,9 +259,11 @@ public final class MenuGuard extends AccessibilityService {
         String result = clicked ? "Done click accepted"
                 : retry ? (accepted ? "Still open; Back accepted" : "Still open; Back declined")
                 : (accepted ? "Done not found; Back accepted" : "Done not found; Back declined");
+        long latency = lastWindowEvent == 0 || now - lastWindowEvent > 5000 ? -1 : now - lastWindowEvent;
         SharedPreferences prefs = status(this);
         prefs.edit().putInt("panelRequests", prefs.getInt("panelRequests", 0) + 1)
                 .putLong("lastPanelRequest", System.currentTimeMillis())
+                .putLong("panelLatencyMs", latency)
                 .putString("panelResult", result).apply();
         return true;
     }

@@ -57,6 +57,8 @@ public final class StatusActivity extends Activity {
                 "\nActive apps dismissals: " + prefs.getInt("panelRequests", 0) +
                 "\nLast dismissal: " + timestamp(prefs.getLong("lastPanelRequest", 0)) +
                 " (" + prefs.getString("panelResult", "none") + ")" +
+                "\nWindow change to request: " + (prefs.getLong("panelLatencyMs", -1) < 0 ? "n/a"
+                        : prefs.getLong("panelLatencyMs", -1) + " ms") +
                 "\nLast pin detected: " + timestamp(prefs.getLong("pinSeen", 0)) +
                 "\n" + prefs.getString("pinResult", "No pin observed"));
     }
