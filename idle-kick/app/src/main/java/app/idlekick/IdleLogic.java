@@ -19,7 +19,7 @@ final class IdleLogic {
 
     private String front;
     private long frontSince, lastTouch = NEVER, multiSince = NEVER, lastKick = NEVER;
-    private String lostPkg;
+    private String lostPkg, justKicked;
     private long lostAt = NEVER, lostFrontSince;
 
     // Result of the last step()
@@ -78,14 +78,20 @@ final class IdleLogic {
         pkg = p;
         reason = why;
         lastKick = now;
+        justKicked = p; // a kick ends the visit: reopening starts a fresh idle window
     }
 
     private void setFront(String p, long now) {
         if (Objects.equals(p, front)) return;
-        if (front != null) {
-            lostPkg = front;
-            lostAt = now;
-            lostFrontSince = frontSince;
+        if (front != null) {               // leaving `front`: remember it for the grace period,
+            if (front.equals(justKicked)) {  // unless it was kicked
+                lostPkg = null;
+            } else {
+                lostPkg = front;
+                lostAt = now;
+                lostFrontSince = frontSince;
+            }
+            justKicked = null;
         }
         front = p;
         // A window-list blip (transition, dialog, lock-screen flicker) mustn't restart the clock:

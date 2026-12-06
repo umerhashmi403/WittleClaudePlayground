@@ -21,7 +21,7 @@ correctness, bypasses, Android-version pitfalls, data loss and security.
 | 7 | Low | The idle logic used `0` to mean "no shared-screen timer yet". That's only wrong if the clock reads exactly 0, which never happens on a phone, but the tests caught it. | Uses a proper sentinel. | `IdleLogicTest` (3 tests) |
 | 9 | High | **Locked app wasn't enforced while the shade was pulled down.** Found by the first emulator run. With the shade fully down, Android removes the app behind it from the accessibility window list, so the enforcer saw no app in front. You could open Renshuu, pull the shade down and idle forever. The shade *detection* itself worked. | While the shade covers the screen, the last app seen in front still counts as in front (it stays resumed underneath). | `KickServiceTest.lockedAppHiddenFromWindowListByTheShadeStillCountsAsInFront` (reproduces the emulator's window list), e2e *Behind the notification shade* |
 | 10 | Medium | **Backup enforcer could miss an app switch for good.** Found by the emulator (API 34). Android sometimes files an app-switch event seconds late, stamped with the original time. The backup re-read only the last 2 s, so a late "Renshuu opened" event was never seen. The backup then still thought the home screen was in front and never enforced. | Each poll re-reads the last 60 s (replaying is harmless), and the full picture is rebuilt from the last 3 h once a minute. | `GuardServiceTest.backupCatchesAppSwitchEventsThatArriveLate`. A mutation check confirmed it fails on the old code |
-| 11 | Low | **Window-list flicker restarted the idle clock.** Found by the emulator (API 36 after a reboot). The app vanished from the window list for ~2 s during transitions, and each return counted as "just opened". That gave a fresh idle window. | The same app back in front within 5 s counts as never having left. Leaving for longer still restarts the clock, and touches on the way back count anyway. | `IdleLogicTest.briefWindowFlickerDoesNotRestartTheClock` |
+| 11 | Low | **Window-list flicker restarted the idle clock.** Found by the emulator (API 36 after a reboot). The app vanished from the window list for ~2 s during transitions, and each return counted as "just opened". That gave a fresh idle window. | The same app back in front within 5 s counts as never having left. Leaving for longer still restarts the clock, and touches on the way back count anyway. `IdleLogicTest.briefWindowFlickerDoesNotRestartTheClock`, `reopeningRightAfterAKickGetsAFreshWindow` |
 | 8 | Doc | **Wrong claim about the backup enforcer.** The backup's touch watcher is an app overlay, which Android layers *below* the keyboard, status bar, shade and nav bar. It never hears about touches on those. So in backup mode, **typing on the keyboard doesn't count as a touch**, and neither do shade taps. I had written that shade taps count. | Corrected in the README and code comments. A behaviour limit, not fixable without accessibility. | — |
 
 Also added: logging (kicks, mode changes, rule changes; every touch in debug builds only), test
@@ -71,11 +71,11 @@ Test-harness problems found and fixed along the way (not app bugs):
 
 ## Test inventory
 
-**Local** (`./gradlew :app:testDebugUnitTest`): **94 tests, all passing.** Robolectric 4.18.1, API 34.
+**Local** (`./gradlew :app:testDebugUnitTest`): **95 tests, all passing.** Robolectric 4.18.1, API 34.
 
 | Suite | Tests | What |
 |---|---|---|
-| IdleLogicTest | 14 | Idle clock, warning, kick timing, shared screen, held finger, reset |
+| IdleLogicTest | 15 | Idle clock, warning, kick timing, shared screen, held finger, reset |
 | RulesTest | 24 | Countdown, expiry, restarts, reboot credit/no credit, clock-tamper attack, stricter-only edits, no remove API, parsing |
 | RuleReceiverTest | 11 | Key required, caps, unknown/never-lockable packages, bad input |
 | KickServiceTest | 18 | Window classification (front/shade/PiP/split/tiny/system dialogs), real vs injected touches, screen off/lock, expiry, warning pill, overlay flags |

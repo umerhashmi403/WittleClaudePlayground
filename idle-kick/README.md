@@ -129,7 +129,7 @@ emergency apps.
 
 See `AUDIT.md` for findings and the full test inventory.
 
-- **Local:** `./gradlew :app:testDebugUnitTest`. That's 94 JUnit/Robolectric tests, no device
+- **Local:** `./gradlew :app:testDebugUnitTest`. That's 95 JUnit/Robolectric tests, no device
   needed.
 - **Emulator:** `ci/e2e.sh` runs 13 end-to-end scenarios on a booted emulator. It installs
   `apks/app-debug.apk`, `apks/testtarget.apk` and `apks/testother.apk`.

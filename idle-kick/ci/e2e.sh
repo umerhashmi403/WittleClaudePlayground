@@ -227,8 +227,14 @@ s_input_classification() {
     else
         fail "kernel-level tap not counted as real"
     fi
-    fake_tap
-    check "input tap classified as synthetic" wait_log "touch synthetic dev=-" 5
+    # A tap that lands where no window is touchable is dropped by Android altogether ("all
+    # windows would just receive ACTION_OUTSIDE", API 36), so retry like the real tap.
+    local fake=0
+    for _ in 1 2 3; do
+        fake_tap
+        if wait_log "touch synthetic dev=-" 3 >/dev/null; then fake=1; break; fi
+    done
+    check "input tap classified as synthetic" test "$fake" = 1
     end
 }
 

@@ -78,6 +78,18 @@ public class IdleLogicTest {
     }
 
     @Test
+    public void reopeningRightAfterAKickGetsAFreshWindow() {
+        // Regression (API 35 emulator): the flicker grace carried the kicked visit's clock over,
+        // so an app reopened within 5s was kicked again instantly.
+        step(0, T);
+        assertEquals(IdleLogic.KICK, step(30_000, T));
+        step(31_000, "com.launcher");
+        assertEquals(IdleLogic.NONE, step(33_000, T));   // reopened 3s after the kick
+        assertEquals(IdleLogic.NONE, step(52_000, T));
+        assertEquals(IdleLogic.KICK, step(63_000, T));
+    }
+
+    @Test
     public void briefWindowFlickerDoesNotRestartTheClock() {
         step(0, T);
         step(20_000, null);                              // vanished from the window list...
