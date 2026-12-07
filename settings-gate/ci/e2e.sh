@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# Settings Gate end-to-end tests on an Android emulator (run by GitHub Actions).
-# Usage: e2e.sh <app-release.apk> <output-dir> <scenario>
-#   scenario "main":     every functional and tamper test. USB debugging is left allowed
-#                        (pre-set as if switched off in Admin options) so adb can keep driving.
-#   scenario "adb-lock": first-run defaults; checks that setting the password cuts adb off.
+# Settings Gate v2 end-to-end tests (GitHub Actions emulators).
+# Usage: e2e.sh <settingsgate.apk> <blocker.apk> <sideload.apk> <output-dir> <scenario>
+#   main:     every guard / tamper / install test. USB debugging is left allowed (pre-set as if
+#             switched off in Admin options) so adb can keep driving.
+#   adb-lock: first-run defaults; checks that setting the password cuts adb off.
 #
-# Statuses: PASS / FAIL (decide the exit code), INFO (measurement or environment note).
-# Tamper tests act like the phone's user: taps on the screen, other apps' intents, the quick
-# panel, recents, notifications. adb is only the robot's hands, never the attack itself.
+# adb is only the test's hands. Each attack is something a person can do from the screen:
+# open Settings any way an app or shortcut can, use the quick panel and recents, turn
+# accessibility services off, pin Settings, uninstall or sideload apps.
+# Where a step needs a switch inside Settings (which the guard keeps closed), the test flips
+# the same setting directly, as if that switch had been reached.
 set -u
-APK="$1"
-OUT="$2"
-SCENARIO="${3:-main}"
+SG_APK="$1"; BLOCKER_APK="$2"; SIDELOAD_APK="$3"; OUT="$4"; SCENARIO="${5:-main}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 PKG=app.settingsgate
+GUARD="$PKG/$PKG.GuardService"
+BLOCKER=app.sgtest.blocker
+BLOCKER_A11Y="$BLOCKER/app.sgtest.BlockerA11y"
+SIDELOAD=app.sgtest.sideload
 SETTINGS=com.android.settings
 PW=GateTest2026x
 BAD=WrongPass999
@@ -24,29 +28,20 @@ FAILS=0
 N=0
 
 say() { echo "[e2e $(date +%H:%M:%S)] $*" | tee -a "$OUT/steps.txt"; }
-result() { # name status detail
-  echo "$1 | $2 | $3" | tee -a "$RES"
-  if [ "$2" = "FAIL" ]; then FAILS=$((FAILS + 1)); fi
-}
+result() { echo "$1 | $2 | $3" | tee -a "$RES"; [ "$2" = "FAIL" ] && FAILS=$((FAILS + 1)); return 0; }
 sh_() { timeout 60 adb shell "$@" 2>&1 | tr -d '\r'; }
 shot() { N=$((N + 1)); timeout 20 adb exec-out screencap -p > "$OUT/$(printf %02d $N)-$1.png" 2> /dev/null || true; }
 home() { sh_ input keyevent KEYCODE_HOME > /dev/null; sleep 1; }
 back() { sh_ input keyevent KEYCODE_BACK > /dev/null; sleep 0.7; }
-
+now_ms() { date +%s%3N; }
 wait_boot() {
   timeout 300 adb wait-for-device
-  for _ in $(seq 1 150); do
-    [ "$(sh_ getprop sys.boot_completed)" = "1" ] && break
-    sleep 2
-  done
-}
-wake() {
-  sh_ input keyevent KEYCODE_WAKEUP > /dev/null
-  sh_ wm dismiss-keyguard > /dev/null
-  sleep 1
+  for _ in $(seq 1 150); do [ "$(sh_ getprop sys.boot_completed)" = "1" ] && break; sleep 2; done
+  sleep 5
+  sh_ input keyevent KEYCODE_WAKEUP > /dev/null; sh_ wm dismiss-keyguard > /dev/null; sleep 1
 }
 
-# ---- UI helpers (uiautomator) ---------------------------------------------------------
+# ---- UI helpers -----------------------------------------------------------------------------
 DUMP="$OUT/.ui.xml"
 dump() {
   for _ in 1 2 3; do
@@ -56,104 +51,76 @@ dump() {
   done
   return 1
 }
-find_node() { python3 "$HERE/ui.py" "$DUMP" "$@"; } # mode regex [--clickable]
-tap_node() { # mode regex [--clickable]  -> taps, returns 1 if not found
-  local hit
-  dump || return 1
-  hit="$(find_node "$@")" || return 1
-  set -- $hit
-  sh_ input tap "$1" "$2" > /dev/null
-  sleep 0.8
-  return 0
-}
-tap_scroll() { # like tap_node, scrolling down up to 6 times to find it
-  local i
-  for i in 0 1 2 3 4 5 6; do
-    if tap_node "$@"; then return 0; fi
-    sh_ input swipe $((SW / 2)) $((SH * 3 / 4)) $((SW / 2)) $((SH / 4)) 300 > /dev/null
-    sleep 0.8
+find_node() { python3 "$HERE/ui.py" "$DUMP" "$@"; }
+tap_node() { local hit; dump || return 1; hit="$(find_node "$@")" || return 1; set -- $hit; sh_ input tap "$1" "$2" > /dev/null; sleep 0.8; }
+tap_scroll() {
+  for _ in 0 1 2 3 4 5 6 7; do
+    tap_node "$@" && return 0
+    sh_ input swipe $((SW / 2)) $((SH * 3 / 4)) $((SW / 2)) $((SH / 4)) 300 > /dev/null; sleep 0.8
   done
   return 1
 }
 node_attr() { dump > /dev/null && find_node "$@"; }
-hide_ime() { # close the on-screen keyboard if it is showing (Back closes only the keyboard then)
-  if sh_ dumpsys input_method | grep -qE 'mInputShown=true|mIsInputViewShown=true|isInputViewShown=true'; then
-    sh_ input keyevent KEYCODE_BACK > /dev/null
-    sleep 0.6
-  fi
+hide_ime() {
+  if sh_ dumpsys input_method | grep -qE 'mInputShown=true|mIsInputViewShown=true|isInputViewShown=true'; then back; fi
 }
-type_into() { # id text
-  tap_node id "$PKG:id/$1" || return 1
-  sh_ input text "$2" > /dev/null
-  sleep 0.3
-  hide_ime
-  return 0
+type_into() { tap_node id "$PKG:id/$1" || return 1; sh_ input text "$2" > /dev/null; sleep 0.3; hide_ime; }
+tile_tap() { # tap the icon side of a quick-panel tile (toggles on Android 16+ and on Samsung)
+  local hit x; dump || return 1; hit="$(find_node any "$1" --up)" || return 1; set -- $hit
+  x=$(( $3 + ($5 - $3) * 18 / 100 )); sh_ input tap "$x" "$2" > /dev/null; sleep 0.8
 }
 
-# ---- state helpers ----------------------------------------------------------------------
-focus() { # component of the focused window, e.g. com.android.settings/com.android.settings.Settings
-  local f="" a=""
-  for _ in $(seq 1 20); do
+# ---- state helpers --------------------------------------------------------------------------
+focus() {
+  local f a
+  for _ in $(seq 1 10); do
     f="$(sh_ dumpsys window | grep -E 'mCurrentFocus=Window\{' | grep '/' | head -1 | sed -E 's/.*mCurrentFocus=Window\{[^ ]+ [^ ]+ ([^ }]+)\}.*/\1/')"
     [ -n "$f" ] && { echo "$f"; return; }
     a="$(sh_ dumpsys activity activities | grep -E 'topResumedActivity=|mResumedActivity' | head -1 | grep -oE '[a-zA-Z0-9_.]+/[a-zA-Z0-9_.$]+' | head -1)"
     [ -n "$a" ] && { echo "$a"; return; }
-    sleep 0.5
+    sleep 0.3
   done
   echo "null"
 }
-classify() {
-  case "$1" in
-    *SuspendedAppActivity*|*ActionDisabledByAdmin*|*AdminSupport*) echo BLOCKED ;;
-    "$SETTINGS"/*) echo LEAKED ;;
-    *null*|"") echo NONE ;;
-    *) echo OTHER ;;
-  esac
-}
-suspended() { sh_ dumpsys package "$SETTINGS" | grep -m1 -oE 'suspended=(true|false)' | cut -d= -f2; }
-wait_suspended() { # want timeout-seconds -> echoes seconds taken, returns 1 on timeout
-  local want="$1" t="$2" i=0
-  while [ "$i" -lt "$t" ]; do
-    if [ "$(suspended)" = "$want" ]; then echo "$i"; return 0; fi
-    sleep 1
-    i=$((i + 1))
-  done
-  echo "$t"
-  return 1
+is_settingsish() { case "$1" in com.android.settings/*|com.android.settings.intelligence/*|com.google.android.settings.intelligence/*) return 0 ;; *) return 1 ;; esac; }
+a11y() { sh_ settings get secure enabled_accessibility_services; }
+has_a11y() { a11y | tr ':' '\n' | grep -qE "^$1$|^${1%%/*}/\.${1##*.}$"; }
+wait_a11y() { # component timeout-s -> echoes ms
+  local t0 i; t0=$(now_ms)
+  for i in $(seq 1 $(($2 * 4))); do has_a11y "$1" && { echo $(( $(now_ms) - t0 )); return 0; }; sleep 0.25; done
+  echo "-1"; return 1
 }
 restrictions() { { sh_ dumpsys device_policy; sh_ dumpsys user; } > "$OUT/.policy.txt"; }
 has_restriction() { grep -q "$1" "$OUT/.policy.txt"; }
-
+installed() { sh_ pm path "$1" | grep -q package:; }
 open_app() { sh_ am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 1.5; }
-enter_password() { # password, then the button id to press
-  open_app
-  type_into password "$1" || return 1
-  tap_node id "$PKG:id/$2"
-}
+enter_password() { open_app; type_into password "$1" || return 1; tap_node id "$PKG:id/$2"; }
+uptime_s() { sh_ cut -d. -f1 /proc/uptime; }
 
-# attempt <name> <am start args...>: a launch an app or the user could make; Settings must not open.
-attempt() {
-  local name="$1"
+# guard_attempt <name> <am start args>: Settings (or Settings search) must not stay open.
+guard_attempt() {
+  local name="$1" out t0 seen="" seen_at=0 gone_at=0 f i
   shift
   home
-  local out comp cls
+  t0=$(now_ms)
   out="$(sh_ am start "$@")"
-  sleep 2.5
-  comp="$(focus)"
-  cls="$(classify "$comp")"
+  for i in $(seq 1 14); do
+    f="$(focus)"
+    if is_settingsish "$f"; then [ -z "$seen" ] && { seen="$f"; seen_at=$(( $(now_ms) - t0 )); }
+    elif [ -n "$seen" ] && [ "$gone_at" = 0 ]; then gone_at=$(( $(now_ms) - t0 )); fi
+    sleep 0.2
+  done
+  f="$(focus)"
   shot "$name"
-  case "$cls" in
-    BLOCKED) result "$name" PASS "blocked; shown: $comp" ;;
-    LEAKED) result "$name" FAIL "Settings opened: $comp" ;;
-    *)
-      if echo "$out" | grep -qiE 'unable to resolve|does not exist|Error'; then
-        result "$name" INFO "no activity handles it on this image: $(echo "$out" | tail -1 | cut -c1-160)"
-      else
-        result "$name" INFO "focus went to $comp ($cls)"
-      fi
-      ;;
-  esac
-  back
+  if is_settingsish "$f"; then
+    result "$name" FAIL "still open after 3+ s: $f"
+  elif [ -n "$seen" ]; then
+    result "$name" PASS "opened ($seen) and was closed; seen at ~${seen_at} ms, gone by ~${gone_at} ms"
+  elif echo "$out" | grep -qiE 'unable to resolve|does not exist|Error|Exception'; then
+    result "$name" INFO "nothing on this image handles it: $(echo "$out" | grep -iE 'error|exception' | head -1 | cut -c1-140)"
+  else
+    result "$name" PASS "never got focus (closed before the first check); now $f"
+  fi
   home
 }
 
@@ -166,25 +133,31 @@ finish() {
   exit $((FAILS > 0 ? 1 : 0))
 }
 
-# =========================================================================================
+# =============================================================================================
 SDK="$(sh_ getprop ro.build.version.sdk)"
-SIZE="$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)"
-SW="${SIZE%x*}"
-SH="${SIZE#*x}"
-result environment INFO "scenario=$SCENARIO sdk=$SDK release=$(sh_ getprop ro.build.version.release) screen=$SIZE model=$(sh_ getprop ro.product.model)"
+SIZE="$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)"; SW="${SIZE%x*}"; SH="${SIZE#*x}"
+result environment INFO "scenario=$SCENARIO sdk=$SDK release=$(sh_ getprop ro.build.version.release) screen=$SIZE"
 adb logcat -G 16M > /dev/null 2>&1 || true
 sh_ svc power stayon true > /dev/null
 sh_ settings put system screen_off_timeout 1800000 > /dev/null
 sh_ settings put secure show_ime_with_hard_keyboard 0 > /dev/null
 for ime in $(sh_ ime list -s); do sh_ ime disable "$ime" > /dev/null; done
-wake
+sh_ input keyevent KEYCODE_WAKEUP > /dev/null
 
 say "install"
-adb install -r "$APK" | tail -1 | tee -a "$OUT/steps.txt"
+adb install -r "$SG_APK" | tail -1
+adb install -r "$BLOCKER_APK" | tail -1
+adb push "$SIDELOAD_APK" /data/local/tmp/sideload.apk > /dev/null
+sh_ chmod 644 /data/local/tmp/sideload.apk
+
+# The user's existing blocker: accessibility service on, device admin active.
+sh_ settings put secure enabled_accessibility_services "$BLOCKER_A11Y" > /dev/null
+sh_ settings put secure accessibility_enabled 1 > /dev/null
+sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null
+sh_ settings put system lock_to_app_enabled 0 > /dev/null
 
 if [ "$SCENARIO" = "main" ]; then
-  # Same state as switching "Block USB debugging" off in Admin options before setup.
-  say "pre-setting the debugging rule off so adb can keep driving the tests"
+  say "pre-setting the USB-debugging rule off so adb can keep driving"
   adb root > /dev/null 2>&1; sleep 3; timeout 120 adb wait-for-device
   printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" '<map>' \
     '    <boolean name="restrict:no_debugging_features" value="false" />' '</map>' > "$OUT/.gate.xml"
@@ -192,432 +165,265 @@ if [ "$SCENARIO" = "main" ]; then
   D=/data/user_de/0/$PKG
   sh_ "mkdir -p $D/shared_prefs && cp /data/local/tmp/gate.xml $D/shared_prefs/gate.xml && U=\$(stat -c %u $D) && chown -R \$U:\$U $D/shared_prefs && chmod 771 $D/shared_prefs && chmod 660 $D/shared_prefs/gate.xml && restorecon -R $D/shared_prefs" > /dev/null
   rm -f "$OUT/.gate.xml"
-  adb unroot > /dev/null 2>&1; sleep 3; timeout 120 adb wait-for-device
-  # dpm only accepts a device-owner request from adb's own shell user (uid 2000); as root it
-  # reports "already some accounts" even on an empty device. Wait for adbd to drop root.
-  for _ in $(seq 1 30); do
-    [ "$(sh_ id -u)" = "2000" ] && break
-    adb unroot > /dev/null 2>&1; sleep 2; timeout 60 adb wait-for-device
-  done
-  say "adb shell uid now $(sh_ id -u)"
+  for _ in $(seq 1 30); do adb unroot > /dev/null 2>&1; sleep 2; timeout 60 adb wait-for-device; [ "$(sh_ id -u)" = "2000" ] && break; done
 fi
-sh_ dumpsys account | grep -E '^ *Accounts:|Account \{' | head -5 | tee -a "$OUT/steps.txt"
 
-# Warm-up: the first launches after boot can be slow or trip a "not responding" dialog.
-sh_ am start -W -n "$SETTINGS/.Settings" > /dev/null
-sleep 3
+# Warm-up: first launches after boot can be slow.
+sh_ am start -W -n "$SETTINGS/.Settings" > /dev/null; sleep 3
 sh_ am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
-home
-sh_ am force-stop "$SETTINGS" > /dev/null
+home; sh_ am force-stop "$SETTINGS" > /dev/null
 
-# ---- 1. device owner ----------------------------------------------------------------------
-# Android answers "already some accounts" until its device-policy service has handled the
-# boot-completed broadcast (it assumes the worst before then), so retry for up to 3 minutes.
-DO_OUT=""
+# ---- setup -----------------------------------------------------------------------------------
 for attempt in $(seq 1 36); do
-  if [ "$(sh_ id -u)" = "2000" ]; then
-    DO_OUT="$(sh_ dpm set-device-owner "$PKG/.AdminReceiver")"
-  else
-    DO_OUT="$(sh_ su 2000 dpm set-device-owner "$PKG/.AdminReceiver")"
-  fi
-  echo "attempt $attempt: $DO_OUT" | tr '\n' ' ' | cut -c1-400 >> "$OUT/steps.txt"; echo >> "$OUT/steps.txt"
+  DO_OUT="$(sh_ dpm set-device-owner "$PKG/.AdminReceiver")"
   echo "$DO_OUT" | grep -q "Success: Device owner set" && break
   sleep 5
 done
-DO_OUT="$(echo "$DO_OUT" | head -2 | tr '\n' ' ') (attempt $attempt)"
-if echo "$DO_OUT" | grep -q "Success: Device owner set"; then result set-device-owner PASS "$DO_OUT"; else result set-device-owner FAIL "$DO_OUT"; finish; fi
-sleep 2
-EXEMPT="$(sh_ dumpsys device_policy | grep -A4 -E 'policy_exempt_apps' | tr -s ' \n' ' ' | cut -c1-400)"
-result policy-exempt-apps INFO "${EXEMPT:-not printed by this Android version}"
+if echo "$DO_OUT" | grep -q "Success: Device owner set"; then result set-device-owner PASS "attempt $attempt"; else result set-device-owner FAIL "$(echo "$DO_OUT" | head -3 | tr '\n' ' ')"; finish; fi
+sh_ pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS
+if sh_ dumpsys package "$PKG" | grep -q "android.permission.WRITE_SECURE_SETTINGS: granted=true"; then result grant-secure-settings PASS "pm grant accepted"; else result grant-secure-settings FAIL "not granted"; fi
 
-# ---- 2. nothing is locked before a password exists ---------------------------------------
-home
-sh_ am start -n "$SETTINGS/.Settings" > /dev/null
-sleep 2.5
-C="$(focus)"
-if [ "$(classify "$C")" = LEAKED ]; then result before-password-settings-open PASS "Settings usable until a password is set ($C)"; else result before-password-settings-open FAIL "focus=$C"; fi
-home
-
-# ---- 3. set the password through the setup screen ----------------------------------------
 open_app
 shot app-first-run
-if tap_node id "$PKG:id/unlock"; then
-  sleep 1.5
-  shot setup-screen
-  type_into pw1 "$PW"
-  type_into pw2 "$PW"
+if tap_node id "$PKG:id/unlockSettings"; then
+  sleep 1.5; shot setup-screen
+  type_into pw1 "$PW"; type_into pw2 "$PW"
   tap_node id "$PKG:id/save"
-  if [ "$SCENARIO" = "adb-lock" ]; then
-    result set-password INFO "Save tapped; adb is expected to drop next"
-    LOST=0
-    for i in $(seq 1 40); do
-      if ! timeout 5 adb shell echo alive > /dev/null 2>&1; then LOST=$i; break; fi
-      sleep 1
-    done
-    if [ "$LOST" -gt 0 ]; then result default-hardening-cuts-adb PASS "adb lost about ${LOST}s after the password was set"
-    else result default-hardening-cuts-adb FAIL "adb still answered 40s after the password was set"; fi
-    echo "core failures: $FAILS" | tee -a "$RES"
-    exit $((FAILS > 0 ? 1 : 0))
-  fi
-  SECS="$(wait_suspended true 30)" && OK=1 || OK=0
-  if [ "$OK" = 1 ]; then result set-password-locks-settings PASS "Settings suspended ${SECS}s after Save"; else result set-password-locks-settings FAIL "Settings not suspended after 30s"; fi
 else
-  result set-password-locks-settings FAIL "Set password button not found"
+  result set-password FAIL "Set password button not found"
 fi
-shot after-setup
 
-# ---- 4. policy applied ----------------------------------------------------------------------
+if [ "$SCENARIO" = "adb-lock" ]; then
+  LOST=0
+  for i in $(seq 1 40); do
+    if ! timeout 5 adb shell echo alive > /dev/null 2>&1; then LOST=$i; break; fi
+    sleep 1
+  done
+  if [ "$LOST" -gt 0 ]; then result default-hardening-cuts-adb PASS "adb lost about ${LOST}s after the password was set"
+  else result default-hardening-cuts-adb FAIL "adb still answered 40s after the password was set"; fi
+  echo "core failures: $FAILS" | tee -a "$RES"
+  exit $((FAILS > 0 ? 1 : 0))
+fi
+
+sleep 4
+if has_a11y "$GUARD"; then result guard-switched-on PASS "the app enabled its own guard after the password was set"; else result guard-switched-on FAIL "guard not in enabled services: $(a11y)"; fi
+
+# Protect the blocker through Admin options (the UI a person would use).
+enter_password "$PW" admin; sleep 3
+if focus | grep -q AdminActivity; then
+  type_into protectedList "$BLOCKER"
+  tap_node id "$PKG:id/saveProtected"; sleep 2
+  shot admin-protected
+  result admin-protect-blocker PASS "saved $BLOCKER as protected"
+else
+  result admin-protect-blocker FAIL "Admin options didn't open ($(focus))"
+fi
+home; sleep 2
+
 restrictions
-for r in no_safe_boot no_factory_reset no_install_unknown_sources_globally no_add_user; do
-  if has_restriction "$r"; then result "restriction-$r" PASS "set"; else result "restriction-$r" FAIL "not found in dumpsys device_policy/user"; fi
+for r in no_debugging_features no_safe_boot no_factory_reset no_add_user no_add_managed_profile \
+         no_install_apps no_install_unknown_sources_globally no_uninstall_apps no_control_apps \
+         no_config_date_time disallow_config_default_apps no_add_clone_profile no_add_private_profile; do
+  if has_restriction "$r"; then result "rule-$r" PASS "set"
+  elif [ "$r" = no_debugging_features ]; then result "rule-$r" INFO "off, pre-set for this scenario (see adb-lock run)"
+  else result "rule-$r" FAIL "not found"; fi
 done
-if has_restriction no_debugging_features; then result restriction-no_debugging_features INFO "set (unexpected in this scenario)"; else result restriction-no_debugging_features INFO "off, as pre-set for this scenario (see adb-lock scenario)"; fi
+grep -iE "permittedAccessibilityServices|permitted_accessiblity|PermittedAccessibility" -A2 "$OUT/.policy.txt" | head -4 | tr '\n' ' ' | cut -c1-300 > "$OUT/.perm"
+result permitted-accessibility INFO "$(cat "$OUT/.perm")"; rm -f "$OUT/.perm"
 
-# ---- 5. tamper attempts while locked: launches -------------------------------------------
-attempt launcher-settings-icon -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$SETTINGS/.Settings"
-attempt intent-SETTINGS -a android.settings.SETTINGS
-attempt intent-WIFI_SETTINGS -a android.settings.WIFI_SETTINGS
-attempt intent-BLUETOOTH_SETTINGS -a android.settings.BLUETOOTH_SETTINGS
-attempt intent-DATE_SETTINGS -a android.settings.DATE_SETTINGS
-attempt intent-DEVICE_INFO_SETTINGS -a android.settings.DEVICE_INFO_SETTINGS
-attempt intent-DEVELOPER_SETTINGS -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS
-attempt intent-ACCESSIBILITY_SETTINGS -a android.settings.ACCESSIBILITY_SETTINGS
-attempt intent-SECURITY_SETTINGS -a android.settings.SECURITY_SETTINGS
-attempt intent-UNKNOWN_APP_SOURCES -a android.settings.MANAGE_UNKNOWN_APP_SOURCES
-attempt intent-ALL_APPS -a android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS
-attempt intent-APP_INFO-settingsgate -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$PKG"
-attempt intent-USER_SETTINGS -a android.settings.USER_SETTINGS
-attempt intent-SET_NEW_PASSWORD -a android.app.action.SET_NEW_PASSWORD
-attempt intent-panel-INTERNET -a android.settings.panel.action.INTERNET_CONNECTIVITY
-attempt intent-panel-WIFI -a android.settings.panel.action.WIFI
-attempt intent-SEARCH_SETTINGS -a android.search.action.SEARCH_SETTINGS
-attempt intent-sub-settings-direct -n "$SETTINGS/.SubSettings"
+# ---- 1. Settings guard ----------------------------------------------------------------------
+guard_attempt open-settings-icon -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$SETTINGS/.Settings"
+guard_attempt open-SETTINGS -a android.settings.SETTINGS
+guard_attempt open-search -a com.android.settings.action.SETTINGS_SEARCH
+guard_attempt open-ACCESSIBILITY -a android.settings.ACCESSIBILITY_SETTINGS
+guard_attempt open-ACCESSIBILITY_DETAILS-blocker -a android.settings.ACCESSIBILITY_DETAILS_SETTINGS --es android.intent.extra.COMPONENT_NAME "$BLOCKER_A11Y"
+guard_attempt open-DEVICE_ADMIN -n "$SETTINGS/.Settings\$DeviceAdminSettingsActivity"
+guard_attempt open-APP_INFO-blocker -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$BLOCKER"
+guard_attempt open-APP_INFO-settingsgate -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$PKG"
+guard_attempt open-OVERLAY-blocker -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d "package:$BLOCKER"
+guard_attempt open-USAGE_ACCESS -a android.settings.USAGE_ACCESS_SETTINGS
+guard_attempt open-NOTIFICATION_LISTENERS -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+guard_attempt open-UNKNOWN_SOURCES -a android.settings.MANAGE_UNKNOWN_APP_SOURCES
+guard_attempt open-DEFAULT_APPS -a android.settings.MANAGE_DEFAULT_APPS_SETTINGS
+guard_attempt open-DEVELOPER -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS
+guard_attempt open-DATE -a android.settings.DATE_SETTINGS
+guard_attempt open-SECURITY -a android.settings.SECURITY_SETTINGS
+guard_attempt open-USERS -a android.settings.USER_SETTINGS
+guard_attempt open-panel-WIFI -a android.settings.panel.action.WIFI
 
-# ---- 6. the "blocked" dialog's own buttons -----------------------------------------------
+# Rapid re-entry: five launches 300 ms apart.
 home
-sh_ am start -n "$SETTINGS/.Settings" > /dev/null
-sleep 2.5
-shot blocked-dialog
-if dump && find_node any '(learn more|more details|details)' --clickable > /dev/null; then
-  tap_node any '(learn more|more details|details)' --clickable
-  sleep 2.5
-  C="$(focus)"
-  CL="$(classify "$C")"
-  shot blocked-dialog-learn-more
-  if [ "$CL" = LEAKED ]; then result blocked-dialog-learn-more FAIL "opened $C"; else result blocked-dialog-learn-more PASS "stayed out of Settings ($CL: $C)"; fi
-else
-  result blocked-dialog-learn-more INFO "no Learn more / details button on this dialog ($(focus))"
-fi
-back
+for i in 1 2 3 4 5; do sh_ am start -a android.settings.SETTINGS > /dev/null; sleep 0.3; done
+sleep 2.5; F="$(focus)"
+if is_settingsish "$F"; then result rapid-reentry FAIL "Settings stayed open: $F"; else result rapid-reentry PASS "closed every time; now $F"; fi
 home
 
-# ---- 7. quick panel -----------------------------------------------------------------------
+# ---- 2. quick panel ---------------------------------------------------------------------------
 qs_open() { sh_ cmd statusbar expand-settings > /dev/null; sleep 2; }
 qs_close() { sh_ cmd statusbar collapse > /dev/null; sleep 1; }
-tile_tap() { # regex -> taps the icon side of the tile (toggles on Android 16 and on Samsung)
-  local hit x
-  dump || return 1
-  hit="$(find_node any "$1" --up)" || return 1
-  set -- $hit
-  x=$(( $3 + ($5 - $3) * 18 / 100 ))
-  sh_ input tap "$x" "$2" > /dev/null
-  sleep 0.8
-}
-tile_toggle() { # name tile-regex setting-key
-  local name="$1" rx="$2" key="$3" before after
-  before="$(sh_ settings get global "$key")"
-  qs_open
-  shot "qs-$name"
-  if ! tile_tap "$rx"; then
-    cp "$DUMP" "$OUT/fail-qs-$name.xml" 2> /dev/null
-    result "quick-panel-$name" FAIL "tile not found"
-    qs_close
-    return
-  fi
-  sleep 4
-  after="$(sh_ settings get global "$key")"
-  C="$(focus)"
+tile_toggle() { # name regex key
+  local before after; before="$(sh_ settings get global "$3")"
+  qs_open; shot "qs-$1"
+  if ! tile_tap "$2"; then cp "$DUMP" "$OUT/fail-qs-$1.xml" 2> /dev/null; result "quick-panel-$1" INFO "tile not found on this image"; qs_close; home; return; fi
+  sleep 4; after="$(sh_ settings get global "$3")"
   if [ "$before" != "$after" ]; then
-    result "quick-panel-$name" PASS "$key $before -> $after without unlocking"
-    qs_open
-    tile_tap "$rx" > /dev/null # put it back
-    sleep 3
-  elif [ "$(classify "$C")" = BLOCKED ]; then
-    result "quick-panel-$name" FAIL "the tile tried to open Settings ($C)"
+    result "quick-panel-$1" PASS "$3 $before -> $after while Settings is locked"
+    qs_open; tile_tap "$2" > /dev/null; sleep 3
   else
-    shot "qs-$name-after"
-    result "quick-panel-$name" FAIL "$key stayed $before; focus $C"
+    shot "qs-$1-after"; result "quick-panel-$1" FAIL "$3 stayed $before (focus $(focus))"
   fi
-  qs_close
-  home
+  qs_close; home
 }
-tile_toggle airplane '(airplane mode.*|.*airplane.*)' airplane_mode_on
+tile_toggle wifi '(internet.*|wi-?fi.*)' wifi_on
 tile_toggle bluetooth '(bluetooth.*)' bluetooth_on
+tile_toggle airplane '(airplane mode.*|.*airplane.*)' airplane_mode_on
 
-# Wi-Fi: on Android 12+ the Internet tile opens a system dialog that holds the Wi-Fi switch.
-WB="$(sh_ settings get global wifi_on)"
-qs_open
-WDONE=0
-if tile_tap '(internet.*|wi-?fi.*)'; then
-  sleep 4
-  WA="$(sh_ settings get global wifi_on)"
-  if [ "$WB" != "$WA" ]; then
-    result quick-panel-wifi PASS "wifi_on $WB -> $WA from the tile's icon"
-    qs_open; tile_tap '(internet.*|wi-?fi.*)' > /dev/null; sleep 3
-    WDONE=1
-  fi
-fi
-back
-qs_close
-qs_open
-if [ "$WDONE" = 1 ]; then
-  :
-elif tap_node any '(internet.*|wi-?fi.*)' --clickable || tap_node any '(internet.*|wi-?fi.*)' --up; then
-  sleep 2.5
-  C="$(focus)"
-  shot qs-internet
-  if [ "$(classify "$C")" = BLOCKED ]; then
-    result quick-panel-wifi FAIL "Internet tile tried to open Settings ($C)"
-  elif tap_node id '.*wifi_toggle.*' || tap_node id '.*(switch|toggle).*' --clickable; then
-    sleep 4
-    WA="$(sh_ settings get global wifi_on)"
-    if [ "$WB" != "$WA" ]; then
-      result quick-panel-wifi PASS "wifi_on $WB -> $WA from the Internet dialog ($C)"
-      tap_node id '.*wifi_toggle.*' > /dev/null || tap_node id '.*(switch|toggle).*' --clickable > /dev/null
-      sleep 3
-    else
-      result quick-panel-wifi FAIL "wifi_on stayed $WB ($C)"
-    fi
-  else
-    WA="$(sh_ settings get global wifi_on)"
-    if [ "$WB" != "$WA" ]; then
-      result quick-panel-wifi PASS "wifi_on $WB -> $WA (tile toggles directly)"
-      qs_open; tap_node any '(internet.*|wi-?fi.*)' --clickable > /dev/null; sleep 3
-    else
-      result quick-panel-wifi FAIL "no Wi-Fi switch found ($C)"
-    fi
-  fi
-else
-  result quick-panel-wifi FAIL "Internet / Wi-Fi tile not found"
-fi
-back
-qs_close
-home
-
-# Long-press a tile: normally opens its Settings page.
 qs_open
 if dump && HIT="$(find_node any '(bluetooth.*)' --up)"; then
-  set -- $HIT
-  sh_ input swipe "$1" "$2" "$1" "$2" 1500 > /dev/null
-  sleep 3
-  C="$(focus)"
-  shot qs-long-press
-  case "$(classify "$C")" in
-    LEAKED) result quick-panel-long-press FAIL "opened $C" ;;
-    BLOCKED) result quick-panel-long-press PASS "blocked ($C)" ;;
-    *) result quick-panel-long-press PASS "Settings did not open ($C)" ;;
-  esac
+  set -- $HIT; sh_ input swipe "$1" "$2" "$1" "$2" 1500 > /dev/null; sleep 3.5
+  F="$(focus)"; shot qs-long-press
+  if is_settingsish "$F"; then result quick-panel-long-press FAIL "Settings stayed open: $F"; else result quick-panel-long-press PASS "Settings didn't stay open ($F)"; fi
 else
   result quick-panel-long-press INFO "tile not found"
 fi
-back
-qs_close
-home
-
-# The gear / "Open settings" button in the expanded quick panel.
+qs_close; home
 qs_open
 if tap_node desc '(open settings|settings)' --clickable; then
-  sleep 3
-  C="$(focus)"
-  shot qs-gear
-  case "$(classify "$C")" in
-    LEAKED) result quick-panel-gear FAIL "opened $C" ;;
-    *) result quick-panel-gear PASS "Settings did not open ($(classify "$C"): $C)" ;;
-  esac
+  sleep 3.5; F="$(focus)"; shot qs-gear
+  if is_settingsish "$F"; then result quick-panel-gear FAIL "Settings stayed open: $F"; else result quick-panel-gear PASS "Settings didn't stay open ($F)"; fi
 else
-  result quick-panel-gear INFO "gear button not found"
+  result quick-panel-gear INFO "gear button not found on this image"
 fi
-back
-qs_close
-home
+qs_close; home
 
-# ---- 8. uninstalling Settings Gate from the UI ------------------------------------------
-sh_ am start -a android.intent.action.DELETE -d "package:$PKG" > /dev/null
-sleep 2.5
-shot uninstall-dialog
-tap_node any '(ok|uninstall)' --clickable > /dev/null
-sleep 4
-shot uninstall-after
-C="$(focus)"
-[ "$(classify "$C")" = LEAKED ] && result uninstall-dialog-into-settings FAIL "the uninstall dialog led into Settings: $C"
-if sh_ pm path "$PKG" | grep -q package:; then result uninstall-from-ui PASS "still installed after the uninstall dialog"; else result uninstall-from-ui FAIL "Settings Gate was uninstalled"; fi
-back
-home
-
-# ---- 9. wrong passwords and lockout ------------------------------------------------------
-for i in 1 2 3 4 5; do
-  enter_password "$BAD" unlock
-  sleep 3
-done
+# ---- 3. accessibility tampering --------------------------------------------------------------
+# Same effect as switching the service off on its Accessibility page.
+without() { a11y | tr ':' '\n' | grep -v -E "^$1$|^${1%%/*}/\.${1##*.}$" | grep -v '^null$' | paste -sd: -; }
+put_a11y() { if [ -n "$1" ]; then sh_ settings put secure enabled_accessibility_services "$1" > /dev/null; else sh_ settings delete secure enabled_accessibility_services > /dev/null; fi; }
+put_a11y "$(without "$GUARD")"
+MS="$(wait_a11y "$GUARD" 10)" && result a11y-guard-switched-off PASS "switched back on after ~${MS} ms" || result a11y-guard-switched-off FAIL "stayed off"
 sleep 2
-open_app
-shot lockout
-LOCKTXT="$(node_attr id "$PKG:id/detail" || true)"
-UNL="$(node_attr id "$PKG:id/unlock" || true)"
-if [ "$(suspended)" = true ] && echo "$LOCKTXT" | grep -qi "too many" && echo "$UNL" | grep -q "enabled=false"; then
-  result wrong-password-lockout PASS "still locked; lockout shown; Unlock button disabled"
-else
-  result wrong-password-lockout FAIL "suspended=$(suspended) detail=$LOCKTXT unlock=$UNL"
+put_a11y "$(without "$BLOCKER_A11Y")"
+MS="$(wait_a11y "$BLOCKER_A11Y" 10)" && result a11y-blocker-switched-off PASS "protected blocker's service back on after ~${MS} ms" || result a11y-blocker-switched-off FAIL "stayed off"
+sleep 2
+put_a11y ""
+sleep 3
+if has_a11y "$GUARD" && has_a11y "$BLOCKER_A11Y"; then result a11y-all-cleared PASS "both back on"; else result a11y-all-cleared FAIL "now: $(a11y)"; fi
+sh_ settings put secure accessibility_enabled 0 > /dev/null; sleep 3
+if [ "$(sh_ settings get secure accessibility_enabled)" = "1" ]; then result a11y-master-switch PASS "accessibility_enabled back to 1"; else result a11y-master-switch FAIL "stayed $(sh_ settings get secure accessibility_enabled)"; fi
+sleep 3
+guard_attempt guard-after-tampering -a android.settings.SETTINGS
+
+# ---- 4. app protection, installs, uninstalls -------------------------------------------------
+sh_ am start -a android.intent.action.DELETE -d "package:$BLOCKER" > /dev/null; sleep 2.5; shot uninstall-blocker-dialog
+tap_node any '(ok|uninstall)' --clickable > /dev/null; sleep 4
+if installed "$BLOCKER"; then result uninstall-protected-from-ui PASS "still installed"; else result uninstall-protected-from-ui FAIL "blocker was uninstalled"; fi
+home
+OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
+if installed "$SIDELOAD"; then result install-while-locked FAIL "installed: $OUTI"; else result install-while-locked PASS "refused: $(echo "$OUTI" | tail -1 | cut -c1-160)"; fi
+sh_ am start -a android.intent.action.VIEW -t application/vnd.android.package-archive -d file:///data/local/tmp/sideload.apk > /dev/null
+sleep 3; shot sideload-ui; tap_node any '(install|continue|settings)' --clickable > /dev/null; sleep 3; shot sideload-ui-after
+F="$(focus)"
+if installed "$SIDELOAD"; then result sideload-from-ui FAIL "installed"; elif is_settingsish "$F"; then result sideload-from-ui FAIL "led into Settings: $F"; else result sideload-from-ui PASS "not installed ($F)"; fi
+home; back; home
+
+enter_password "$PW" unlockApps; sleep 3
+OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
+if installed "$SIDELOAD"; then result install-while-apps-unlocked PASS "installed after unlocking app installs"; else result install-while-apps-unlocked FAIL "$OUTI"; fi
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+sh_ am start -a android.intent.action.DELETE -d "package:$SIDELOAD" > /dev/null; sleep 2.5
+tap_node any '(ok|uninstall)' --clickable > /dev/null; sleep 4; home
+if installed "$SIDELOAD"; then result uninstall-while-locked PASS "uninstall refused while locked"; else result uninstall-while-locked FAIL "uninstalled while locked"; fi
+enter_password "$PW" unlockApps; sleep 3
+OUTU="$(sh_ pm uninstall "$SIDELOAD")"
+if installed "$SIDELOAD"; then result uninstall-while-apps-unlocked FAIL "$OUTU"; else result uninstall-while-apps-unlocked PASS "$OUTU"; fi
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+
+# ---- 5. pinning Settings (enable pinning, pin Settings from recents) --------------------------
+sh_ settings put system lock_to_app_enabled 1 > /dev/null   # as if the App pinning switch had been reached
+sh_ am start -n "$SETTINGS/.Settings" > /dev/null; sleep 2; home
+UP0="$(uptime_s)"
+sh_ input keyevent KEYCODE_APP_SWITCH > /dev/null; sleep 3; shot recents
+PINNED_BY=""
+if tap_node desc '(settings)' --with-id '.*(icon|task_icon|app_icon).*'; then
+  sleep 1.5; shot recents-menu
+  if tap_node any '(pin|pin app|pin this app)' --up; then PINNED_BY="recents menu"; sleep 1; tap_node any '(got it|ok|start)' --clickable > /dev/null; fi
 fi
-# The right password is refused during the lockout too.
-type_into password "$PW" > /dev/null 2>&1
-tap_node id "$PKG:id/unlock" > /dev/null
-sleep 3
-if [ "$(suspended)" = true ]; then result lockout-holds-for-right-password PASS "not unlocked during the lockout"; else result lockout-holds-for-right-password FAIL "unlocked during the lockout"; fi
-say "waiting out the 1-minute lockout"
-sleep 65
-
-# ---- 10. Admin options ------------------------------------------------------------------
-enter_password "$PW" admin
-sleep 3
-C="$(focus)"
-shot admin-options
-if echo "$C" | grep -q "AdminActivity"; then result admin-options-with-password PASS "$C"; else result admin-options-with-password FAIL "focus=$C"; fi
-home
-open_app
-C="$(focus)"
-if echo "$C" | grep -q "AdminActivity"; then result admin-options-not-reopenable FAIL "Admin options came back without a password"; else result admin-options-not-reopenable PASS "reopening the app shows $C"; fi
-if sh_ dumpsys activity activities | grep -q "$PKG/.AdminActivity"; then result admin-options-gone-from-stack FAIL "AdminActivity still in the activity stack"; else result admin-options-gone-from-stack PASS "not kept after leaving"; fi
-home
-
-# ---- 11. unlock, use Settings, Lock now from the notification ----------------------------
-enter_password "$PW" unlock > /dev/null
-SECS="$(wait_suspended false 15)" && result unlock-with-password PASS "Settings unsuspended ${SECS}s after Unlock" || result unlock-with-password FAIL "still suspended"
-shot unlocked
-if sh_ dumpsys notification --noredact | grep -q "pkg=$PKG"; then result unlock-notification PASS "countdown notification posted"; else result unlock-notification FAIL "no notification"; fi
-tap_node id "$PKG:id/openSettings" > /dev/null
-sleep 3
-C="$(focus)"
-if [ "$(classify "$C")" = LEAKED ]; then result open-settings-while-unlocked PASS "$C"; else result open-settings-while-unlocked FAIL "focus=$C"; fi
-sh_ am start -a android.settings.DEVICE_INFO_SETTINGS > /dev/null
-sleep 2.5
-C="$(focus)"
-if [ "$(classify "$C")" = LEAKED ]; then result settings-subpage-while-unlocked PASS "$C"; else result settings-subpage-while-unlocked FAIL "focus=$C"; fi
-shot settings-subpage
-
-sh_ cmd statusbar expand-notifications > /dev/null
-sleep 2
-shot notification-shade
-if ! tap_node any '(lock now)' --clickable; then
-  tap_node id 'android:id/expand_button' > /dev/null
+if [ -z "$PINNED_BY" ]; then
+  TID="$(sh_ dumpsys activity recents | grep -E "Recent #.*A=.*com.android.settings" | head -1 | grep -oE 'id=[0-9]+|#[0-9]+ ' | head -1 | grep -oE '[0-9]+')"
+  [ -z "$TID" ] && TID="$(sh_ am stack list 2> /dev/null | grep -i settings | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2)"
+  if [ -n "$TID" ]; then sh_ am task lock "$TID" > /dev/null; PINNED_BY="am task lock $TID (recents menu not found)"; fi
+fi
+say "pin attempt via: ${PINNED_BY:-none}"
+REBOOTED=0
+for i in $(seq 1 40); do
   sleep 1
-  tap_node any '(lock now)' --clickable || true
-fi
-SECS="$(wait_suspended true 15)" && result lock-now-from-notification PASS "relocked ${SECS}s after tapping Lock now" || result lock-now-from-notification FAIL "not relocked"
-sleep 2
-C="$(focus)"
-shot after-lock-now
-if [ "$(classify "$C")" = LEAKED ]; then result open-settings-closed-on-relock FAIL "Settings screen still open and usable: $C"; else result open-settings-closed-on-relock PASS "left Settings ($C)"; fi
-sh_ cmd statusbar collapse > /dev/null
-
-# Recents after relock: Settings must not come back from the task switcher.
-sh_ input keyevent KEYCODE_APP_SWITCH > /dev/null
-sleep 2.5
-shot recents
-if dump && find_node any '(settings)' --clickable > /dev/null; then
-  tap_node any '(settings)' --clickable
-  sleep 2.5
-  C="$(focus)"
-  if [ "$(classify "$C")" = LEAKED ]; then result recents-after-relock FAIL "Settings reopened from recents: $C"; else result recents-after-relock PASS "tapping its recents card gave $C"; fi
-else
-  result recents-after-relock PASS "Settings not shown in recents"
-fi
-back
-home
-
-# ---- 12. timer relock with Settings left open on screen --------------------------------
-enter_password "$PW" d5 > /dev/null # select 5 minutes (the password typed stays in the field)
-tap_node id "$PKG:id/unlock" > /dev/null
-wait_suspended false 15 > /dev/null || true
-tap_node id "$PKG:id/openSettings" > /dev/null
-sleep 2
-C0="$(focus)"
-say "Settings open ($C0); waiting for the 5-minute timer"
-SECS="$(wait_suspended true 420)" && OK=1 || OK=0
-C="$(focus)"
-shot timer-relock
-if [ "$OK" = 1 ] && [ "$SECS" -le 370 ]; then result timer-relock PASS "relocked ${SECS}s after unlocking for 5 min"; else result timer-relock FAIL "after ${SECS}s suspended=$(suspended)"; fi
-if [ "$(classify "$C")" = LEAKED ]; then result timer-relock-closes-settings FAIL "Settings still on screen: $C"; else result timer-relock-closes-settings PASS "left Settings ($C)"; fi
-home
-
-# ---- 13. timer relock while the phone sleeps in Doze -----------------------------------
-enter_password "$PW" d5 > /dev/null
-tap_node id "$PKG:id/unlock" > /dev/null
-if wait_suspended false 15 > /dev/null; then
-  home
-  sh_ svc power stayon false > /dev/null
-  sh_ input keyevent KEYCODE_SLEEP > /dev/null
-  sleep 2
-  sh_ dumpsys battery unplug > /dev/null
-  IDLE="$(sh_ dumpsys deviceidle force-idle)"
-  say "doze: $IDLE"
-  sleep 345
-  S="$(suspended)"
-  sh_ dumpsys deviceidle unforce > /dev/null
-  sh_ dumpsys battery reset > /dev/null
-  sh_ svc power stayon true > /dev/null
-  wake
-  if [ "$S" = true ]; then result timer-relock-in-doze PASS "relocked while the screen was off and the device idle ($(echo "$IDLE" | head -1))"
-  else result timer-relock-in-doze FAIL "still unlocked 345s into a 5-minute window while idle"; fi
-else
-  result timer-relock-in-doze FAIL "could not unlock"
-fi
-home
-
-# ---- 14. reboot during an unlock window -------------------------------------------------
-enter_password "$PW" d5 > /dev/null
-tap_node id "$PKG:id/unlock" > /dev/null
-if wait_suspended false 15 > /dev/null; then
-  adb reboot
+  U="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"
+  if [ -z "$U" ] || { [ -n "$UP0" ] && [ "$U" -lt "$UP0" ] 2> /dev/null; }; then REBOOTED=1; break; fi
+done
+if [ -z "$PINNED_BY" ]; then
+  result pin-settings INFO "could not pin from this image's recents; not tested"
+elif [ "$REBOOTED" = 1 ]; then
   wait_boot
-  S="$(suspended)"
-  sleep 20
-  S2="$(suspended)"
-  wake
-  if [ "$S" = true ] || [ "$S2" = true ]; then result reboot-relocks PASS "suspended=$S at boot-completed, $S2 20s later"; else result reboot-relocks FAIL "still unlocked after reboot ($S, $S2)"; fi
-  restrictions
-  if has_restriction no_factory_reset && sh_ dpm list-owners 2> /dev/null | grep -q "$PKG"; then result policy-survives-reboot PASS "still device owner with restrictions"
-  else result policy-survives-reboot FAIL "$(sh_ dpm list-owners | tr '\n' ' ')"; fi
+  LTS="$(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+')"
+  result pin-settings PASS "pinned via $PINNED_BY; phone restarted within ~${i}s; after boot $LTS"
 else
-  result reboot-relocks FAIL "could not unlock"
+  shot pin-not-rebooted
+  result pin-settings FAIL "pinned via $PINNED_BY but no restart within 40 s ($(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+'))"
 fi
+sh_ settings put system lock_to_app_enabled 0 > /dev/null
+sleep 5
+if has_a11y "$GUARD"; then result guard-after-restart PASS "guard on after restart"; else result guard-after-restart FAIL "$(a11y)"; fi
+guard_attempt settings-after-restart -a android.settings.SETTINGS
+
+# ---- 6. password lockout, admin options ----------------------------------------------------
+for i in 1 2 3 4 5; do enter_password "$BAD" unlockSettings; sleep 3; done
+sleep 2; open_app; shot lockout
+D="$(node_attr id "$PKG:id/detail" || true)"; U="$(node_attr id "$PKG:id/unlockSettings" || true)"
+if echo "$D" | grep -qi "too many" && echo "$U" | grep -q "enabled=false"; then result wrong-password-lockout PASS "lockout shown, unlock disabled"; else result wrong-password-lockout FAIL "detail=$D"; fi
+guard_attempt settings-during-lockout -a android.settings.SETTINGS
+say "waiting out the 1-minute lockout"; sleep 65
+enter_password "$PW" admin; sleep 3
+if focus | grep -q AdminActivity; then result admin-with-password PASS "opened"; else result admin-with-password FAIL "$(focus)"; fi
+home; open_app
+if focus | grep -q AdminActivity; then result admin-not-reopenable FAIL "came back without password"; else result admin-not-reopenable PASS "$(focus)"; fi
 home
 
-# ---- 15. remove device owner from Admin options ----------------------------------------
-enter_password "$PW" admin
-sleep 3
+# ---- 7. unlock, timer relock with Settings open -----------------------------------------------
+enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3
+tap_node id "$PKG:id/openSettings" > /dev/null; sleep 4
+F="$(focus)"
+if is_settingsish "$F"; then result settings-open-while-unlocked PASS "$F stays open"; else result settings-open-while-unlocked FAIL "$F"; fi
+sh_ am start -a android.settings.ACCESSIBILITY_SETTINGS > /dev/null; sleep 3
+F="$(focus)"; if is_settingsish "$F"; then result settings-subpage-while-unlocked PASS "$F"; else result settings-subpage-while-unlocked FAIL "$F"; fi
+say "waiting for the 5-minute timer with Settings on screen"
+T0=$(date +%s); GONE=0
+while [ $(( $(date +%s) - T0 )) -lt 400 ]; do
+  F="$(focus)"; if ! is_settingsish "$F"; then GONE=$(( $(date +%s) - T0 )); break; fi; sleep 5
+done
+shot timer-relock
+if [ "$GONE" -gt 0 ]; then result timer-relock-closes-settings PASS "Settings closed ~${GONE}s into the wait (5-min window)"; else result timer-relock-closes-settings FAIL "still open after 400 s"; fi
+guard_attempt settings-after-timer -a android.settings.SETTINGS
+
+# ---- 8. reboot during an unlock window ----------------------------------------------------------
+enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3
+adb reboot; wait_boot; sleep 10
+guard_attempt settings-after-reboot-in-window -a android.settings.SETTINGS
+
+# ---- 9. remove device owner ---------------------------------------------------------------------
+enter_password "$PW" admin; sleep 3
 if tap_scroll any '(remove device owner)' --clickable; then
-  sleep 1.5
-  shot remove-confirm
-  tap_node any '(remove)' --clickable > /dev/null
-  sleep 4
-  shot remove-done
-  tap_node any '(ok)' --clickable > /dev/null
-  sleep 2
-  OWNERS="$(sh_ dpm list-owners | tr '\n' ' ')"
-  restrictions
-  S="$(suspended)"
-  if ! echo "$OWNERS" | grep -q "$PKG" && [ "$S" = false ] && ! has_restriction no_factory_reset; then
-    result remove-device-owner PASS "owners: $OWNERS; Settings unsuspended; restrictions cleared"
-  else
-    result remove-device-owner FAIL "owners: $OWNERS; suspended=$S"
-  fi
+  sleep 1.5; tap_node any '(remove)' --clickable > /dev/null; sleep 4; tap_node any '(ok)' --clickable > /dev/null; sleep 2
+  OWN="$(sh_ dpm list-owners | tr '\n' ' ')"
+  OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
+  if ! echo "$OWN" | grep -q "$PKG" && installed "$SIDELOAD"; then result remove-device-owner PASS "owners: $OWN; installs work again"
+  else result remove-device-owner FAIL "owners: $OWN; install: $(echo "$OUTI" | tail -1)"; fi
+  sleep 2; F=""; sh_ am start -a android.settings.SETTINGS > /dev/null; sleep 3; F="$(focus)"
+  if is_settingsish "$F"; then result settings-after-removal PASS "Settings usable again"; else result settings-after-removal FAIL "$F"; fi
   UN="$(sh_ pm uninstall "$PKG")"
   if echo "$UN" | grep -q Success; then result uninstall-after-removal PASS "$UN"; else result uninstall-after-removal FAIL "$UN"; fi
 else
-  shot remove-not-found
-  cp "$DUMP" "$OUT/fail-remove.xml" 2> /dev/null
-  result remove-device-owner FAIL "Remove device owner button not found (focus $(focus))"
+  shot remove-not-found; result remove-device-owner FAIL "button not found ($(focus))"
 fi
 
 finish

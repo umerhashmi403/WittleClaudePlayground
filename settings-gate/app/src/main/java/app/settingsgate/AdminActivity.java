@@ -2,7 +2,9 @@ package app.settingsgate;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Context;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,8 +31,7 @@ import java.util.concurrent.Executors;
 public class AdminActivity extends Activity {
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private EditText packages;
-    private TextView packageStatus;
+    private TextView protectedStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,35 +44,51 @@ public class AdminActivity extends Activity {
                 WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.activity_admin);
 
-        // Locked apps
-        packages = findViewById(R.id.packages);
-        packageStatus = findViewById(R.id.packageStatus);
-        packages.setText(String.join("\n", Gate.lockedPackages(this)));
-        showPackageStatus();
-        Button savePackages = findViewById(R.id.savePackages);
-        savePackages.setOnClickListener(v -> {
-            List<String> list = Gate.parsePackages(packages.getText().toString());
-            String problem = Gate.validatePackages(this, list);
+        // Protected apps
+        EditText prot = findViewById(R.id.protectedList);
+        protectedStatus = findViewById(R.id.protectedStatus);
+        prot.setText(String.join("\n", Gate.protectedPackages(this)));
+        showProtectedStatus();
+        findViewById(R.id.saveProtected).setOnClickListener(v -> {
+            List<String> list = Gate.parsePackages(prot.getText().toString());
+            String problem = Gate.validatePackages(this, list, true);
             if (problem != null) {
                 toast(problem);
                 return;
             }
-            Gate.setLockedPackages(this, list);
-            packages.setText(String.join("\n", list));
-            showPackageStatus();
+            Gate.setProtectedPackages(this, list);
+            prot.setText(String.join("\n", list));
+            showProtectedStatus();
             toast("Saved.");
         });
 
-        // Hardening switches
-        LinearLayout box = findViewById(R.id.restrictions);
-        for (String r : Gate.RESTRICTIONS) {
-            Switch s = new Switch(this);
-            s.setText(Gate.restrictionLabel(r));
-            s.setChecked(Gate.isRestrictionOn(this, r));
-            s.setPadding(0, 16, 0, 16);
-            s.setOnCheckedChangeListener((b, on) -> Gate.setRestrictionOn(this, r, on));
-            box.addView(s);
-        }
+        // Guarded apps
+        EditText guarded = findViewById(R.id.packages);
+        guarded.setText(String.join("\n", Gate.guardedPackages(this)));
+        findViewById(R.id.savePackages).setOnClickListener(v -> {
+            List<String> list = Gate.parsePackages(guarded.getText().toString());
+            String problem = Gate.validatePackages(this, list, false);
+            if (problem != null) {
+                toast(problem);
+                return;
+            }
+            Gate.setGuardedPackages(this, list);
+            guarded.setText(String.join("\n", list));
+            toast("Saved.");
+        });
+
+        // Protections
+        LinearLayout opts = findViewById(R.id.options);
+        addOption(opts, Gate.OPT_GUARD,
+                "Settings guard: close Settings and Settings search while locked");
+        addOption(opts, Gate.OPT_PIN_REBOOT,
+                "Restart the phone if anything is pinned while Settings is locked");
+        addOption(opts, Gate.OPT_PERMIT_A11Y,
+                "Only protected apps (and Android's own) may switch on accessibility services");
+
+        addRules(findViewById(R.id.hardening), Gate.HARDENING);
+        addRules(findViewById(R.id.appRules), Gate.APP_RULES);
+        addRules(findViewById(R.id.settingsRules), Gate.SETTINGS_RULES);
 
         // Change password
         EditText pw1 = findViewById(R.id.newPw1);
@@ -115,9 +132,9 @@ public class AdminActivity extends Activity {
         // Remove device owner
         findViewById(R.id.release).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Remove device owner?")
-                .setMessage("Settings and every listed app will be unlocked, all hardening "
-                        + "restrictions cleared, and the password deleted. To lock again later "
-                        + "you'd have to repeat the adb setup, which needs all accounts removed.")
+                .setMessage("Everything will be unlocked, every rule cleared, the guard switched "
+                        + "off and the password deleted. Locking again later means repeating the "
+                        + "adb setup, which needs all accounts removed.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Remove", (d, w) -> {
                     Gate.releaseDeviceOwner(this);
@@ -131,19 +148,41 @@ public class AdminActivity extends Activity {
                 .show());
     }
 
-    private void showPackageStatus() {
-        StringBuilder sb = new StringBuilder();
-        List<String> refused = Gate.refusedPackages(this);
-        boolean unlocked = Gate.isUnlocked(this);
-        for (String p : Gate.lockedPackages(this)) {
-            String state;
-            if (!Gate.isInstalled(this, p)) state = "not installed";
-            else if (refused.contains(p)) state = "Android refused";
-            else if (Gate.isSuspendedNow(this, p)) state = "locked";
-            else state = unlocked ? "unlocked (timer)" : "not locked";
-            sb.append(p).append(" — ").append(state).append('\n');
+    private void addOption(LinearLayout box, String opt, String label) {
+        Switch s = new Switch(this);
+        s.setText(label);
+        s.setChecked(Gate.isOptOn(this, opt));
+        s.setPadding(0, 16, 0, 16);
+        s.setOnCheckedChangeListener((b, on) -> Gate.setOptOn(this, opt, on));
+        box.addView(s);
+    }
+
+    private void addRules(LinearLayout box, String[] rules) {
+        for (String r : rules) {
+            if (Build.VERSION.SDK_INT < Gate.ruleMinSdk(r)) continue;
+            Switch s = new Switch(this);
+            s.setText(Gate.ruleLabel(r));
+            s.setChecked(Gate.isRuleOn(this, r));
+            s.setPadding(0, 16, 0, 16);
+            s.setOnCheckedChangeListener((b, on) -> Gate.setRuleOn(this, r, on));
+            box.addView(s);
         }
-        packageStatus.setText(sb.toString().trim());
+    }
+
+    private void showProtectedStatus() {
+        StringBuilder sb = new StringBuilder();
+        for (String p : Gate.protectedPackages(this)) {
+            sb.append(p).append(Gate.isInstalled(this, p) ? "" : " (not installed)").append('\n');
+        }
+        List<String> kept = Gate.keptAccessibility(this);
+        if (!kept.isEmpty()) {
+            sb.append("Accessibility kept on:\n");
+            for (String k : kept) {
+                ComponentName cn = ComponentName.unflattenFromString(k);
+                sb.append("  ").append(cn == null ? k : cn.flattenToShortString()).append('\n');
+            }
+        }
+        protectedStatus.setText(sb.toString().trim());
     }
 
     @Override

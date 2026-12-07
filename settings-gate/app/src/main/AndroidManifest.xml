@@ -12,6 +12,11 @@
         android:maxSdkVersion="32" />
     <!-- Lets the app check which of the packages you list are installed.
          This app is sideloaded, not distributed on Play. -->
+    <!-- Granted once over adb at setup (pm grant). Lets the app switch the guard and protected
+         apps' accessibility services back on the moment they are switched off. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -61,8 +66,22 @@
                 android:resource="@xml/device_admin" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.LOCK_TASK_ENTERING" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".GuardService"
+            android:exported="true"
+            android:label="@string/guard_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/guard_service" />
+        </service>
 
         <receiver
             android:name=".RelockReceiver"

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "SettingsGate"
-include ':app'
+include ':app', ':testapp'

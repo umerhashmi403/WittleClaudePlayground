@@ -11,4 +11,14 @@ public class AdminReceiver extends DeviceAdminReceiver {
         // Nothing is locked until a password has been set in the app.
         Gate.enforce(context);
     }
+
+    /**
+     * Android tells the device owner whenever anything is pinned (screen pinning) or enters
+     * lock task mode. Pinning beats accessibility-based guards, so while Settings is locked
+     * the phone restarts, which always ends pinning.
+     */
+    @Override
+    public void onLockTaskModeEntering(Context context, Intent intent, String pkg) {
+        Gate.onPinned(context, pkg);
+    }
 }

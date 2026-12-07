@@ -20,7 +20,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="Hand the phone to the person who will hold the password and let them type it.\n\nIt is stored only as a salted one-way hash, so nobody can view or recover it from the phone. If it is lost, the only way back into Settings is a factory reset from recovery mode.\n\nAs soon as it is set, Settings locks and USB debugging turns off." />
+            android:text="Hand the phone to the person who will hold the password and let them type it.\n\nIt is stored only as a salted one-way hash, so nobody can view or recover it from the phone. If it is lost, the only way back into Settings is a factory reset from recovery mode.\n\nAs soon as it is set, Settings locks and USB debugging turns off, so finish every adb step below first." />
+
+        <TextView
+            android:id="@+id/checklist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textIsSelectable="true"
+            android:typeface="monospace" />
 
         <EditText
             android:id="@+id/pw1"

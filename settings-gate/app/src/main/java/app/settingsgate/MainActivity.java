@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,6 +34,11 @@ public class MainActivity extends Activity {
         return foreground;
     }
 
+    static final String SETUP_COMMANDS =
+            "adb shell dpm set-device-owner app.settingsgate/.AdminReceiver\n"
+            + "adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS\n"
+            + "adb shell settings put system lock_to_app_enabled 0";
+
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
@@ -47,14 +53,15 @@ public class MainActivity extends Activity {
     private View ownerSection;
     private EditText password;
     private RadioGroup duration;
-    private Button unlock, openSettings, lockNow, admin;
+    private Button unlockSettings, unlockApps, openSettings, lockNow, admin;
     private ProgressBar progress;
     private boolean busy;
+
+    private enum Action { SETTINGS, APPS, ADMIN }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // No screenshots or screen recording of the password field.
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.activity_main);
@@ -65,21 +72,23 @@ public class MainActivity extends Activity {
         ownerSection = findViewById(R.id.ownerSection);
         password = findViewById(R.id.password);
         duration = findViewById(R.id.duration);
-        unlock = findViewById(R.id.unlock);
+        unlockSettings = findViewById(R.id.unlockSettings);
+        unlockApps = findViewById(R.id.unlockApps);
         openSettings = findViewById(R.id.openSettings);
         lockNow = findViewById(R.id.lockNow);
         admin = findViewById(R.id.admin);
         progress = findViewById(R.id.progress);
 
         duration.check(R.id.d15);
-        unlock.setOnClickListener(v -> {
+        unlockSettings.setOnClickListener(v -> {
             if (!Gate.hasPassword(this)) {
                 startActivity(new Intent(this, SetupActivity.class));
             } else {
-                checkPassword(false);
+                checkPassword(Action.SETTINGS);
             }
         });
-        admin.setOnClickListener(v -> checkPassword(true));
+        unlockApps.setOnClickListener(v -> checkPassword(Action.APPS));
+        admin.setOnClickListener(v -> checkPassword(Action.ADMIN));
         lockNow.setOnClickListener(v -> {
             Gate.lockNow(this);
             refresh();
@@ -122,52 +131,68 @@ public class MainActivity extends Activity {
             detail.setText("Settings Gate is installed but is not the device owner, so it can't lock anything.");
             ownerSection.setVisibility(View.GONE);
             setupHelp.setVisibility(View.VISIBLE);
-            setupHelp.setText(
-                    "One-time setup from a computer:\n\n"
-                    + "1. Remove every account from this phone (Google, Samsung and any others), "
-                    + "or factory-reset it and skip account sign-in.\n\n"
-                    + "2. Turn on Developer options and USB debugging, and connect the phone.\n\n"
-                    + "3. On the computer run:\n\n"
-                    + "adb shell dpm set-device-owner app.settingsgate/.AdminReceiver\n\n"
-                    + "4. Reopen this app and set the password.\n\n"
-                    + "Note: a phone supervised by Family Link can't have a device owner.");
+            setupHelp.setText("One-time setup from a computer, with every account removed from this "
+                    + "phone and USB debugging on:\n\n" + SETUP_COMMANDS
+                    + "\n\nThen reopen this app and set the password.\n\n"
+                    + "A phone supervised by Family Link can't have a device owner.");
             return;
         }
         ownerSection.setVisibility(View.VISIBLE);
         setupHelp.setVisibility(View.GONE);
 
         boolean hasPw = Gate.hasPassword(this);
-        password.setVisibility(hasPw ? View.VISIBLE : View.GONE);
-        duration.setVisibility(hasPw ? View.VISIBLE : View.GONE);
-        findViewById(R.id.durationLabel).setVisibility(hasPw ? View.VISIBLE : View.GONE);
-        admin.setVisibility(hasPw ? View.VISIBLE : View.GONE);
+        for (View v : new View[] {password, duration, findViewById(R.id.durationLabel), admin,
+                unlockApps}) {
+            v.setVisibility(hasPw ? View.VISIBLE : View.GONE);
+        }
         if (!hasPw) {
             status.setText("Ready: set a password");
             status.setTextColor(getColor(R.color.ok));
-            detail.setText("Settings Gate is the device owner. Nothing is locked until a password is set.");
-            unlock.setText("Set password");
-            unlock.setEnabled(true);
+            detail.setText(SetupActivity.checklist(this));
+            unlockSettings.setText("Set password");
+            unlockSettings.setEnabled(true);
             openSettings.setVisibility(View.GONE);
             lockNow.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
             return;
         }
 
-        boolean unlocked = Gate.isUnlocked(this);
-        if (unlocked) {
-            String until = DateFormat.getTimeInstance(DateFormat.SHORT)
-                    .format(new Date(Gate.unlockedUntilWall(this)));
-            status.setText("Settings: unlocked until " + until);
-            status.setTextColor(getColor(R.color.danger));
-        } else {
-            status.setText("Settings: locked");
-            status.setTextColor(getColor(R.color.ok));
-        }
+        boolean sOpen = Gate.isUnlocked(this, Gate.Scope.SETTINGS);
+        boolean aOpen = Gate.isUnlocked(this, Gate.Scope.APPS);
+        DateFormat f = DateFormat.getTimeInstance(DateFormat.SHORT);
+        StringBuilder st = new StringBuilder();
+        st.append(sOpen ? "Settings: unlocked until "
+                + f.format(new Date(Gate.unlockedUntilWall(this, Gate.Scope.SETTINGS)))
+                : "Settings: locked");
+        st.append('\n').append(aOpen ? "Apps: installs allowed until "
+                + f.format(new Date(Gate.unlockedUntilWall(this, Gate.Scope.APPS)))
+                : "Apps: installs and uninstalls locked");
+        status.setText(st);
+        status.setTextColor(getColor(sOpen || aOpen ? R.color.danger : R.color.ok));
 
         StringBuilder d = new StringBuilder();
-        List<String> refused = Gate.refusedPackages(this);
-        if (!refused.isEmpty()) {
-            d.append("Android refused to lock: ").append(String.join(", ", refused)).append('\n');
+        if (!Gate.isGuardEnabled(this)) {
+            d.append("! Settings guard is switched off").append(Gate.canWriteSecureSettings(this)
+                    ? " (switching it back on).\n" : ".\n");
+        }
+        if (!Gate.canWriteSecureSettings(this)) {
+            d.append("! No secure-settings permission: switched-off accessibility services "
+                    + "won't come back on. Grant it over adb (see the guide).\n");
+        }
+        if (Gate.isPinningEnabled(this)) {
+            d.append("! App pinning is on. Pinning anything while locked restarts the phone; "
+                    + "turn pinning off during a Settings unlock.\n");
+        }
+        List<String> refused = Gate.suspensionRefused(this);
+        if (!refused.isEmpty() && Build.VERSION.SDK_INT < 35) {
+            d.append("Android refused to suspend: ").append(String.join(", ", refused))
+                    .append(" (the guard still closes it).\n");
+        }
+        String pin = Gate.lastPinEvent(this);
+        if (pin != null) {
+            String[] p = pin.split(" ", 2);
+            d.append("Last pinning attempt: ").append(p.length > 1 ? p[1] : "?").append(", ")
+                    .append(f.format(new Date(Long.parseLong(p[0])))).append(" (phone restarted)\n");
         }
         long lockout = Gate.lockoutRemainingMs(this);
         if (lockout > 0) {
@@ -179,11 +204,13 @@ public class MainActivity extends Activity {
         }
         detail.setText(d.toString().trim());
 
-        unlock.setText(unlocked ? "Extend unlock" : "Unlock Settings");
-        openSettings.setVisibility(unlocked ? View.VISIBLE : View.GONE);
-        lockNow.setVisibility(unlocked ? View.VISIBLE : View.GONE);
+        unlockSettings.setText(sOpen ? "Extend Settings unlock" : "Unlock Settings");
+        unlockApps.setText(aOpen ? "Extend app installs" : "Allow app installs and uninstalls");
+        openSettings.setVisibility(sOpen ? View.VISIBLE : View.GONE);
+        lockNow.setVisibility(sOpen || aOpen ? View.VISIBLE : View.GONE);
         boolean canTry = !busy && lockout == 0;
-        unlock.setEnabled(canTry);
+        unlockSettings.setEnabled(canTry);
+        unlockApps.setEnabled(canTry);
         admin.setEnabled(canTry);
         password.setEnabled(canTry);
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
@@ -197,7 +224,7 @@ public class MainActivity extends Activity {
         return 15;
     }
 
-    private void checkPassword(boolean forAdmin) {
+    private void checkPassword(Action action) {
         Editable e = password.getText();
         if (e.length() == 0) {
             toast("Enter the password.");
@@ -217,11 +244,14 @@ public class MainActivity extends Activity {
                 busy = false;
                 switch (v) {
                     case OK:
-                        if (forAdmin) {
+                        if (action == Action.ADMIN) {
                             Gate.markAdminAuthorized();
                             startActivity(new Intent(this, AdminActivity.class));
+                        } else if (action == Action.APPS) {
+                            Gate.unlockFor(this, Gate.Scope.APPS, minutes);
+                            toast("Installs and uninstalls allowed for " + minutes + " minutes.");
                         } else {
-                            Gate.unlockFor(this, minutes);
+                            Gate.unlockFor(this, Gate.Scope.SETTINGS, minutes);
                             toast("Settings unlocked for " + minutes + " minutes.");
                         }
                         break;

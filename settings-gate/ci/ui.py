@@ -20,6 +20,9 @@ def main():
     path, mode, pattern = sys.argv[1:4]
     clickable = "--clickable" in sys.argv
     up = "--up" in sys.argv
+    with_id = None
+    if "--with-id" in sys.argv:
+        with_id = re.compile(sys.argv[sys.argv.index("--with-id") + 1], re.I)
     nth = 0
     if "--nth" in sys.argv:
         nth = int(sys.argv[sys.argv.index("--nth") + 1])
@@ -40,6 +43,8 @@ def main():
         }
         fields["any"] = fields["id"] + fields["text"] + fields["desc"]
         if not any(rx.fullmatch(v or "") for v in fields.get(mode, [])):
+            continue
+        if with_id is not None and not with_id.fullmatch(a.get("resource-id", "")):
             continue
         if up:
             t = n

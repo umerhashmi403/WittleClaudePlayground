@@ -9,20 +9,23 @@ import android.content.Intent;
 import android.graphics.drawable.Icon;
 
 import java.text.DateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
-/** The ongoing "Settings is unlocked until …" notification with a Lock now button. */
+/** The ongoing "unlocked until …" notification with a Lock now button. */
 final class Notifier {
     private static final String CHANNEL = "unlock";
     private static final int ID = 1;
 
     private Notifier() {}
 
-    static void showUnlocked(Context c, long untilWall) {
+    /** Either time may be 0 (that part is locked). */
+    static void showUnlocked(Context c, long settingsUntil, long appsUntil) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         nm.createNotificationChannel(new NotificationChannel(
-                CHANNEL, "Settings unlocked", NotificationManager.IMPORTANCE_LOW));
+                CHANNEL, "Unlocked", NotificationManager.IMPORTANCE_LOW));
 
         PendingIntent open = PendingIntent.getActivity(c, 0,
                 new Intent(c, MainActivity.class),
@@ -31,15 +34,21 @@ final class Notifier {
                 new Intent(c, RelockReceiver.class).setAction(RelockReceiver.ACTION_LOCK_NOW),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        String until = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(untilWall));
+        DateFormat f = DateFormat.getTimeInstance(DateFormat.SHORT);
+        List<String> parts = new ArrayList<>();
+        if (settingsUntil > 0) parts.add("Settings until " + f.format(new Date(settingsUntil)));
+        if (appsUntil > 0) parts.add("app installs until " + f.format(new Date(appsUntil)));
+        long first = settingsUntil > 0 && appsUntil > 0 ? Math.min(settingsUntil, appsUntil)
+                : Math.max(settingsUntil, appsUntil);
+
         Notification n = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_lock)
-                .setContentTitle("Settings unlocked until " + until)
-                .setContentText("It locks again automatically.")
+                .setContentTitle("Unlocked: " + String.join(", ", parts))
+                .setContentText("Locks again automatically.")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(true)
-                .setWhen(untilWall)
+                .setWhen(first)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
                 .setContentIntent(open)
@@ -49,7 +58,7 @@ final class Notifier {
         try {
             nm.notify(ID, n);
         } catch (SecurityException ignored) {
-            // Notification permission not granted; the app still relocks on schedule.
+            // Notification permission missing; relocking still happens on schedule.
         }
     }
 

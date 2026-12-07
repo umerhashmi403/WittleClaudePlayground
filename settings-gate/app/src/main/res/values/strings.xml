@@ -3,4 +3,6 @@
     <string name="app_name">Settings Gate</string>
     <string name="admin_description">Locks the Settings app behind a password.</string>
     <string name="support_message">Settings is locked. Open Settings Gate to unlock it.</string>
+    <string name="guard_label">Settings Gate guard</string>
+    <string name="guard_description">Closes Settings while it is locked by Settings Gate.</string>
 </resources>

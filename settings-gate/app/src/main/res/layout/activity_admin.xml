@@ -16,18 +16,53 @@
             android:text="Admin options"
             android:textAppearance="?android:attr/textAppearanceLarge" />
 
-        <!-- Locked apps -->
+        <!-- Protected apps -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Locked apps"
+            android:text="Protected apps"
             android:textAppearance="?android:attr/textAppearanceMedium" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="One package name per line. com.android.settings is the Settings app. Anything listed here is locked and unlocked together." />
+            android:text="Your blocker apps, one package name per line. They can't be uninstalled, force-stopped or have data cleared, and any accessibility service they have switched on when you save is switched straight back on if turned off." />
+
+        <EditText
+            android:id="@+id/protectedList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="top"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textNoSuggestions"
+            android:minLines="2"
+            android:typeface="monospace" />
+
+        <TextView
+            android:id="@+id/protectedStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:typeface="monospace" />
+
+        <Button
+            android:id="@+id/saveProtected"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Save protected apps" />
+
+        <!-- Guarded apps -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Closed while Settings is locked"
+            android:textAppearance="?android:attr/textAppearanceMedium" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="One package name per line. The first three are Settings and the two Settings-search apps." />
 
         <EditText
             android:id="@+id/packages"
@@ -39,28 +74,60 @@
             android:minLines="3"
             android:typeface="monospace" />
 
-        <TextView
-            android:id="@+id/packageStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:typeface="monospace" />
-
         <Button
             android:id="@+id/savePackages"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Save locked apps" />
+            android:text="Save" />
 
-        <!-- Hardening -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="Hardening"
+            android:text="Protections"
             android:textAppearance="?android:attr/textAppearanceMedium" />
 
         <LinearLayout
-            android:id="@+id/restrictions"
+            android:id="@+id/options"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Always on"
+            android:textAppearance="?android:attr/textAppearanceMedium" />
+
+        <LinearLayout
+            android:id="@+id/hardening"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Until app installs are unlocked"
+            android:textAppearance="?android:attr/textAppearanceMedium" />
+
+        <LinearLayout
+            android:id="@+id/appRules"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Until Settings is unlocked"
+            android:textAppearance="?android:attr/textAppearanceMedium" />
+
+        <LinearLayout
+            android:id="@+id/settingsRules"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
@@ -116,7 +183,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Unlocks everything, clears all restrictions and gives up device-owner status. After that, Settings Gate can be uninstalled like any other app." />
+            android:text="Unlocks everything, clears every rule, switches the guard off and gives up device-owner status. After that Settings Gate can be uninstalled like any other app." />
 
         <Button
             android:id="@+id/release"

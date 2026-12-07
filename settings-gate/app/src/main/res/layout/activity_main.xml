@@ -21,7 +21,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
@@ -40,7 +40,7 @@
                 android:id="@+id/password"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:hint="Password"
                 android:imeOptions="flagNoPersonalizedLearning|actionDone"
                 android:importantForAutofill="no"
@@ -93,11 +93,17 @@
                 android:visibility="gone" />
 
             <Button
-                android:id="@+id/unlock"
+                android:id="@+id/unlockSettings"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="Unlock Settings" />
+
+            <Button
+                android:id="@+id/unlockApps"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Allow app installs and uninstalls" />
 
             <Button
                 android:id="@+id/openSettings"

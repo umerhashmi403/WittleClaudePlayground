@@ -32,6 +32,7 @@ public class SetupActivity extends Activity {
             return;
         }
         setContentView(R.layout.activity_setup);
+        ((android.widget.TextView) findViewById(R.id.checklist)).setText(checklist(this));
         EditText pw1 = findViewById(R.id.pw1);
         EditText pw2 = findViewById(R.id.pw2);
         Button save = findViewById(R.id.save);
@@ -89,6 +90,23 @@ public class SetupActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         bg.shutdown();
+    }
+
+    /** What still needs doing over adb before the password is set (adb is cut off after). */
+    static String checklist(android.content.Context c) {
+        StringBuilder sb = new StringBuilder("Before setting the password:\n");
+        sb.append(Gate.isDeviceOwner(c) ? "[done] " : "[todo] ").append("Device owner\n");
+        boolean perm = Gate.canWriteSecureSettings(c);
+        sb.append(perm ? "[done] " : "[todo] ")
+                .append("Secure-settings permission (keeps the guard and protected apps' "
+                        + "accessibility services on)\n");
+        if (!perm) {
+            sb.append("   adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS\n");
+        }
+        boolean pin = Gate.isPinningEnabled(c);
+        sb.append(pin ? "[todo] " : "[done] ").append("App pinning off\n");
+        if (pin) sb.append("   adb shell settings put system lock_to_app_enabled 0\n");
+        return sb.toString().trim();
     }
 
     static char[] chars(Editable e) {
