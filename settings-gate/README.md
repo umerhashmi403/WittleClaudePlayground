@@ -1,83 +1,116 @@
-# Settings Gate
+# Settings Gate 2.0
 
-A device-owner app for Android (built for a Samsung Galaxy F24). It locks the Settings app behind a
-password. It installs on Android 10 and later, but **Android 15 and later refuse to let Settings be
-locked** (see Limits). The quick panel still works, so you can turn Wi-Fi, Bluetooth,
-airplane mode and so on on and off without unlocking.
+A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
+install approvals and adds a password lock on Settings:
+
+- **Settings guard.** An accessibility service closes Settings, Settings search and Samsung's Device
+  care and Modes and Routines the moment they open while locked. Android 15 and later refuse to let a
+  device owner suspend Settings, so on those versions the guard is the lock. On Android 10–14
+  Settings is also suspended.
+- **Accessibility watchdog.** The guard and your blocker apps' accessibility services are switched
+  straight back on if anyone turns them off.
+- **Restart on pinning.** If anything is pinned while Settings is locked, the phone restarts. Pinning
+  is the usual way to beat accessibility-based blockers. Pinning is also switched off at setup.
+- **Protected apps.** Your blockers can't be uninstalled, force-stopped, have data cleared or have
+  their permissions revoked. Only they (and Android's own services) may switch on accessibility
+  services while Settings is locked.
+- **App installs behind the password.** No installs or updates (Play Store included), sideloading,
+  uninstalls or force stops until app installs are unlocked.
+
+The password unlocks **Settings** and **app installs and uninstalls** separately, each for 5–60
+minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
+Bluetooth, airplane mode, flashlight and so on) keep working while locked.
 
 ## Family Link: pick one
 
-**Family Link and Settings Gate can't both be active on the same phone.** On Android 10 and later,
-Family Link's supervision component makes itself the phone's *profile owner*. Android allows a
-device owner or a profile owner on the main user, never both:
+**Family Link and Settings Gate can't both be active on the same phone.** Family Link's supervision
+component makes itself the phone's *profile owner*, and Android allows a device owner or a profile
+owner on the main user, never both:
 
 - If Family Link is active, `dpm set-device-owner` fails with "the user already has a profile owner".
 - If Settings Gate is the device owner first, Family Link can't become profile owner, so signing in a
   supervised account won't complete.
 
-To use Settings Gate, supervision has to be stopped (by the parent account, in Family Link) or the
-supervised account removed first. Signing in afterwards with a normal, unsupervised Google account is fine.
+Stop supervision (from the parent's Family Link app) or remove the supervised account first. Signing in
+afterwards with a normal Google account is fine.
 
-## One-time setup (about 15 minutes, needs a computer)
+## One-time setup (needs a computer)
+
+**Every adb step comes before the password.** Setting the password switches USB debugging off.
 
 1. **Back up the phone.** The easiest route is a factory reset, skipping account sign-in during setup.
 2. **Remove every account and extra profile.** The device-owner command refuses if any account exists.
    - Settings › Accounts and backup › Manage accounts: remove Google, Samsung and any others.
    - Delete **Secure Folder** and turn off **Dual Messenger** if used (each counts as an extra user).
-   - Check from the computer: `adb shell dumpsys account` should list no accounts.
+   - Turn off **Auto Blocker** (Settings › Security and privacy › Auto Blocker); it blocks adb over USB.
 3. **Turn on USB debugging.** Settings › About phone › Software information › tap *Build number* 7 times,
    then Settings › Developer options › USB debugging. Connect the phone and allow the computer.
-4. **Install and make it device owner.** Install
-   [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) on the computer, then:
+4. **Install, make it device owner, grant the permission, turn pinning off.** Install
+   [Android platform-tools](https://developer.android.com/tools/releases/platform-tools), then:
 
    ```
+   adb shell dumpsys account          # must list no accounts
    adb install SettingsGate.apk
    adb shell dpm set-device-owner app.settingsgate/.AdminReceiver
+   adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS
+   adb shell settings put system lock_to_app_enabled 0
    ```
 
-   Expected: `Success: Device owner set to package app.settingsgate`
-5. **Set the password.** Open Settings Gate on the phone and tap *Set password*. Hand the phone to the
-   person who will hold the password and let them type it. Settings locks immediately and USB
-   debugging switches off (that's expected).
-6. **Sign back in** to Google, Samsung, etc. as normal.
+   Expected: `Success: Device owner set to package app.settingsgate`, then no output from the last two.
+   Settings Gate's setup screen shows these three steps as a checklist.
+5. **Sign back in** to Google, Samsung, etc., and make sure your blocker apps are installed with their
+   accessibility services and device admin switched on.
+6. **Set the password.** Open Settings Gate and tap *Set password*. Hand the phone to the person who will
+   hold the password. Settings locks, the guard switches itself on and USB debugging turns off.
+7. **Protect your blockers.** Admin options › *Protected apps*: one package name per line (the part
+   after `id=` in a Play Store link), then *Save protected apps*.
 
 Common `dpm` errors:
 
 | Error mentions | Fix |
 |---|---|
-| "already some accounts on the device" | An account is still there; check `adb shell dumpsys account`. |
+| "already some accounts on the device" | An account is still there; check `adb shell dumpsys account`. Right after a restart Android reports this until it has finished booting: wait a minute and retry. |
 | "already several users" | Secure Folder, Dual Messenger, or another user still exists. |
 | "already has a profile owner" | Family Link supervision or a work profile is still active. |
 
 ## Daily use
 
-- Open **Settings Gate**, enter the password, pick 5/15/30/60 minutes, tap **Unlock Settings**, then
-  **Open Settings**.
-- A notification counts down and has a **Lock now** button. Settings relocks on its own when the time
-  is up, and always on reboot.
-- **Admin options** (password) let you: choose which apps are locked (one package name per line;
-  `com.android.settings` is Settings), turn each hardening rule on or off, change the password, or
-  remove the device owner.
+- **Settings:** open Settings Gate, enter the password, pick 5/15/30/60 minutes, tap *Unlock Settings*,
+  then *Open Settings*.
+- **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
+  uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
+  and then.
+- A notification counts down and has a *Lock now* button, which locks both.
+- While locked, opening Settings (icon, shortcut, search, a quick-panel long-press or the gear, a link
+  from another app) shows it for a split second, then closes it with a short message.
 
-### What still works while locked
-Quick-panel toggles (Wi-Fi, Bluetooth, airplane mode, flashlight, rotation, etc.) and reconnecting to
-saved Wi-Fi networks and paired Bluetooth devices.
+## Admin options (password)
 
-### What needs an unlock
-Anything that opens the Settings app: long-pressing a quick-panel tile, the gear icon, App info pages,
-and permission screens other apps send you to. Joining a new Wi-Fi network or pairing a new Bluetooth
-device will probably need one too. Tapping Settings while locked shows Android's "app not available,
-managed by your admin" message instead of opening it.
+- **Protected apps.** Save while each app's accessibility service is on; those services are kept on.
+- **Closed while Settings is locked.** Default: `com.android.settings`,
+  `com.android.settings.intelligence`, `com.google.android.settings.intelligence`,
+  `com.samsung.android.lool`, `com.samsung.android.app.routines`. Packages that aren't installed are
+  ignored.
+- **Protections** (all on): Settings guard; restart on pinning; accessibility allow-list.
+- **Rules** (all on, each can be switched off):
 
-## Hardening (all on by default, each can be switched off in Admin options)
-
-| Rule | Why |
+| Rule | Lifted while |
 |---|---|
-| Block USB debugging and Developer options | adb can change system settings directly, bypassing the Settings app |
-| Block safe mode | |
-| Block factory reset from Settings | |
-| Block installing apps from outside the Play Store | sideloaded apps and modified app versions |
-| Block adding users | |
+| No USB debugging or Developer options | never |
+| No safe mode (it would switch off accessibility apps) | never |
+| No factory reset from Settings | never |
+| No new users or guests | never |
+| No work profiles or Secure Folder | never |
+| No app clones (Android 14+) | never |
+| No Private space (Android 15+) | never |
+| No installing or updating apps, Play Store included | app installs unlocked |
+| No sideloading APKs | app installs unlocked |
+| No uninstalling apps | app installs unlocked |
+| No force stop, disable or clear data | app installs unlocked |
+| No changing date, time or time zone | Settings unlocked |
+| No changing default apps (Android 14+) | Settings unlocked |
+
+- **Change password**, **Remove device owner**.
 
 Settings Gate also stops itself from being force-stopped, having its data cleared, or being uninstalled.
 
@@ -97,32 +130,28 @@ Settings Gate also stops itself from being force-stopped, having its data cleare
 
 - **Recovery-mode factory reset** (power + volume keys at boot) can't be blocked by any app. It wipes
   the phone, which removes Settings Gate.
-- **Android 15 and later refuse to lock Settings.** Emulator tests (Android 15 and 16) show
-  `Cannot suspend package "com.android.settings": has OP_SYSTEM_EXEMPT_FROM_SUSPENSION set`. That
-  check, added in Android 15, protects every app that runs under the system user ID, Settings included.
-  Android 10–14 have no such check, so locking should work there; the Android 14 emulator run didn't get
-  far enough to confirm it. The main screen shows *"Android refused to lock: com.android.settings"*
-  when this happens. Check *Settings › About phone › Software information › Android version* first.
-- **Not tested on a physical Galaxy phone.** A manufacturer can also exempt apps through
-  `vendor_policy_exempt_apps` (`adb shell "dumpsys device_policy | grep -A4 exempt_apps"`).
-- **During an unlock window Settings is fully open.** Changes made then (for example putting Settings
-  Gate in Samsung's "deep sleeping apps") could delay the relock. Rebooting, opening Settings Gate, or
-  the 15-minute background check also relocks Settings.
+- **Settings flashes before it closes.** Android draws it before the guard can act.
+- **Pinning can't be forbidden outright**; Android gives device owners no switch for it. It's turned off
+  at setup and answered with a restart.
+- **Special access** (display over other apps, usage access, notification access) is held in app-ops,
+  which a device owner can't reset. Those switches are only inside Settings, so the guard protects them.
+- **During a Settings unlock, Settings is fully open** and the guard stands aside. Protected apps'
+  accessibility services are still switched back on, and the always-on rules still apply.
+- **Not tested on a physical Galaxy phone.** The tests ran on Google's Android 15, 16 and 17 emulators.
+  Samsung pop-up screens are closed with Back, which is unverified.
 
 ## Updating the app
 
-Updates must be signed with the same key (`settingsgate-release.jks` in the signing-key zip). To install
-one: Admin options › turn off *Block installing apps from outside the Play Store* › open the new APK ›
-turn the rule back on.
+Updates must be signed with the same key (`settingsgate-release.jks` in the signing-key zip). Unlock
+Settings and app installs, open the new APK, install it over the old one, then *Lock now*.
 
-Anyone with the signing key could build a version without the password check and install it while that
-rule is off, or through a Play developer account. **Give the key to the password holder, or delete it**
-if you never plan to update.
+Anyone with the signing key could build a version without the password check. **Give the key to the
+password holder, or delete it** if you never plan to update.
 
 ## Removing it
 
-Admin options › **Remove device owner**. That unlocks everything, clears the rules and gives up
-device ownership. Then uninstall Settings Gate like any other app.
+Admin options › **Remove device owner**. That unlocks everything, clears the rules, switches the guard
+off and gives up device ownership. Then uninstall Settings Gate like any other app.
 
 ## Building from source
 
@@ -136,14 +165,16 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v1.1) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.0) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
 GitHub Actions (`.github/workflows/settings-gate.yml`, on the `settings-gate` branch only) builds the
 release APK with a throwaway CI signing key, runs the unit tests (PBKDF2 against RFC 7914 vectors), then
-runs `ci/e2e.sh` on Android 14, 15 and 16 emulators. The tests drive the screen the way a user would:
-Settings launches and deep links, quick-panel tiles, long-press, the gear button, recents, the blocked
-dialog's buttons, uninstalling, wrong passwords, Admin options, unlock / Lock now / timer / Doze / reboot
-relock, and removing the device owner. A second Android 15 run checks that the default hardening cuts
-off adb when the password is set. Results are force-pushed to the `settings-gate-ci-results` branch.
+runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand-ins: a "blocker" with an
+accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
+user would.
+
+TEST_RESULTS_PLACEHOLDER
+
+Results are force-pushed to the `settings-gate-ci-results` branch.
