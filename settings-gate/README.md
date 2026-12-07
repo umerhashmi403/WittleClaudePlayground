@@ -136,7 +136,7 @@ Package: `app.settingsgate` (v1.1) · min Android 10 (API 29) · target API 35 �
 
 GitHub Actions (`.github/workflows/settings-gate.yml`, on the `settings-gate` branch only) builds the
 release APK with a throwaway CI signing key, runs the unit tests (PBKDF2 against RFC 7914 vectors), then
-runs `ci/e2e.sh` on Android 13, 15 and 16 emulators. The tests drive the screen the way a user would:
+runs `ci/e2e.sh` on Android 14, 15 and 16 emulators. The tests drive the screen the way a user would:
 Settings launches and deep links, quick-panel tiles, long-press, the gear button, recents, the blocked
 dialog's buttons, uninstalling, wrong passwords, Admin options, unlock / Lock now / timer / Doze / reboot
 relock, and removing the device owner. A second Android 15 run checks that the default hardening cuts

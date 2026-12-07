@@ -59,7 +59,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 33, scenario: main }
+          - { api: 34, scenario: main }
           - { api: 35, scenario: main }
           - { api: 36, scenario: main }
           - { api: 35, scenario: adb-lock }
