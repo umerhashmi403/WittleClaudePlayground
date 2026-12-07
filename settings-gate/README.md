@@ -96,9 +96,14 @@ Settings Gate also stops itself from being force-stopped, having its data cleare
 
 - **Recovery-mode factory reset** (power + volume keys at boot) can't be blocked by any app. It wipes
   the phone, which removes Settings Gate.
-- **Not yet tested on a physical Galaxy F24.** Stock Android allows suspending Settings. A manufacturer
-  can exempt apps from suspension, though. If Samsung has done that, the main screen will say
-  *"Android refused to lock: com.android.settings"*.
+- **Android 15 and later refuse to lock Settings.** Emulator tests (Android 15 and 16) show
+  `Cannot suspend package "com.android.settings": has OP_SYSTEM_EXEMPT_FROM_SUSPENSION set`. That
+  check, added in Android 15, protects every app that runs under the system user ID, Settings included.
+  Android 10–14 have no such check, so locking should work there; the Android 14 emulator run didn't get
+  far enough to confirm it. The main screen shows *"Android refused to lock: com.android.settings"*
+  when this happens. Check *Settings › About phone › Software information › Android version* first.
+- **Not tested on a physical Galaxy phone.** A manufacturer can also exempt apps through
+  `vendor_policy_exempt_apps` (`adb shell "dumpsys device_policy | grep -A4 exempt_apps"`).
 - **During an unlock window Settings is fully open.** Changes made then (for example putting Settings
   Gate in Samsung's "deep sleeping apps") could delay the relock. Rebooting, opening Settings Gate, or
   the 15-minute background check also relocks Settings.
