@@ -50,6 +50,9 @@ class HomeActivity : Activity() {
      *   "com.google.android.apps.nbu.files" // Files by Google ("unused apps" cleanup)
      */
     private val hiddenPackages: Set<String> = setOf(
+        // Settings: same package name on Samsung and stock Android. Still
+        // reachable from the gear icon in the notification shade.
+        "com.android.settings",
         // "com.sec.android.app.samsungapps",
     )
 

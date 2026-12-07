@@ -151,6 +151,8 @@ minute.
 ## Optional: hide store/cleaner icons
 
 `hiddenPackages` near the top of `HomeActivity.kt` removes apps from the grid.
+Settings (`com.android.settings`) is hidden by default; open it from the gear
+icon in the notification shade instead.
 This only hides the icon, it does not block the app. Commented examples are Galaxy
 Store and Files by Google, both of which can remove apps.
 
