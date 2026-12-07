@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Settings Gate</string>
+    <string name="admin_description">Locks the Settings app behind a password.</string>
+    <string name="support_message">Settings is locked. Open Settings Gate to unlock it.</string>
+</resources>

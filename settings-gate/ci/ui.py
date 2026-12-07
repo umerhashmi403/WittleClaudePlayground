@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Find a node in a `uiautomator dump` file.
+
+usage: ui.py <dump.xml> <id|text|desc|any> <regex> [--clickable] [--nth N]
+prints: "<cx> <cy> enabled=<bool> checked=<bool> text=<text> desc=<desc>" for the match,
+or nothing (exit 1) when there is none. Regex is case-insensitive and must match the
+whole attribute (use .* for partial matches).
+"""
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+
+def main():
+    if len(sys.argv) < 4:
+        print(__doc__, file=sys.stderr)
+        return 2
+    path, mode, pattern = sys.argv[1:4]
+    clickable = "--clickable" in sys.argv
+    nth = 0
+    if "--nth" in sys.argv:
+        nth = int(sys.argv[sys.argv.index("--nth") + 1])
+    try:
+        root = ET.parse(path).getroot()
+    except Exception as e:  # noqa: BLE001 - an empty or partial dump is just "no match"
+        print(f"bad dump: {e}", file=sys.stderr)
+        return 1
+    rx = re.compile(pattern, re.I | re.S)
+    hits = []
+    for n in root.iter("node"):
+        a = n.attrib
+        fields = {
+            "id": [a.get("resource-id", "")],
+            "text": [a.get("text", "")],
+            "desc": [a.get("content-desc", "")],
+        }
+        fields["any"] = fields["id"] + fields["text"] + fields["desc"]
+        if not any(rx.fullmatch(v or "") for v in fields.get(mode, [])):
+            continue
+        if clickable and a.get("clickable") != "true":
+            continue
+        m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", a.get("bounds", ""))
+        if not m:
+            continue
+        x1, y1, x2, y2 = map(int, m.groups())
+        if x2 <= x1 or y2 <= y1:
+            continue
+        hits.append(
+            f"{(x1 + x2) // 2} {(y1 + y2) // 2} enabled={a.get('enabled')} "
+            f"checked={a.get('checked')} text={a.get('text', '')!r} desc={a.get('content-desc', '')!r}"
+        )
+    if len(hits) <= nth:
+        return 1
+    print(hits[nth])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
