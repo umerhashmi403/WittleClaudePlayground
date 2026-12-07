@@ -91,13 +91,16 @@ type_into() { # id text
 }
 
 # ---- state helpers ----------------------------------------------------------------------
-focus() {
-  local f=""
-  for _ in $(seq 1 10); do
-    f="$(sh_ dumpsys window | grep -m1 -E 'mCurrentFocus=' | sed -E 's/.*mCurrentFocus=//')"
-    case "$f" in *null*|"") sleep 0.5 ;; *) break ;; esac
+focus() { # component of the focused window, e.g. com.android.settings/com.android.settings.Settings
+  local f="" a=""
+  for _ in $(seq 1 20); do
+    f="$(sh_ dumpsys window | grep -E 'mCurrentFocus=Window\{' | grep '/' | head -1 | sed -E 's/.*mCurrentFocus=Window\{[^ ]+ [^ ]+ ([^ }]+)\}.*/\1/')"
+    [ -n "$f" ] && { echo "$f"; return; }
+    a="$(sh_ dumpsys activity activities | grep -E 'topResumedActivity=|mResumedActivity' | head -1 | grep -oE '[a-zA-Z0-9_.]+/[a-zA-Z0-9_.$]+' | head -1)"
+    [ -n "$a" ] && { echo "$a"; return; }
+    sleep 0.5
   done
-  echo "$f" | sed -E 's/.* ([^ ]+)\}$/\1/'
+  echo "null"
 }
 classify() {
   case "$1" in
@@ -190,10 +193,28 @@ if [ "$SCENARIO" = "main" ]; then
   sh_ "mkdir -p $D/shared_prefs && cp /data/local/tmp/gate.xml $D/shared_prefs/gate.xml && U=\$(stat -c %u $D) && chown -R \$U:\$U $D/shared_prefs && chmod 771 $D/shared_prefs && chmod 660 $D/shared_prefs/gate.xml && restorecon -R $D/shared_prefs" > /dev/null
   rm -f "$OUT/.gate.xml"
   adb unroot > /dev/null 2>&1; sleep 3; timeout 120 adb wait-for-device
+  # dpm only accepts a device-owner request from adb's own shell user (uid 2000); as root it
+  # reports "already some accounts" even on an empty device. Wait for adbd to drop root.
+  for _ in $(seq 1 30); do
+    [ "$(sh_ id -u)" = "2000" ] && break
+    adb unroot > /dev/null 2>&1; sleep 2; timeout 60 adb wait-for-device
+  done
+  say "adb shell uid now $(sh_ id -u)"
 fi
+sh_ dumpsys account | grep -E '^ *Accounts:|Account \{' | head -5 | tee -a "$OUT/steps.txt"
+
+# Warm-up: the first launches after boot can be slow or trip a "not responding" dialog.
+sh_ am start -W -n "$SETTINGS/.Settings" > /dev/null
+sleep 3
+sh_ am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+home
+sh_ am force-stop "$SETTINGS" > /dev/null
 
 # ---- 1. device owner ----------------------------------------------------------------------
 DO_OUT="$(sh_ dpm set-device-owner "$PKG/.AdminReceiver")"
+if ! echo "$DO_OUT" | grep -q Success && [ "$(sh_ id -u)" != "2000" ]; then
+  DO_OUT="$(sh_ su 2000 dpm set-device-owner "$PKG/.AdminReceiver")"
+fi
 if echo "$DO_OUT" | grep -q Success; then result set-device-owner PASS "$DO_OUT"; else result set-device-owner FAIL "$DO_OUT"; finish; fi
 sleep 2
 
