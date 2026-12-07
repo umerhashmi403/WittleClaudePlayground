@@ -1,6 +1,7 @@
 package app.settingsgate;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.ActivityManager;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
@@ -10,6 +11,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
 import java.util.Set;
@@ -22,6 +24,8 @@ import java.util.Set;
  * It also watches the accessibility settings and switches kept services straight back on.
  */
 public class GuardService extends AccessibilityService {
+    private static volatile GuardService instance;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ContentObserver observer;
     private long lastKick;
@@ -41,15 +45,25 @@ public class GuardService extends AccessibilityService {
                 false, observer);
         getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, observer);
+        instance = this;
+        Log.i(Gate.TAG, "guard connected at uptime " + SystemClock.uptimeMillis() / 1000 + " s");
         Gate.enforce(this);
         checkActiveWindow();
+    }
+
+    /** Asks the running guard to look at the screen now (e.g. a Settings unlock just ended). */
+    static boolean requestCheck() {
+        GuardService s = instance;
+        if (s == null) return false;
+        s.handler.post(s::checkActiveWindow);
+        return true;
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         CharSequence pkg = event.getPackageName();
         if (pkg != null && isGuarded(pkg.toString())) {
-            kick();
+            kick(pkg.toString());
             return;
         }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
@@ -75,11 +89,42 @@ public class GuardService extends AccessibilityService {
 
     private void checkActiveWindow() {
         String p = activePackage();
-        if (p != null && isGuarded(p)) kick();
+        if (p != null && isGuarded(p)) kick(p);
     }
 
-    /** Back until the guarded window is gone (also closes pop-up/freeform windows), then Home. */
-    private void kick() {
+    /** True if any window on screen (split screen, pop-up view included) is a guarded app's. */
+    private boolean guardedWindowShown() {
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && r.getPackageName() != null
+                        && isGuarded(r.getPackageName().toString())) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
+    }
+
+    private boolean anythingPinned() {
+        try {
+            ActivityManager am = getSystemService(ActivityManager.class);
+            return am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Back until the guarded window is gone, then Home if any guarded window is still showing
+     * (pop-up or split-screen). A pinned screen can't be left, so then the phone restarts.
+     */
+    private void kick(String pkg) {
+        if (anythingPinned()) {
+            Gate.onPinned(this, pkg);
+            return;
+        }
         long now = SystemClock.uptimeMillis();
         if (now - lastKick < 250) return;
         lastKick = now;
@@ -93,7 +138,7 @@ public class GuardService extends AccessibilityService {
                 if (p != null && isGuarded(p) && tries++ < 6) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                     handler.postDelayed(this, 120);
-                } else {
+                } else if (p == null || isGuarded(p) || guardedWindowShown()) {
                     performGlobalAction(GLOBAL_ACTION_HOME);
                 }
             }
@@ -118,6 +163,7 @@ public class GuardService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         if (observer != null) getContentResolver().unregisterContentObserver(observer);
         Gate.restoreAccessibility(getApplicationContext());
         super.onDestroy();

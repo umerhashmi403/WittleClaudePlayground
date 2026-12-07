@@ -72,6 +72,7 @@
 
         <service
             android:name=".GuardService"
+            android:directBootAware="true"
             android:exported="true"
             android:label="@string/guard_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

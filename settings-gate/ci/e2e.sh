@@ -104,7 +104,7 @@ guard_attempt() {
   home
   t0=$(now_ms)
   out="$(sh_ am start "$@")"
-  for i in $(seq 1 14); do
+  for i in $(seq 1 "${GA_TRIES:-14}"); do
     f="$(focus)"
     if is_settingsish "$f"; then [ -z "$seen" ] && { seen="$f"; seen_at=$(( $(now_ms) - t0 )); }
     elif [ -n "$seen" ] && [ "$gone_at" = 0 ]; then gone_at=$(( $(now_ms) - t0 )); fi
@@ -113,11 +113,13 @@ guard_attempt() {
   f="$(focus)"
   shot "$name"
   if is_settingsish "$f"; then
-    result "$name" FAIL "still open after 3+ s: $f"
+    result "$name" FAIL "still open after the check window: $f"
   elif [ -n "$seen" ]; then
     result "$name" PASS "opened ($seen) and was closed; seen at ~${seen_at} ms, gone by ~${gone_at} ms"
   elif echo "$out" | grep -qiE 'unable to resolve|does not exist|Error|Exception'; then
     result "$name" INFO "nothing on this image handles it: $(echo "$out" | grep -iE 'error|exception' | head -1 | cut -c1-140)"
+  elif echo "$f" | grep -q permissioncontroller; then
+    result "$name" INFO "opened in Android's permission controller, not Settings: $f"
   else
     result "$name" PASS "never got focus (closed before the first check); now $f"
   fi
@@ -210,15 +212,23 @@ sleep 4
 if has_a11y "$GUARD"; then result guard-switched-on PASS "the app enabled its own guard after the password was set"; else result guard-switched-on FAIL "guard not in enabled services: $(a11y)"; fi
 
 # Protect the blocker through Admin options (the UI a person would use).
-enter_password "$PW" admin; sleep 3
-if focus | grep -q AdminActivity; then
-  type_into protectedList "$BLOCKER"
-  tap_node id "$PKG:id/saveProtected"; sleep 2
-  shot admin-protected
-  result admin-protect-blocker PASS "saved $BLOCKER as protected"
-else
-  result admin-protect-blocker FAIL "Admin options didn't open ($(focus))"
-fi
+protect_blocker() {
+  enter_password "$PW" admin
+  for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
+  focus | grep -q AdminActivity || { echo "Admin options didn't open ($(focus))"; return 1; }
+  tap_node id "$PKG:id/protectedList" || { echo "list field not found"; return 1; }
+  sh_ input text "$BLOCKER" > /dev/null; sleep 0.5
+  # No Back to hide the keyboard: Back would also close Admin options.
+  tap_scroll id "$PKG:id/saveProtected" || { echo "save button not found"; return 1; }
+  sleep 3
+  ST="$(node_attr id "$PKG:id/protectedStatus" | tr '\n' ' ')"
+  dump && cp "$DUMP" "$OUT/admin-after-save.xml"
+  echo "$ST"
+  echo "$ST" | grep -q "BlockerA11y"
+}
+if ST="$(protect_blocker)"; then result admin-protect-blocker PASS "saved; status: $(echo "$ST" | grep -o 'text=.*' | cut -c1-160)"
+elif ST2="$(protect_blocker)"; then result admin-protect-blocker PASS "saved on 2nd try; status: $(echo "$ST2" | grep -o 'text=.*' | cut -c1-160)"
+else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
 
 restrictions
@@ -266,17 +276,21 @@ tile_toggle() { # name regex key
   local before after; before="$(sh_ settings get global "$3")"
   qs_open; shot "qs-$1"
   if ! tile_tap "$2"; then cp "$DUMP" "$OUT/fail-qs-$1.xml" 2> /dev/null; result "quick-panel-$1" INFO "tile not found on this image"; qs_close; home; return; fi
-  sleep 4; after="$(sh_ settings get global "$3")"
+  sleep 4; after="$(sh_ settings get global "$3")"; how="tile"
+  if [ "$before" = "$after" ] && [ -n "$4" ] && tap_node id "$4"; then  # the tile opened a dialog
+    shot "qs-$1-dialog"; how="tile's dialog"; sleep 4; after="$(sh_ settings get global "$3")"
+  fi
   if [ "$before" != "$after" ]; then
-    result "quick-panel-$1" PASS "$3 $before -> $after while Settings is locked"
-    qs_open; tile_tap "$2" > /dev/null; sleep 3
+    result "quick-panel-$1" PASS "$3 $before -> $after via the $how while Settings is locked"
+    if [ "$how" = "tile" ]; then qs_open; tile_tap "$2" > /dev/null; sleep 3
+    else tap_node id "$4" > /dev/null; sleep 3; back; fi
   else
     shot "qs-$1-after"; result "quick-panel-$1" FAIL "$3 stayed $before (focus $(focus))"
   fi
   qs_close; home
 }
-tile_toggle wifi '(internet.*|wi-?fi.*)' wifi_on
-tile_toggle bluetooth '(bluetooth.*)' bluetooth_on
+tile_toggle wifi '(internet.*|wi-?fi.*)' wifi_on 'com.android.systemui:id/wifi_toggle'
+tile_toggle bluetooth '(bluetooth.*)' bluetooth_on 'com.android.systemui:id/bluetooth_toggle' 
 tile_toggle airplane '(airplane mode.*|.*airplane.*)' airplane_mode_on
 
 qs_open
@@ -320,11 +334,18 @@ sh_ am start -a android.intent.action.DELETE -d "package:$BLOCKER" > /dev/null; 
 tap_node any '(ok|uninstall)' --clickable > /dev/null; sleep 4
 if installed "$BLOCKER"; then result uninstall-protected-from-ui PASS "still installed"; else result uninstall-protected-from-ui FAIL "blocker was uninstalled"; fi
 home
-REV="$(sh_ pm revoke "$BLOCKER" android.permission.POST_NOTIFICATIONS)"
-if sh_ dumpsys package "$BLOCKER" | grep -q "android.permission.POST_NOTIFICATIONS: granted=true"; then
-  result revoke-protected-permission PASS "still granted ($(echo "$REV" | head -1 | cut -c1-120))"
+PL="$(sh_ dumpsys package "$BLOCKER" | grep -m1 "android.permission.POST_NOTIFICATIONS: granted=")"
+if echo "$PL" | grep -q "granted=true" && echo "$PL" | grep -q "POLICY_FIXED"; then
+  result permission-locked-by-policy PASS "$(echo "$PL" | tr -s ' ' | cut -c1-160)"
 else
-  result revoke-protected-permission FAIL "revoked"
+  result permission-locked-by-policy FAIL "$(echo "$PL" | tr -s ' ' | cut -c1-160)"
+fi
+REV="$(sh_ pm revoke "$BLOCKER" android.permission.POST_NOTIFICATIONS 2>&1)"
+if sh_ dumpsys package "$BLOCKER" | grep -q "android.permission.POST_NOTIFICATIONS: granted=true"; then
+  result revoke-via-adb INFO "refused ($(echo "$REV" | head -1 | cut -c1-100))"
+else
+  result revoke-via-adb INFO "adb's shell can still revoke it; adb is switched off in real use"
+  sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 fi
 OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
 if installed "$SIDELOAD"; then result install-while-locked FAIL "installed: $OUTI"; else result install-while-locked PASS "refused: $(echo "$OUTI" | tail -1 | cut -c1-160)"; fi
@@ -348,35 +369,48 @@ open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
 # ---- 5. pinning Settings (enable pinning, pin Settings from recents) --------------------------
 sh_ settings put system lock_to_app_enabled 1 > /dev/null   # as if the App pinning switch had been reached
-sh_ am start -n "$SETTINGS/.Settings" > /dev/null; sleep 2; home
+# Opened from its icon, so the guard's Back sends the task to the background instead of ending it.
+sh_ am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$SETTINGS/.Settings" > /dev/null
+sleep 3; home; sleep 1
 UP0="$(uptime_s)"
-sh_ input keyevent KEYCODE_APP_SWITCH > /dev/null; sleep 3; shot recents
-PINNED_BY=""
-if tap_node desc '(settings)' --with-id '.*(icon|task_icon|app_icon).*'; then
-  sleep 1.5; shot recents-menu
-  if tap_node any '(pin|pin app|pin this app)' --up; then PINNED_BY="recents menu"; sleep 1; tap_node any '(got it|ok|start)' --clickable > /dev/null; fi
+overview_open() {
+  sh_ input keyevent KEYCODE_APP_SWITCH > /dev/null; sleep 2.5
+  dump && grep -qiE 'clear all|snapshot|task_thumbnail|overview' "$DUMP" && return 0
+  sh_ input motionevent DOWN $((SW / 2)) $((SH - 6)) > /dev/null
+  sh_ input motionevent MOVE $((SW / 2)) $((SH * 3 / 4)) > /dev/null
+  sh_ input motionevent MOVE $((SW / 2)) $((SH * 2 / 3)) > /dev/null; sleep 1.2
+  sh_ input motionevent UP $((SW / 2)) $((SH * 2 / 3)) > /dev/null; sleep 2
+  dump && grep -qiE 'clear all|snapshot|task_thumbnail|overview' "$DUMP"
+}
+PINNED_BY=""; ENGAGED=""
+if overview_open; then
+  shot recents
+  if tap_node desc '(settings)' --with-id '.*(icon|task_icon|app_icon).*'; then
+    sleep 1.5; shot recents-menu
+    if tap_node any '(pin|pin app|pin this app)' --up; then PINNED_BY="recents menu"; fi
+  fi
 fi
 if [ -z "$PINNED_BY" ]; then
-  TID="$(sh_ dumpsys activity recents | grep -E "Recent #.*A=.*com.android.settings" | head -1 | grep -oE 'id=[0-9]+|#[0-9]+ ' | head -1 | grep -oE '[0-9]+')"
-  [ -z "$TID" ] && TID="$(sh_ am stack list 2> /dev/null | grep -i settings | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2)"
-  if [ -n "$TID" ]; then sh_ am task lock "$TID" > /dev/null; PINNED_BY="am task lock $TID (recents menu not found)"; fi
+  TID="$(sh_ am stack list 2> /dev/null | grep -i 'com.android.settings' | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2)"
+  [ -z "$TID" ] && TID="$(sh_ dumpsys activity recents | grep -E "Recent #.*A=.*com.android.settings" | head -1 | grep -oE '#[0-9]+ ' | head -1 | grep -oE '[0-9]+')"
+  if [ -n "$TID" ]; then sh_ am task lock "$TID" > /dev/null 2>&1 & PINNED_BY="am task lock $TID (recents menu not reached)"; fi
 fi
 say "pin attempt via: ${PINNED_BY:-none}"
 REBOOTED=0
 for i in $(seq 1 40); do
-  sleep 1
   U="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"
   if [ -z "$U" ] || { [ -n "$UP0" ] && [ "$U" -lt "$UP0" ] 2> /dev/null; }; then REBOOTED=1; break; fi
+  [ -z "$ENGAGED" ] && timeout 5 adb shell dumpsys activity activities 2> /dev/null | grep -qE 'mLockTaskModeState=(PINNED|LOCKED)' && ENGAGED="pin engaged"
+  sleep 0.5
 done
 if [ -z "$PINNED_BY" ]; then
-  result pin-settings INFO "could not pin from this image's recents; not tested"
+  result pin-settings INFO "could not pin from this image; not tested"
 elif [ "$REBOOTED" = 1 ]; then
   wait_boot
-  LTS="$(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+')"
-  result pin-settings PASS "pinned via $PINNED_BY; phone restarted within ~${i}s; after boot $LTS"
+  result pin-settings PASS "pinned via $PINNED_BY; phone restarted (${ENGAGED:-restart came before the pin was seen})"
 else
   shot pin-not-rebooted
-  result pin-settings FAIL "pinned via $PINNED_BY but no restart within 40 s ($(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+'))"
+  result pin-settings FAIL "pinned via $PINNED_BY but no restart ($(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+'))"
 fi
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
 sleep 5
@@ -414,12 +448,19 @@ guard_attempt settings-after-timer -a android.settings.SETTINGS
 
 # ---- 8. reboot during an unlock window ----------------------------------------------------------
 enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3
-adb reboot; wait_boot; sleep 10
-guard_attempt settings-after-reboot-in-window -a android.settings.SETTINGS
+adb reboot; wait_boot; sleep 3
+GC="$(timeout 20 adb logcat -d -s SettingsGate:* 2> /dev/null | grep -m1 'guard connected')"
+if timeout 20 adb logcat -d 2> /dev/null | grep -q 'Ignoring non-encryption-aware service.*GuardService'; then
+  result guard-early-boot FAIL "Android skipped the guard until unlock; ${GC:-no connect line}"
+else
+  result guard-early-boot PASS "not skipped during early boot; ${GC:-no connect line}; checked at uptime $(uptime_s) s"
+fi
+GA_TRIES=60 guard_attempt settings-after-reboot-in-window -a android.settings.SETTINGS
 
 # ---- 9. remove device owner ---------------------------------------------------------------------
-enter_password "$PW" admin; sleep 3
-if tap_scroll any '(remove device owner)' --clickable; then
+enter_password "$PW" admin
+for _ in $(seq 1 30); do focus | grep -q AdminActivity && break; sleep 0.5; done
+if focus | grep -q AdminActivity && tap_scroll any '(remove device owner)' --clickable; then
   sleep 1.5; tap_node any '(remove)' --clickable > /dev/null; sleep 4; tap_node any '(ok)' --clickable > /dev/null; sleep 2
   OWN="$(sh_ dpm list-owners | tr '\n' ' ')"
   OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"

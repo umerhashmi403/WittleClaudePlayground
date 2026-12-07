@@ -1,6 +1,7 @@
 package app.settingsgate;
 
 import android.Manifest;
+import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyManager;
@@ -351,7 +352,8 @@ final class Gate {
 
     static boolean isInstalled(Context c, String pkg) {
         try {
-            c.getPackageManager().getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES);
+            c.getPackageManager().getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES
+                    | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
             return true;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
@@ -597,9 +599,21 @@ final class Gate {
 
         guardedNow = computeGuarded(c);
         step("suspension", () -> applySuspension(c, !settingsOpen));
-        if (hadSettingsWindow && !settingsOpen && !MainActivity.isInForeground()) {
-            // An already-open Settings screen stays usable unless it is left.
-            step("leave settings", () -> goHome(c));
+        if (hadSettingsWindow && !settingsOpen) {
+            // An already-open Settings screen sends no new event: have the guard look now, or
+            // (guard not running) leave to the home screen.
+            step("leave settings", () -> {
+                if (!GuardService.requestCheck() && !MainActivity.isInForeground()) goHome(c);
+            });
+        }
+        if (!settingsOpen) {
+            // Something pinned during an unlock stays pinned after it ends and can't be left.
+            step("pinned check", () -> {
+                ActivityManager am = c.getSystemService(ActivityManager.class);
+                if (am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE) {
+                    onPinned(c, "pinned at relock");
+                }
+            });
         }
         step("hardening", () -> applyRules(c, HARDENING, true));
         step("app rules", () -> applyRules(c, APP_RULES, !appsOpen));
@@ -679,7 +693,8 @@ final class Gate {
         PackageManager pm = c.getPackageManager();
         PackageInfo pi;
         try {
-            pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS);
+            pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS
+                    | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
         } catch (PackageManager.NameNotFoundException e) {
             return;
         }
