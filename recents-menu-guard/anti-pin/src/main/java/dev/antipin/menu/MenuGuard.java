@@ -47,17 +47,80 @@ public final class MenuGuard extends AccessibilityService {
             if (++pollCount % 80 == 0 && !KeepAliveService.running && KeepAliveService.adminActive(MenuGuard.this)) {
                 KeepAliveService.start(MenuGuard.this, "guard check");
             }
+            syncWatchdog();
+            long t0 = SystemClock.uptimeMillis();
+            Diag.op("pin check");
             inspectPinState(false);
+            long t1 = SystemClock.uptimeMillis();
             if (!pinned) {
                 inspectRecentsScreen("poll");
+                long t2 = SystemClock.uptimeMillis();
                 inspectActiveMenu();
+                if (Diag.verbose()) {
+                    Diag.checked("poll: Recents check", t2 - t1);
+                    Diag.checked("poll: menu check", SystemClock.uptimeMillis() - t2);
+                }
             }
+            long t3 = SystemClock.uptimeMillis();
             inspectActiveAppsPanel(true, "poll");
+            Diag.op("idle");
+            if (Diag.verbose()) {
+                Diag.checked("poll: pin check", t1 - t0);
+                Diag.checked("poll: Active apps check", SystemClock.uptimeMillis() - t3);
+            }
             handler.postDelayed(this, 750);
         }
     };
 
+    private Watchdog watchdog;
+    private BroadcastReceiver screenReceiver;
+
+    // Detailed diagnostics can be switched on and off from the status screen.
+    private void syncWatchdog() {
+        if (Diag.verbose() && watchdog == null) {
+            watchdog = new Watchdog(this);
+            watchdog.start();
+            screenReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent intent) {
+                    Diag.log("screen", String.valueOf(intent.getAction()).replace("android.intent.action.", ""));
+                }
+            };
+            IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_USER_PRESENT);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, filter, Context.RECEIVER_EXPORTED);
+            else registerReceiver(screenReceiver, filter);
+        } else if (!Diag.verbose() && watchdog != null) {
+            stopWatchdog();
+        }
+    }
+
+    private void stopWatchdog() {
+        if (watchdog != null) {
+            watchdog.stop();
+            watchdog = null;
+        }
+        if (screenReceiver != null) {
+            unregisterReceiver(screenReceiver);
+            screenReceiver = null;
+        }
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        Diag.log("service", "created");
+    }
+
+    @Override public boolean onUnbind(Intent intent) {
+        Diag.log("service", "unbound by Android (turned off, or the system is stopping it)");
+        return super.onUnbind(intent);
+    }
+
     @Override protected void onServiceConnected() {
+        Diag.log("service", "connected; process up "
+                + (SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()) / 1000
+                + " s; detailed diagnostics " + (Diag.verbose() ? "on" : "off"));
+        syncWatchdog();
         activityManager = getSystemService(ActivityManager.class);
         status(this).edit().putLong("connected", System.currentTimeMillis()).apply();
         handler.removeCallbacks(poll);
@@ -111,8 +174,15 @@ public final class MenuGuard extends AccessibilityService {
         } catch (RuntimeException e) {
             result = "failed: " + e.getClass().getSimpleName();
         }
-        prefs.edit().putInt("nudgedBoot", boot).putLong("nudgeRequested", System.currentTimeMillis())
+        long requested = System.currentTimeMillis();
+        prefs.edit().putInt("nudgedBoot", boot).putLong("nudgeRequested", requested)
                 .putString("nudgeResult", result).apply();
+        Diag.log("nudge", "after-boot open requested: " + result);
+        handler.postDelayed(() -> {
+            if (status(this).getLong("nudgeResumed", 0) < requested) {
+                Diag.log("nudge", "the invisible screen did not open within 3 s (Android may have blocked the launch)");
+            }
+        }, 3000);
         if (unlockReceiver != null) {
             unregisterReceiver(unlockReceiver);
             unlockReceiver = null;
@@ -132,13 +202,26 @@ public final class MenuGuard extends AccessibilityService {
             verifyAt = 0;
         }
         if (!active) {
+            if (pinned) Diag.log("pin", "screen pinning ended");
             pinned = false;
             actionAttempted = false;
             return;
         }
         if (actionAttempted || (pinned && !actionsChanged)) return;
-        if (!pinned) status(this).edit().putLong("pinSeen", System.currentTimeMillis()).apply();
+        if (!pinned) {
+            status(this).edit().putLong("pinSeen", System.currentTimeMillis()).apply();
+            Diag.log("pin", "screen pinning detected (foreground app: " + Diag.foreground + ")");
+        }
         pinned = true;
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Record what the system offers while pinned, to find One UI's unpin action.
+            StringBuilder offered = new StringBuilder();
+            for (AccessibilityNodeInfo.AccessibilityAction action : getSystemActions()) {
+                offered.append(offered.length() == 0 ? "" : ", ").append(action.getId()).append("=")
+                        .append(action.getLabel());
+            }
+            Diag.log("pin", "system actions offered while pinned: " + offered);
+        }
         if (Build.VERSION.SDK_INT < 30) {
             savePinResult("Pinning detected; system action list requires Android 11");
             return;
@@ -159,6 +242,7 @@ public final class MenuGuard extends AccessibilityService {
 
     private void savePinResult(String value) {
         SharedPreferences prefs = status(this);
+        Diag.log("pin", value);
         if (!value.equals(prefs.getString("pinResult", "")))
             prefs.edit().putString("pinResult", value).apply();
     }
@@ -167,9 +251,12 @@ public final class MenuGuard extends AccessibilityService {
     private boolean recheckPending;
     private final Runnable checkAfterLayout = () -> {
         recheckPending = false;
+        long t0 = SystemClock.uptimeMillis();
         inspectRecentsScreen(recheckTrigger);
         inspectActiveMenu();
         inspectActiveAppsPanel(true, recheckTrigger);
+        Diag.op("idle");
+        if (Diag.verbose()) Diag.checked("recheck after " + recheckTrigger, SystemClock.uptimeMillis() - t0);
     };
 
     // Throttle, not debounce: System UI sends a steady stream of content
@@ -183,6 +270,8 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     @Override public void onDestroy() {
+        Diag.log("service", "destroyed");
+        stopWatchdog();
         handler.removeCallbacks(nudge);
         if (unlockReceiver != null) {
             unregisterReceiver(unlockReceiver);
@@ -202,6 +291,24 @@ public final class MenuGuard extends AccessibilityService {
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         int type = event.getEventType();
+        CharSequence pkg = event.getPackageName();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != null) {
+            Diag.foreground = pkg.toString();
+        }
+        if (Diag.verbose()) {
+            long delay = event.getEventTime() > 0 ? SystemClock.uptimeMillis() - event.getEventTime() : -1;
+            Diag.event(pkg, type, delay, isMenuHost(pkg));
+            long t0 = SystemClock.uptimeMillis();
+            handleEvent(event, type);
+            Diag.op("idle");
+            Diag.checked("event handling", SystemClock.uptimeMillis() - t0);
+        } else {
+            handleEvent(event, type);
+            Diag.op("idle");
+        }
+    }
+
+    private void handleEvent(AccessibilityEvent event, int type) {
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // Window-change events carry no package (so the service declares no
             // package filter) and can carry an event time of 0, so use arrival time.
@@ -228,6 +335,7 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private void inspectActiveMenu() {
+        Diag.op("menu check: reading the active window");
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
@@ -238,6 +346,7 @@ public final class MenuGuard extends AccessibilityService {
             lastWindow = root.getWindowId();
             lastRequestTime = now;
             boolean accepted = performGlobalAction(GLOBAL_ACTION_BACK);
+            Diag.log("menu", "app-icon menu in Recents: Back " + (accepted ? "accepted" : "declined"));
             SharedPreferences prefs = status(this);
             prefs.edit().putInt("requests", prefs.getInt("requests", 0) + 1)
                     .putLong("lastRequest", System.currentTimeMillis())
@@ -322,6 +431,7 @@ public final class MenuGuard extends AccessibilityService {
 
     private void inspectRecentsScreen(String trigger) {
         if (pinned || !config(this).getBoolean("blockRecents", true)) return;
+        Diag.op("Recents check: reading the active window");
         AccessibilityNodeInfo root = getRootInActiveWindow();
         long now = SystemClock.uptimeMillis();
         if (root == null) return;
@@ -358,6 +468,9 @@ public final class MenuGuard extends AccessibilityService {
                 accepted = performGlobalAction(GLOBAL_ACTION_HOME);
             }
             recentsStepTime = now;
+            Diag.log("recents", action + (accepted ? " accepted" : " declined") + " (step " + recentsStep
+                    + ", via " + trigger + ", " + (newSequence ? "Recents just detected" : "Recents still open")
+                    + ", window change " + (lastWindowEvent == 0 ? -1 : now - lastWindowEvent) + " ms ago)");
             SharedPreferences prefs = status(this);
             SharedPreferences.Editor edit = prefs.edit()
                     .putString("recentsLastStep", action + (accepted ? " accepted" : " declined"))
@@ -468,6 +581,7 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private void inspectActiveAppsPanel(boolean allWindows, String trigger) {
+        Diag.op("Active apps check: reading the active window");
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null) {
             try {
@@ -478,12 +592,14 @@ public final class MenuGuard extends AccessibilityService {
         }
         if (!allWindows) return;
         // Needs flagRetrieveInteractiveWindows; otherwise the list is empty.
+        Diag.op("Active apps check: listing windows");
         List<AccessibilityWindowInfo> windows = getWindows();
         boolean handled = false;
         for (AccessibilityWindowInfo window : windows) {
             int type = window.getType();
             if (!handled && type != AccessibilityWindowInfo.TYPE_INPUT_METHOD
                     && type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+                if (Diag.verbose()) Diag.op("Active apps check: reading window \"" + window.getTitle() + "\" (type " + type + ")");
                 AccessibilityNodeInfo windowRoot = window.getRoot();
                 if (windowRoot != null) {
                     try {
@@ -513,6 +629,7 @@ public final class MenuGuard extends AccessibilityService {
                 : retry ? (accepted ? "Still open; Back accepted" : "Still open; Back declined")
                 : (accepted ? "Done not found; Back accepted" : "Done not found; Back declined");
         long latency = lastWindowEvent == 0 || now - lastWindowEvent > 5000 ? -1 : now - lastWindowEvent;
+        Diag.log("active apps", result + " (via " + trigger + ", window change " + latency + " ms ago)");
         SharedPreferences prefs = status(this);
         SharedPreferences.Editor edit = prefs.edit()
                 .putInt("panelRequests", prefs.getInt("panelRequests", 0) + 1)
@@ -629,5 +746,7 @@ public final class MenuGuard extends AccessibilityService {
         return actual != null && label.equalsIgnoreCase(actual.toString().trim());
     }
 
-    @Override public void onInterrupt() {}
+    @Override public void onInterrupt() {
+        Diag.log("service", "interrupted by Android");
+    }
 }

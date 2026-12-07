@@ -6,6 +6,9 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
+import android.widget.ScrollView;
+import android.widget.Toast;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.accessibility.AccessibilityManager;
@@ -18,6 +21,7 @@ import java.util.Date;
 public final class StatusActivity extends Activity {
     private TextView status;
     private Button admin;
+    private Button diagnostics;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -42,7 +46,57 @@ public final class StatusActivity extends Activity {
                         + "Recents Menu Guard, and App info cannot force stop it. To undo, deactivate it "
                         + "under Device admin apps in Settings.")));
         layout.addView(admin);
-        setContentView(layout);
+        diagnostics = new Button(this);
+        diagnostics.setOnClickListener(view -> {
+            Diag.setVerbose(this, !Diag.verbose());
+            refresh();
+        });
+        layout.addView(diagnostics);
+        Button report = new Button(this);
+        report.setText("Save & share diagnostics report");
+        report.setOnClickListener(view -> shareReport());
+        layout.addView(report);
+        Button clear = new Button(this);
+        clear.setText("Clear diagnostics log");
+        clear.setOnClickListener(view -> {
+            Diag.clear();
+            Toast.makeText(this, "Diagnostics log cleared", Toast.LENGTH_SHORT).show();
+        });
+        layout.addView(clear);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(layout);
+        setContentView(scroll);
+    }
+
+    // Builds the report off the main thread, saves it to Downloads, then opens the share sheet.
+    private void shareReport() {
+        Toast.makeText(this, "Building diagnostics report…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String text = Diag.report(this);
+            Uri uri;
+            String error = null;
+            try {
+                uri = Diag.saveToDownloads(this, text);
+            } catch (Exception e) {
+                uri = null;
+                error = e.toString();
+            }
+            Uri saved = uri;
+            String failure = error;
+            runOnUiThread(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Recents Menu Guard diagnostics");
+                if (saved != null) {
+                    Toast.makeText(this, "Saved to Downloads", Toast.LENGTH_LONG).show();
+                    send.putExtra(Intent.EXTRA_STREAM, saved).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } else {
+                    if (failure != null) Toast.makeText(this, "Could not save: " + failure, Toast.LENGTH_LONG).show();
+                    send.putExtra(Intent.EXTRA_TEXT, text.length() > 150_000
+                            ? text.substring(text.length() - 150_000) : text);
+                }
+                startActivity(Intent.createChooser(send, "Share diagnostics report"));
+            });
+        }, "guard-report").start();
     }
 
     @Override protected void onResume() {
@@ -80,7 +134,17 @@ public final class StatusActivity extends Activity {
                 .isAdminActive(new ComponentName(this, AdminReceiver.class));
         admin.setEnabled(!adminActive);
         admin.setText(adminActive ? "Device admin active" : "Activate device admin");
-        status.setText("Service enabled: " + (enabled ? "yes" : "no") +
+        String enabledSetting = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        ComponentName guard = new ComponentName(this, MenuGuard.class);
+        boolean inSettings = enabledSetting != null && (enabledSetting.contains(guard.flattenToString())
+                || enabledSetting.contains(guard.flattenToShortString()));
+        long since = MenuGuard.config(this).getLong("diagnosticsSince", 0);
+        diagnostics.setText(Diag.verbose() ? "Stop detailed diagnostics" : "Start detailed diagnostics");
+        status.setText("Accessibility: on in Settings " + (inSettings ? "yes" : "no")
+                + ", connected now " + (enabled ? "yes" : "no") +
+                "\nDetailed diagnostics: " + (Diag.verbose() ? "on since " + timestamp(since) : "off")
+                + " (log " + Diag.logSize() / 1024 + " kB)" +
                 "\nLast connected: " + timestamp(prefs.getLong("connected", 0)) +
                 "\nDevice admin: " + (adminActive ? "active (uninstall blocked)" : "not active") +
                 "\nKeep-alive service: " + keepAliveLine(prefs) +

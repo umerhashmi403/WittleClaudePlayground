@@ -45,6 +45,7 @@ public final class KeepAliveService extends Service {
         }
         MenuGuard.status(context).edit().putString("keepAliveResult", result)
                 .putLong("keepAliveAttempt", System.currentTimeMillis()).apply();
+        Diag.log("keep-alive", result);
     }
 
     static void stop(Context context) {
@@ -75,12 +76,14 @@ public final class KeepAliveService extends Service {
         String from = intent == null ? "system restart" : String.valueOf(intent.getStringExtra("from"));
         MenuGuard.status(this).edit().putLong("keepAliveSince", System.currentTimeMillis())
                 .putString("keepAliveFrom", from).apply();
+        Diag.log("keep-alive", "running (started by " + from + ")");
         return START_STICKY;
     }
 
     @Override public void onDestroy() {
         running = false;
         MenuGuard.status(this).edit().putLong("keepAliveStopped", System.currentTimeMillis()).apply();
+        Diag.log("keep-alive", "stopped");
         super.onDestroy();
     }
 
