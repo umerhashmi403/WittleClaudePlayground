@@ -211,10 +211,20 @@ home
 sh_ am force-stop "$SETTINGS" > /dev/null
 
 # ---- 1. device owner ----------------------------------------------------------------------
-DO_OUT="$(sh_ dpm set-device-owner "$PKG/.AdminReceiver")"
-if ! echo "$DO_OUT" | grep -q Success && [ "$(sh_ id -u)" != "2000" ]; then
-  DO_OUT="$(sh_ su 2000 dpm set-device-owner "$PKG/.AdminReceiver")"
-fi
+# Android answers "already some accounts" until its device-policy service has handled the
+# boot-completed broadcast (it assumes the worst before then), so retry for up to 3 minutes.
+DO_OUT=""
+for attempt in $(seq 1 36); do
+  if [ "$(sh_ id -u)" = "2000" ]; then
+    DO_OUT="$(sh_ dpm set-device-owner "$PKG/.AdminReceiver")"
+  else
+    DO_OUT="$(sh_ su 2000 dpm set-device-owner "$PKG/.AdminReceiver")"
+  fi
+  echo "$DO_OUT" | grep -q Success && break
+  echo "$DO_OUT" | grep -q "some accounts" || break
+  sleep 5
+done
+DO_OUT="$(echo "$DO_OUT" | head -2 | tr '\n' ' ') (attempt $attempt)"
 if echo "$DO_OUT" | grep -q Success; then result set-device-owner PASS "$DO_OUT"; else result set-device-owner FAIL "$DO_OUT"; finish; fi
 sleep 2
 
