@@ -227,6 +227,8 @@ done
 DO_OUT="$(echo "$DO_OUT" | head -2 | tr '\n' ' ') (attempt $attempt)"
 if echo "$DO_OUT" | grep -q "Success: Device owner set"; then result set-device-owner PASS "$DO_OUT"; else result set-device-owner FAIL "$DO_OUT"; finish; fi
 sleep 2
+EXEMPT="$(sh_ dumpsys device_policy | grep -A4 -E 'policy_exempt_apps' | tr -s ' \n' ' ' | cut -c1-400)"
+result policy-exempt-apps INFO "${EXEMPT:-not printed by this Android version}"
 
 # ---- 2. nothing is locked before a password exists ---------------------------------------
 home
@@ -312,12 +314,22 @@ home
 # ---- 7. quick panel -----------------------------------------------------------------------
 qs_open() { sh_ cmd statusbar expand-settings > /dev/null; sleep 2; }
 qs_close() { sh_ cmd statusbar collapse > /dev/null; sleep 1; }
+tile_tap() { # regex -> taps the icon side of the tile (toggles on Android 16 and on Samsung)
+  local hit x
+  dump || return 1
+  hit="$(find_node any "$1" --up)" || return 1
+  set -- $hit
+  x=$(( $3 + ($5 - $3) * 18 / 100 ))
+  sh_ input tap "$x" "$2" > /dev/null
+  sleep 0.8
+}
 tile_toggle() { # name tile-regex setting-key
   local name="$1" rx="$2" key="$3" before after
   before="$(sh_ settings get global "$key")"
   qs_open
   shot "qs-$name"
-  if ! tap_node any "$rx" --clickable; then
+  if ! tile_tap "$rx"; then
+    cp "$DUMP" "$OUT/fail-qs-$name.xml" 2> /dev/null
     result "quick-panel-$name" FAIL "tile not found"
     qs_close
     return
@@ -328,11 +340,12 @@ tile_toggle() { # name tile-regex setting-key
   if [ "$before" != "$after" ]; then
     result "quick-panel-$name" PASS "$key $before -> $after without unlocking"
     qs_open
-    tap_node any "$rx" --clickable > /dev/null # put it back
+    tile_tap "$rx" > /dev/null # put it back
     sleep 3
   elif [ "$(classify "$C")" = BLOCKED ]; then
     result "quick-panel-$name" FAIL "the tile tried to open Settings ($C)"
   else
+    shot "qs-$name-after"
     result "quick-panel-$name" FAIL "$key stayed $before; focus $C"
   fi
   qs_close
@@ -344,7 +357,22 @@ tile_toggle bluetooth '(bluetooth.*)' bluetooth_on
 # Wi-Fi: on Android 12+ the Internet tile opens a system dialog that holds the Wi-Fi switch.
 WB="$(sh_ settings get global wifi_on)"
 qs_open
-if tap_node any '(internet.*|wi-?fi.*)' --clickable; then
+WDONE=0
+if tile_tap '(internet.*|wi-?fi.*)'; then
+  sleep 4
+  WA="$(sh_ settings get global wifi_on)"
+  if [ "$WB" != "$WA" ]; then
+    result quick-panel-wifi PASS "wifi_on $WB -> $WA from the tile's icon"
+    qs_open; tile_tap '(internet.*|wi-?fi.*)' > /dev/null; sleep 3
+    WDONE=1
+  fi
+fi
+back
+qs_close
+qs_open
+if [ "$WDONE" = 1 ]; then
+  :
+elif tap_node any '(internet.*|wi-?fi.*)' --clickable || tap_node any '(internet.*|wi-?fi.*)' --up; then
   sleep 2.5
   C="$(focus)"
   shot qs-internet
@@ -378,7 +406,7 @@ home
 
 # Long-press a tile: normally opens its Settings page.
 qs_open
-if dump && HIT="$(find_node any '(bluetooth.*)' --clickable)"; then
+if dump && HIT="$(find_node any '(bluetooth.*)' --up)"; then
   set -- $HIT
   sh_ input swipe "$1" "$2" "$1" "$2" 1500 > /dev/null
   sleep 3
@@ -587,7 +615,9 @@ if tap_scroll any '(remove device owner)' --clickable; then
   UN="$(sh_ pm uninstall "$PKG")"
   if echo "$UN" | grep -q Success; then result uninstall-after-removal PASS "$UN"; else result uninstall-after-removal FAIL "$UN"; fi
 else
-  result remove-device-owner FAIL "Remove device owner button not found"
+  shot remove-not-found
+  cp "$DUMP" "$OUT/fail-remove.xml" 2> /dev/null
+  result remove-device-owner FAIL "Remove device owner button not found (focus $(focus))"
 fi
 
 finish
