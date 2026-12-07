@@ -9,7 +9,9 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PermissionInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -38,9 +40,16 @@ final class Gate {
 
     enum Scope { SETTINGS, APPS }
 
-    /** Opened only while SETTINGS is unlocked. Settings search is its own app on stock Android. */
-    static final String DEFAULT_GUARDED =
-            "com.android.settings\ncom.android.settings.intelligence\ncom.google.android.settings.intelligence";
+    /**
+     * Opened only while SETTINGS is unlocked. Settings search is its own app on stock Android;
+     * Samsung keeps battery/background limits in Device care and automations in Modes and
+     * Routines. Packages that aren't installed are simply ignored.
+     */
+    static final String DEFAULT_GUARDED = "com.android.settings\n"
+            + "com.android.settings.intelligence\n"
+            + "com.google.android.settings.intelligence\n"
+            + "com.samsung.android.lool\n"
+            + "com.samsung.android.app.routines";
 
     private static final String PREFS = "gate";
     private static final String K_SALT = "pw_salt";
@@ -328,8 +337,10 @@ final class Gate {
                 .commit();
         DevicePolicyManager dpm = dpm(c);
         for (String p : old) {
-            if (!pkgs.contains(p)) step("unblock uninstall " + p,
-                    () -> dpm.setUninstallBlocked(admin(c), p, false));
+            if (!pkgs.contains(p)) {
+                step("unblock uninstall " + p, () -> dpm.setUninstallBlocked(admin(c), p, false));
+                step("release permissions " + p, () -> setGrantedPermissionsFixed(c, p, false));
+            }
         }
         enforce(c);
     }
@@ -638,6 +649,7 @@ final class Gate {
         }
         for (String p : prot) {
             step("block uninstall " + p, () -> dpm.setUninstallBlocked(admin, p, true));
+            step("lock permissions " + p, () -> setGrantedPermissionsFixed(c, p, true));
         }
         dpm.setShortSupportMessage(admin, c.getString(R.string.support_message));
         if (Build.VERSION.SDK_INT >= 33) {
@@ -656,6 +668,38 @@ final class Gate {
                     dpm.setPermittedAccessibilityServices(admin, new ArrayList<>(allowed)));
         } else {
             step("permit accessibility", () -> dpm.setPermittedAccessibilityServices(admin, null));
+        }
+    }
+
+    /**
+     * Fixes (or releases) the runtime permissions a protected app currently holds, so they can't
+     * be revoked from the permission screens (which live outside Settings).
+     */
+    private static void setGrantedPermissionsFixed(Context c, String pkg, boolean fixed) {
+        PackageManager pm = c.getPackageManager();
+        PackageInfo pi;
+        try {
+            pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS);
+        } catch (PackageManager.NameNotFoundException e) {
+            return;
+        }
+        if (pi.requestedPermissions == null) return;
+        DevicePolicyManager dpm = dpm(c);
+        for (int i = 0; i < pi.requestedPermissions.length; i++) {
+            String perm = pi.requestedPermissions[i];
+            boolean granted = (pi.requestedPermissionsFlags[i]
+                    & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0;
+            try {
+                PermissionInfo info = pm.getPermissionInfo(perm, 0);
+                if (info.getProtection() != PermissionInfo.PROTECTION_DANGEROUS) continue;
+            } catch (PackageManager.NameNotFoundException e) {
+                continue;
+            }
+            if (fixed && !granted) continue;
+            int state = fixed ? DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+                    : DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT;
+            if (dpm.getPermissionGrantState(admin(c), pkg, perm) == state) continue;
+            step("grant state " + perm, () -> dpm.setPermissionGrantState(admin(c), pkg, perm, state));
         }
     }
 
@@ -717,6 +761,7 @@ final class Gate {
         for (String r : all) step("clear " + r, () -> dpm.clearUserRestriction(admin, r));
         for (String p : protectedPackages(c)) {
             step("unblock " + p, () -> dpm.setUninstallBlocked(admin, p, false));
+            step("release permissions " + p, () -> setGrantedPermissionsFixed(c, p, false));
         }
         if (Build.VERSION.SDK_INT >= 30) {
             step("user control", () ->

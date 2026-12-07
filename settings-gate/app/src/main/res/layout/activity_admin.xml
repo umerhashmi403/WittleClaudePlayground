@@ -27,7 +27,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Your blocker apps, one package name per line. They can't be uninstalled, force-stopped or have data cleared, and any accessibility service they have switched on when you save is switched straight back on if turned off." />
+            android:text="Your blocker apps, one package name per line. They can't be uninstalled, force-stopped or have data cleared, the permissions they hold can't be revoked, and any accessibility service they have switched on when you save is switched straight back on if turned off." />
 
         <EditText
             android:id="@+id/protectedList"
@@ -62,7 +62,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="One package name per line. The first three are Settings and the two Settings-search apps." />
+            android:text="One package name per line. Defaults: Settings, the two Settings-search apps, and Samsung's Device care and Modes and Routines (ignored if not installed)." />
 
         <EditText
             android:id="@+id/packages"

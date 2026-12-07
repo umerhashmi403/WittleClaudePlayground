@@ -154,6 +154,7 @@ sh_ chmod 644 /data/local/tmp/sideload.apk
 sh_ settings put secure enabled_accessibility_services "$BLOCKER_A11Y" > /dev/null
 sh_ settings put secure accessibility_enabled 1 > /dev/null
 sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null
+sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
 
 if [ "$SCENARIO" = "main" ]; then
@@ -319,6 +320,12 @@ sh_ am start -a android.intent.action.DELETE -d "package:$BLOCKER" > /dev/null; 
 tap_node any '(ok|uninstall)' --clickable > /dev/null; sleep 4
 if installed "$BLOCKER"; then result uninstall-protected-from-ui PASS "still installed"; else result uninstall-protected-from-ui FAIL "blocker was uninstalled"; fi
 home
+REV="$(sh_ pm revoke "$BLOCKER" android.permission.POST_NOTIFICATIONS)"
+if sh_ dumpsys package "$BLOCKER" | grep -q "android.permission.POST_NOTIFICATIONS: granted=true"; then
+  result revoke-protected-permission PASS "still granted ($(echo "$REV" | head -1 | cut -c1-120))"
+else
+  result revoke-protected-permission FAIL "revoked"
+fi
 OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
 if installed "$SIDELOAD"; then result install-while-locked FAIL "installed: $OUTI"; else result install-while-locked PASS "refused: $(echo "$OUTI" | tail -1 | cut -c1-160)"; fi
 sh_ am start -a android.intent.action.VIEW -t application/vnd.android.package-archive -d file:///data/local/tmp/sideload.apk > /dev/null
