@@ -1,7 +1,8 @@
 # Settings Gate
 
-A device-owner app for Android (built for a Samsung Galaxy F24, works on Android 10+). It locks the
-Settings app behind a password. The quick panel still works, so you can turn Wi-Fi, Bluetooth,
+A device-owner app for Android (built for a Samsung Galaxy F24). It locks the Settings app behind a
+password. It installs on Android 10 and later, but **Android 15 and later refuse to let Settings be
+locked** (see Limits). The quick panel still works, so you can turn Wi-Fi, Bluetooth,
 airplane mode and so on on and off without unlocking.
 
 ## Family Link: pick one
