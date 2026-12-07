@@ -57,7 +57,12 @@ public final class MenuGuard extends AccessibilityService {
     private void noteOwner(int windowId, CharSequence pkg) {
         if (windowId < 0 || pkg == null) return;
         if (windowOwners.size() > 300) windowOwners.clear();
-        windowOwners.put(windowId, pkg.toString());
+        String name = pkg.toString();
+        // A launcher or System UI claim sticks: another app's event naming the
+        // same window must not hide it from the guard.
+        String previous = windowOwners.get(windowId);
+        if (previous != null && isMenuHost(previous) && !isMenuHost(name)) return;
+        windowOwners.put(windowId, name);
     }
 
     /** The window's root if a launcher or System UI owns it; otherwise null, without waiting on its app. */
@@ -103,8 +108,10 @@ public final class MenuGuard extends AccessibilityService {
             } catch (RuntimeException e) {
                 owner = "(read failed: " + e.getClass().getSimpleName() + ")";
             }
-            // An event naming this window later overrides a failed read.
-            windowOwners.putIfAbsent(windowId, owner);
+            // A direct read naming a launcher or System UI wins; otherwise keep
+            // whatever an event has said since.
+            if (isMenuHost(owner)) windowOwners.put(windowId, owner);
+            else windowOwners.putIfAbsent(windowId, owner);
             probing.remove(windowId);
             long took = SystemClock.uptimeMillis() - start;
             if (took >= 300) {
