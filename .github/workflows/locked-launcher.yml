@@ -6,6 +6,10 @@ on:
       - 'no-uninstall-launcher/**'
       - '.github/workflows/locked-launcher.yml'
   workflow_dispatch:
+    inputs:
+      apis:
+        description: 'Emulator API levels, as a JSON list'
+        default: '[30, 35, 36]'
 
 permissions:
   contents: read
@@ -44,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35, 36]
+        api: ${{ fromJSON(github.event.inputs.apis || '[30, 35, 36]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

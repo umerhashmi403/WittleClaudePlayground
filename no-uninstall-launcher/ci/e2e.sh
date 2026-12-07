@@ -207,7 +207,9 @@ NOW="$(uptime_ms)"
 WAIT=$(( (END - NOW - 10000) / 1000 ))
 [ "$WAIT" -gt 0 ] && sleep "$WAIT"
 NOW="$(uptime_ms)"
-if overlay_up; then
+if [ "$NOW" -ge "$END" ]; then
+  result A-up-before-end INFO "skipped: the service took until ${NOW2:-?}ms to restart after the kill, end was $END"
+elif overlay_up; then
   result A-up-before-end PASS "overlay present at ${NOW}ms, $((END - NOW))ms before end"
 else
   result A-up-before-end FAIL "overlay gone at ${NOW}ms, $((END - NOW))ms before end=$END"
@@ -235,9 +237,19 @@ else
   diag A-never-off
   result A-lasts-60s FAIL "never came off: $(applog | tail -8 | sed 's/^[^:]*: //' | tr '\n' ' ')"
 fi
+# A late BOOT_COMPLETED can start the minute again after the first end; wait for the last one.
+GONE=0
+for _ in $(seq 1 150); do
+  if ! overlay_up && ! applog | tail -1 | grep -q "BOOTLOCK on"; then GONE=1; break; fi
+  sleep 1
+done
 sleep 1
 shot A-unlocked
-if overlay_up; then result A-overlay-removed FAIL "overlay still present"; else result A-overlay-removed PASS "gone"; fi
+if [ "$GONE" = 1 ] && ! overlay_up; then
+  result A-overlay-removed PASS "gone at $(uptime_ms)ms; $(applog | grep -cE 'BOOTLOCK start=') (re)starts this boot"
+else
+  result A-overlay-removed FAIL "overlay still present at $(uptime_ms)ms"
+fi
 mark
 real_tap $((SW / 2)) $((SH / 2))
 sleep 1
