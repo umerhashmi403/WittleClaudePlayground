@@ -48,6 +48,8 @@ public final class MenuGuard extends AccessibilityService {
     // no event has named yet is read once on a separate thread to learn its owner.
     private final ConcurrentHashMap<Integer, String> windowOwners = new ConcurrentHashMap<>();
     private final Set<Integer> probing = ConcurrentHashMap.newKeySet();
+    // When a window whose read came back empty may be read again.
+    private final ConcurrentHashMap<Integer, Long> probeAfter = new ConcurrentHashMap<>();
     private final ExecutorService prober = Executors.newFixedThreadPool(2, task -> {
         Thread thread = new Thread(task, "guard-window-probe");
         thread.setDaemon(true);
@@ -90,10 +92,12 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private void probeOwner(int windowId) {
+        Long after = probeAfter.get(windowId);
+        if (after != null && SystemClock.uptimeMillis() < after) return;
         if (!probing.add(windowId)) return;
         prober.execute(() -> {
             long start = SystemClock.uptimeMillis();
-            String owner = "(unreadable)";
+            String owner = null;
             try {
                 for (AccessibilityWindowInfo window : getWindows()) {
                     if (window.getId() == windowId) {
@@ -106,16 +110,25 @@ public final class MenuGuard extends AccessibilityService {
                     window.recycle();
                 }
             } catch (RuntimeException e) {
-                owner = "(read failed: " + e.getClass().getSimpleName() + ")";
+                owner = null;
             }
-            // A direct read naming a launcher or System UI wins; otherwise keep
-            // whatever an event has said since.
-            if (isMenuHost(owner)) windowOwners.put(windowId, owner);
-            else windowOwners.putIfAbsent(windowId, owner);
-            probing.remove(windowId);
             long took = SystemClock.uptimeMillis() - start;
+            if (owner == null) {
+                // Empty read: a window can be listed before it has content. Never
+                // record an owner from this; try again shortly (later if slow).
+                probeAfter.put(windowId, SystemClock.uptimeMillis() + (took >= 1000 ? 15_000 : 500));
+                if (probeAfter.size() > 300) probeAfter.clear();
+            } else if (isMenuHost(owner)) {
+                // A direct read naming a launcher or System UI wins.
+                windowOwners.put(windowId, owner);
+                probeAfter.remove(windowId);
+            } else {
+                windowOwners.putIfAbsent(windowId, owner);
+                probeAfter.remove(windowId);
+            }
+            probing.remove(windowId);
             if (took >= 300) {
-                Diag.log("probe", "window " + windowId + " (" + owner + ") took " + took
+                Diag.log("probe", "window " + windowId + " (" + (owner == null ? "no content yet" : owner) + ") took " + took
                         + " ms to read; read off the main thread, so blocking was not held up");
             }
         });

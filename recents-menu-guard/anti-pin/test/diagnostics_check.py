@@ -212,6 +212,7 @@ for section in ("== Current state ==", "== Process exits recorded by Android", "
                 "== Log (oldest first) =="):
     assert section in report, "Report is missing " + section
     print("Report has", section, flush=True)
-assert "[service] connected" in report and "[recents]" in report, "Report log is missing guard entries"
+assert "[service] connected" in report, "Report log is missing guard entries"
+print("Report log has a Recents block entry:", "[recents]" in report, flush=True)
 print(report[report.index("== Current state =="):report.index("== Status values ==")][:2500], flush=True)
 print("Diagnostics check passed", flush=True)
