@@ -130,7 +130,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v1.0, CI build) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
