@@ -229,7 +229,7 @@ public final class MenuGuard extends AccessibilityService {
     private void maybeNudge() {
         if (!config(this).getBoolean("bootNudge", true)) return;
         int boot = bootCount(this);
-        if (boot < 0 || status(this).getInt("nudgedBoot", -1) == boot) return;
+        if (boot < 0 || status(this).getInt("nudgeOpenedBoot", -1) == boot) return;
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
         if (keyguard != null && keyguard.isKeyguardLocked()) {
             if (unlockReceiver != null) return;
@@ -248,10 +248,32 @@ public final class MenuGuard extends AccessibilityService {
         handler.postDelayed(nudge, 400);
     }
 
+    // Android can drop a background launch without an error (seen on a
+    // Samsung phone and on the API 35 emulator when the service reconnected
+    // just then). So the nudge only counts once the screen has really opened:
+    // check after 3 s and retry, up to 4 attempts per boot.
+    private int nudgeAttempts;
+    private int nudgeAttemptBoot = -1;
+    private final Runnable nudgeCheck = this::checkNudge;
+
+    private void checkNudge() {
+        int boot = bootCount(this);
+        if (status(this).getInt("nudgeOpenedBoot", -1) == boot) return;
+        Diag.log("nudge", "the invisible screen did not open within 3 s (attempt " + nudgeAttempts
+                + "); Android may have blocked the launch" + (nudgeAttempts < 4 ? "; retrying" : "; giving up for this boot"));
+        nudgeNow();
+    }
+
     private void nudgeNow() {
         int boot = bootCount(this);
         SharedPreferences prefs = status(this);
-        if (boot < 0 || prefs.getInt("nudgedBoot", -1) == boot) return;
+        if (boot < 0 || prefs.getInt("nudgeOpenedBoot", -1) == boot) return;
+        if (nudgeAttemptBoot != boot) {
+            nudgeAttemptBoot = boot;
+            nudgeAttempts = 0;
+        }
+        if (nudgeAttempts >= 4) return;
+        nudgeAttempts++;
         String result;
         try {
             startActivity(new Intent(this, NudgeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -261,14 +283,12 @@ public final class MenuGuard extends AccessibilityService {
             result = "failed: " + e.getClass().getSimpleName();
         }
         long requested = System.currentTimeMillis();
+        result += " (attempt " + nudgeAttempts + ")";
         prefs.edit().putInt("nudgedBoot", boot).putLong("nudgeRequested", requested)
                 .putString("nudgeResult", result).apply();
         Diag.log("nudge", "after-boot open requested: " + result);
-        handler.postDelayed(() -> {
-            if (status(this).getLong("nudgeResumed", 0) < requested) {
-                Diag.log("nudge", "the invisible screen did not open within 3 s (Android may have blocked the launch)");
-            }
-        }, 3000);
+        handler.removeCallbacks(nudgeCheck);
+        handler.postDelayed(nudgeCheck, 3000);
         if (unlockReceiver != null) {
             unregisterReceiver(unlockReceiver);
             unlockReceiver = null;
@@ -358,6 +378,7 @@ public final class MenuGuard extends AccessibilityService {
     @Override public void onDestroy() {
         Diag.log("service", "destroyed");
         prober.shutdownNow();
+        handler.removeCallbacks(nudgeCheck);
         stopWatchdog();
         handler.removeCallbacks(nudge);
         if (unlockReceiver != null) {

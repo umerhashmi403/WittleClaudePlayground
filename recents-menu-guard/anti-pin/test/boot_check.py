@@ -233,8 +233,8 @@ trials("B")
 shell("run-as", PACKAGE, "rm", "-f", "shared_prefs/config.xml")
 reboot_and_unlock()
 boot = shell("settings", "get", "global", "boot_count")
-wait_for(lambda: read_status().get("nudgedBoot") == boot and int(read_status().get("nudgeResumed", 0)) > 0,
-         "Nudge did not run after the reboot", 30)
+wait_for(lambda: read_status().get("nudgeOpenedBoot") == boot,
+         "Nudge did not open after the reboot (with retries)", 30)
 status = read_status()
 print("C nudge:", status.get("nudgeResult"), "| boot", boot, "| requested", status.get("nudgeRequested"),
       "| resumed", status.get("nudgeResumed"), flush=True)

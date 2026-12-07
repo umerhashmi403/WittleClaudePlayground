@@ -1,6 +1,7 @@
 package dev.antipin.menu;
 
 import android.app.Activity;
+import android.provider.Settings;
 
 /**
  * Opened once per boot by the guard, right after unlock, and closed at once.
@@ -10,7 +11,9 @@ import android.app.Activity;
 public final class NudgeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
-        MenuGuard.status(this).edit().putLong("nudgeResumed", System.currentTimeMillis()).apply();
+        MenuGuard.status(this).edit().putLong("nudgeResumed", System.currentTimeMillis())
+                .putInt("nudgeOpenedBoot", Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, -1))
+                .apply();
         Diag.log("nudge", "invisible screen opened");
         // A visible activity is an allowed moment to start a foreground service.
         KeepAliveService.start(this, "after-boot nudge");
