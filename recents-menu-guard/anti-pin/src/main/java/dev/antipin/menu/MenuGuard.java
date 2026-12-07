@@ -20,6 +20,10 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public final class MenuGuard extends AccessibilityService {
@@ -34,6 +38,81 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    // ---- Which app owns each window ----
+    // Reading a window waits on the app that owns it, up to about 5 s if that
+    // app is busy or frozen (seen on emulators: the guard's main thread stuck
+    // 4-5 s behind a frozen foreground app, unable to block anything). So the
+    // main thread reads only launcher and System UI windows. Owners come for
+    // free from accessibility events (each names its window and app); a window
+    // no event has named yet is read once on a separate thread to learn its owner.
+    private final ConcurrentHashMap<Integer, String> windowOwners = new ConcurrentHashMap<>();
+    private final Set<Integer> probing = ConcurrentHashMap.newKeySet();
+    private final ExecutorService prober = Executors.newFixedThreadPool(2, task -> {
+        Thread thread = new Thread(task, "guard-window-probe");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private void noteOwner(int windowId, CharSequence pkg) {
+        if (windowId < 0 || pkg == null) return;
+        if (windowOwners.size() > 300) windowOwners.clear();
+        windowOwners.put(windowId, pkg.toString());
+    }
+
+    /** The window's root if a launcher or System UI owns it; otherwise null, without waiting on its app. */
+    private AccessibilityNodeInfo hostRoot(AccessibilityWindowInfo window, String step) {
+        int id = window.getId();
+        String owner = windowOwners.get(id);
+        if (owner == null) {
+            probeOwner(id);
+            return null;
+        }
+        if (!isMenuHost(owner)) return null;
+        Diag.op(step + " (" + owner + ")");
+        return window.getRoot();
+    }
+
+    /** Root of the active window, only if a launcher or System UI owns it. */
+    private AccessibilityNodeInfo activeHostRoot(String step) {
+        Diag.op(step + ": listing windows");
+        AccessibilityNodeInfo root = null;
+        for (AccessibilityWindowInfo window : getWindows()) {
+            if (root == null && window.isActive()) root = hostRoot(window, step);
+            window.recycle();
+        }
+        return root;
+    }
+
+    private void probeOwner(int windowId) {
+        if (!probing.add(windowId)) return;
+        prober.execute(() -> {
+            long start = SystemClock.uptimeMillis();
+            String owner = "(unreadable)";
+            try {
+                for (AccessibilityWindowInfo window : getWindows()) {
+                    if (window.getId() == windowId) {
+                        AccessibilityNodeInfo root = window.getRoot();
+                        if (root != null) {
+                            owner = String.valueOf(root.getPackageName());
+                            root.recycle();
+                        }
+                    }
+                    window.recycle();
+                }
+            } catch (RuntimeException e) {
+                owner = "(read failed: " + e.getClass().getSimpleName() + ")";
+            }
+            // An event naming this window later overrides a failed read.
+            windowOwners.putIfAbsent(windowId, owner);
+            probing.remove(windowId);
+            long took = SystemClock.uptimeMillis() - start;
+            if (took >= 300) {
+                Diag.log("probe", "window " + windowId + " (" + owner + ") took " + took
+                        + " ms to read; read off the main thread, so blocking was not held up");
+            }
+        });
+    }
     private boolean pinned;
     private boolean actionAttempted;
     private long verifyAt;
@@ -271,6 +350,7 @@ public final class MenuGuard extends AccessibilityService {
 
     @Override public void onDestroy() {
         Diag.log("service", "destroyed");
+        prober.shutdownNow();
         stopWatchdog();
         handler.removeCallbacks(nudge);
         if (unlockReceiver != null) {
@@ -292,6 +372,7 @@ public final class MenuGuard extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         int type = event.getEventType();
         CharSequence pkg = event.getPackageName();
+        noteOwner(event.getWindowId(), pkg);
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != null) {
             Diag.foreground = pkg.toString();
         }
@@ -335,8 +416,7 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private void inspectActiveMenu() {
-        Diag.op("menu check: reading the active window");
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = activeHostRoot("menu check: reading the active window");
         if (root == null) return;
         try {
             if (!isMenuHost(root.getPackageName())) return;
@@ -431,8 +511,7 @@ public final class MenuGuard extends AccessibilityService {
 
     private void inspectRecentsScreen(String trigger) {
         if (pinned || !config(this).getBoolean("blockRecents", true)) return;
-        Diag.op("Recents check: reading the active window");
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = activeHostRoot("Recents check: reading the active window");
         long now = SystemClock.uptimeMillis();
         if (root == null) return;
         try {
@@ -581,8 +660,7 @@ public final class MenuGuard extends AccessibilityService {
     }
 
     private void inspectActiveAppsPanel(boolean allWindows, String trigger) {
-        Diag.op("Active apps check: reading the active window");
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = activeHostRoot("Active apps check: reading the active window");
         if (root != null) {
             try {
                 if (dismissActiveApps(root, trigger)) return;
@@ -599,8 +677,7 @@ public final class MenuGuard extends AccessibilityService {
             int type = window.getType();
             if (!handled && type != AccessibilityWindowInfo.TYPE_INPUT_METHOD
                     && type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
-                if (Diag.verbose()) Diag.op("Active apps check: reading window \"" + window.getTitle() + "\" (type " + type + ")");
-                AccessibilityNodeInfo windowRoot = window.getRoot();
+                AccessibilityNodeInfo windowRoot = hostRoot(window, "Active apps check: reading a window");
                 if (windowRoot != null) {
                     try {
                         handled = dismissActiveApps(windowRoot, trigger);
@@ -623,6 +700,10 @@ public final class MenuGuard extends AccessibilityService {
         boolean retry = sameWindow && now - lastPanelTime < 3000;
         lastPanelWindow = root.getWindowId();
         lastPanelTime = now;
+        // Look at the guard's own row before the click (the panel may close right after),
+        // but only every 10 minutes, so it rarely delays the dismissal.
+        String row = System.currentTimeMillis() - status(this).getLong("guardRowSeen", 0) > 600_000
+                ? guardRow(root, getString(R.string.app_name)) : null;
         boolean clicked = !retry && clickDone(root);
         boolean accepted = clicked || performGlobalAction(GLOBAL_ACTION_BACK);
         String result = clicked ? "Done click accepted"
@@ -639,7 +720,6 @@ public final class MenuGuard extends AccessibilityService {
                 .putString("panelResult", result);
         putResponsiveness(edit);
         // Whether Android offers a Stop button for the guard itself in this panel.
-        String row = guardRow(root, getString(R.string.app_name));
         if (row != null) edit.putString("guardRow", row).putLong("guardRowSeen", System.currentTimeMillis());
         edit.apply();
         return true;

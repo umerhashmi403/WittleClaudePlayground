@@ -15,3 +15,7 @@ Handset check: open Recents Menu Guard and note **Active apps dismissals**. Open
 Detection depends on the menu appearing in the accessibility tree in time. A tap can beat dismissal. For an already pinned app, the guard samples the Android pin state approximately every 750 ms while running. On Android 11 or newer it checks available system actions for an explicit English unpin label, requests it once if available, and checks the resulting state. The status screen shows the last detection and outcome. Stock Android documents no standard unpin action. One UI availability needs a handset test. To disable pinning itself on a Galaxy, turn off **Allow apps to be pinned** under **Security and privacy → More security settings**.
 
 Build with JDK 17, Gradle 8.9, and Android SDK 35 using `gradle :anti-pin:assembleDebug`. The GitHub Actions job publishes the APK, then checks the real stock API 34 launcher before and after an emulator reboot. Stock Android results do not establish Samsung launcher behavior.
+
+## Window reads (1.7)
+
+Reading a window waits on the app that owns it, up to about 5 s if that app is busy or frozen. In 1.6 diagnostics on emulators, a frozen foreground app held the guard's main thread for 4-5 s, during which it could not block Recents or anything else. From 1.7 the main thread reads only launcher and System UI windows. Which app owns a window comes from accessibility events, which name both; a window no event has named yet is read once on a separate thread to learn its owner.
