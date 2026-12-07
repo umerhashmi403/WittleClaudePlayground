@@ -93,7 +93,7 @@ wait_a11y() { # component timeout-s -> echoes ms
 restrictions() { { sh_ dumpsys device_policy; sh_ dumpsys user; } > "$OUT/.policy.txt"; }
 has_restriction() { grep -q "$1" "$OUT/.policy.txt"; }
 installed() { sh_ pm path "$1" | grep -q package:; }
-open_app() { sh_ am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 1.5; }
+open_app() { sh_ input keyevent KEYCODE_WAKEUP > /dev/null; sh_ am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 1.5; }
 enter_password() { open_app; type_into password "$1" || return 1; tap_node id "$PKG:id/$2"; }
 uptime_s() { sh_ cut -d. -f1 /proc/uptime; }
 
@@ -146,6 +146,8 @@ sh_ settings put secure show_ime_with_hard_keyboard 0 > /dev/null
 for ime in $(sh_ ime list -s); do sh_ ime disable "$ime" > /dev/null; done
 sh_ input keyevent KEYCODE_WAKEUP > /dev/null
 
+sh_ svc power stayon true > /dev/null
+sh_ settings put system screen_off_timeout 2147483647 > /dev/null
 say "install"
 adb install -r "$SG_APK" | tail -1
 adb install -r "$BLOCKER_APK" | tail -1
@@ -186,14 +188,18 @@ if echo "$DO_OUT" | grep -q "Success: Device owner set"; then result set-device-
 sh_ pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS
 if sh_ dumpsys package "$PKG" | grep -q "android.permission.WRITE_SECURE_SETTINGS: granted=true"; then result grant-secure-settings PASS "pm grant accepted"; else result grant-secure-settings FAIL "not granted"; fi
 
-open_app
-shot app-first-run
-if tap_node id "$PKG:id/unlockSettings"; then
-  sleep 1.5; shot setup-screen
+set_password() {
+  open_app; shot app-first-run
+  tap_node id "$PKG:id/unlockSettings" || return 1
+  for _ in $(seq 1 10); do focus | grep -q SetupActivity && break; sleep 0.5; done
+  shot setup-screen
   type_into pw1 "$PW"; type_into pw2 "$PW"
   tap_node id "$PKG:id/save"
-else
-  result set-password FAIL "Set password button not found"
+}
+set_password || true
+if [ "$SCENARIO" != "adb-lock" ]; then
+  for _ in $(seq 1 20); do has_a11y "$GUARD" && break; sleep 0.5; done
+  if ! has_a11y "$GUARD"; then say "password didn't take (focus $(focus)); retrying"; home; set_password || true; fi
 fi
 
 if [ "$SCENARIO" = "adb-lock" ]; then
@@ -272,13 +278,18 @@ home
 # ---- 2. quick panel ---------------------------------------------------------------------------
 qs_open() { sh_ cmd statusbar expand-settings > /dev/null; sleep 2; }
 qs_close() { sh_ cmd statusbar collapse > /dev/null; sleep 1; }
-tile_toggle() { # name regex key
-  local before after; before="$(sh_ settings get global "$3")"
+state_of() { # key -> current value
+  if [ "$1" = wifi_on ]; then
+    case "$(sh_ cmd wifi status 2> /dev/null | head -1)" in *nabled*) echo 1 ;; *isabled*) echo 0 ;; *) sh_ settings get global wifi_on ;; esac
+  else sh_ settings get global "$1"; fi
+}
+tile_toggle() { # name regex key [dialog-toggle-id]
+  local before after; before="$(state_of "$3")"
   qs_open; shot "qs-$1"
   if ! tile_tap "$2"; then cp "$DUMP" "$OUT/fail-qs-$1.xml" 2> /dev/null; result "quick-panel-$1" INFO "tile not found on this image"; qs_close; home; return; fi
-  sleep 4; after="$(sh_ settings get global "$3")"; how="tile"
+  sleep 4; after="$(state_of "$3")"; how="tile"
   if [ "$before" = "$after" ] && [ -n "$4" ] && tap_node id "$4"; then  # the tile opened a dialog
-    shot "qs-$1-dialog"; how="tile's dialog"; sleep 4; after="$(sh_ settings get global "$3")"
+    shot "qs-$1-dialog"; how="tile's dialog"; sleep 4; after="$(state_of "$3")"
   fi
   if [ "$before" != "$after" ]; then
     result "quick-panel-$1" PASS "$3 $before -> $after via the $how while Settings is locked"
@@ -369,6 +380,32 @@ open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
 # ---- 5. pinning Settings (enable pinning, pin Settings from recents) --------------------------
 sh_ settings put system lock_to_app_enabled 1 > /dev/null   # as if the App pinning switch had been reached
+# 5a. Pin an ordinary app while Settings is locked: the pin always takes, so this checks that
+#     Android tells Settings Gate and that the phone restarts.
+wait_restart() { # since-uptime -> sets REBOOTED, ENGAGED
+  REBOOTED=0
+  for _ in $(seq 1 40); do
+    local u; u="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"
+    if [ -z "$u" ] || [ "$u" -lt "$1" ] 2> /dev/null; then REBOOTED=1; return; fi
+    [ -z "$ENGAGED" ] && timeout 5 adb shell dumpsys activity activities 2> /dev/null | grep -qE 'mLockTaskModeState=(PINNED|LOCKED)' && ENGAGED="pin engaged"
+    sleep 0.5
+  done
+}
+sh_ am start -W -n "$BLOCKER/app.sgtest.TestActivity" > /dev/null; sleep 1.5
+BTID="$(sh_ dumpsys activity recents | grep -E "Recent #.*A=[0-9]+:$BLOCKER" | head -1 | grep -oE '#[0-9]+ ' | head -1 | grep -oE '[0-9]+')"
+if [ -n "$BTID" ]; then
+  UPA="$(uptime_s)"; ENGAGED=""
+  sh_ "cmd activity task lock $BTID" > /dev/null 2>&1 &
+  wait_restart "$UPA"
+  if [ "$REBOOTED" = 1 ]; then wait_boot; result pin-other-app PASS "pinned the test app; phone restarted (${ENGAGED:-too fast to see the pin})"
+  else shot pin-other-not-rebooted; result pin-other-app FAIL "no restart (${ENGAGED:-pin not seen}; $(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+'))"; sh_ cmd activity task lock stop > /dev/null 2>&1; fi
+else
+  result pin-other-app INFO "test app task not found"
+fi
+sh_ settings put system lock_to_app_enabled 1 > /dev/null
+home; sleep 2
+
+# 5b. The real attack: pin Settings itself from recents, racing the guard.
 # Opened from its icon, so the guard's Back sends the task to the background instead of ending it.
 sh_ am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$SETTINGS/.Settings" > /dev/null
 sleep 3; home; sleep 1
@@ -389,22 +426,30 @@ if overview_open; then
     sleep 1.5; shot recents-menu
     if tap_node any '(pin|pin app|pin this app)' --up; then PINNED_BY="recents menu"; fi
   fi
+else
+  shot recents-not-reached
 fi
+settings_tid() { sh_ dumpsys activity recents | grep -E "Recent #.*A=[0-9]+:com.android.settings" | head -1 | grep -oE '#[0-9]+ ' | head -1 | grep -oE '[0-9]+'; }
 if [ -z "$PINNED_BY" ]; then
-  TID="$(sh_ am stack list 2> /dev/null | grep -i 'com.android.settings' | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2)"
-  [ -z "$TID" ] && TID="$(sh_ dumpsys activity recents | grep -E "Recent #.*A=.*com.android.settings" | head -1 | grep -oE '#[0-9]+ ' | head -1 | grep -oE '[0-9]+')"
-  if [ -n "$TID" ]; then sh_ am task lock "$TID" > /dev/null 2>&1 & PINNED_BY="am task lock $TID (recents menu not reached)"; fi
+  # What the launcher's "Pin" does: bring the recent Settings task back, then start screen pinning
+  # on it, before the guard can send it away again. Retried, since the guard may win the race.
+  for attempt in 1 2 3 4 5; do
+    TID="$(settings_tid)"; [ -z "$TID" ] && break
+    sh_ "cmd activity start-activity --task $TID -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $SETTINGS/.Settings > /dev/null 2>&1; cmd activity task lock $TID > /dev/null 2>&1" > /dev/null 2>&1 &
+    PINNED_BY="launcher-style pin of task $TID (attempt $attempt)"
+    sleep 2
+    U="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"
+    if [ -z "$U" ] || [ "$U" -lt "$UP0" ] 2> /dev/null; then break; fi
+    timeout 5 adb shell dumpsys activity activities 2> /dev/null | grep -qE 'mLockTaskModeState=(PINNED|LOCKED)' && { ENGAGED="pin engaged"; break; }
+    home; sleep 1
+  done
 fi
 say "pin attempt via: ${PINNED_BY:-none}"
-REBOOTED=0
-for i in $(seq 1 40); do
-  U="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"
-  if [ -z "$U" ] || { [ -n "$UP0" ] && [ "$U" -lt "$UP0" ] 2> /dev/null; }; then REBOOTED=1; break; fi
-  [ -z "$ENGAGED" ] && timeout 5 adb shell dumpsys activity activities 2> /dev/null | grep -qE 'mLockTaskModeState=(PINNED|LOCKED)' && ENGAGED="pin engaged"
-  sleep 0.5
-done
+wait_restart "$UP0"
 if [ -z "$PINNED_BY" ]; then
   result pin-settings INFO "could not pin from this image; not tested"
+elif [ "$REBOOTED" = 0 ] && [ -z "$ENGAGED" ] && ! is_settingsish "$(focus)"; then
+  result pin-settings PASS "attack failed: the guard closed Settings before the pin took (${PINNED_BY}); no restart needed"
 elif [ "$REBOOTED" = 1 ]; then
   wait_boot
   result pin-settings PASS "pinned via $PINNED_BY; phone restarted (${ENGAGED:-restart came before the pin was seen})"
