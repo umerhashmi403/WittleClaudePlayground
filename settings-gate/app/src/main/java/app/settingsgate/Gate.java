@@ -37,7 +37,8 @@ import java.util.regex.Pattern;
 
 /**
  * All policy logic. Two things can be unlocked with the password, each on its own timer:
- *   SETTINGS - the guarded apps (Settings and Settings search) and the settings-type rules;
+ *   SETTINGS - the paused-app list, the settings-type rules and the tamper checks (lockdown,
+ *              device-admin tripwire, restart on pinning);
  *   APPS     - installing, uninstalling and managing apps.
  * Everything else (hardening, protected apps, pinning response) is always on.
  */
@@ -47,7 +48,9 @@ final class Gate {
     enum Scope { SETTINGS, APPS }
 
     /**
-     * Opened only while SETTINGS is unlocked. Settings search is its own app on stock Android;
+     * Paused (where Android allows it) while SETTINGS is locked. Since 2.8 nothing closes them:
+     * Android 15 and later refuse to pause Settings and Settings search, so those stay usable.
+     * Settings search is its own app on stock Android;
      * Samsung keeps battery/background limits in Device care and automations in Modes and
      * Routines; Digital Wellbeing (Google's and Samsung's) can pause apps with Focus mode and
      * app timers. Packages that aren't installed are simply ignored.
@@ -69,7 +72,7 @@ final class Gate {
     private static final String K_SALT = "pw_salt";
     private static final String K_HASH = "pw_hash";
     private static final String K_ITER = "pw_iter";
-    private static final String K_PACKAGES = "packages";           // guarded packages
+    private static final String K_PACKAGES = "packages";           // paused while Settings is locked
     private static final String K_PROTECTED = "protected";         // protected apps
     private static final String K_KEEP_A11Y = "keep_a11y";         // accessibility components to keep on
     private static final String K_SUSPENDED = "suspended_by_us";
@@ -183,8 +186,6 @@ final class Gate {
     private static final Pattern PACKAGE_NAME =
             Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
 
-    /** Read by GuardService on every window event, so kept in memory. */
-    private static volatile Set<String> guardedNow = null;
     private static long adminAuthAt = -1;
 
     private Gate() {}
@@ -400,7 +401,7 @@ final class Gate {
         return slash > 0 ? last.substring(0, slash) : last;
     }
 
-    /** Required right now: the expectations plus the guard itself (when it can be restored). */
+    /** Required right now: the expectations plus the watchdog itself (when it can be restored). */
     static Set<String> required(Context c) {
         Set<String> r = new LinkedHashSet<>();
         if (isOptOn(c, OPT_GUARD) && canWriteSecureSettings(c)) r.add(a11yItem(guardComponent(c)));
@@ -625,28 +626,6 @@ final class Gate {
         enforce(c);
     }
 
-    // ---- guard (read by GuardService) --------------------------------------------------------
-
-    /** Packages the guard must keep closed right now (empty while Settings is unlocked). */
-    static Set<String> guardedNow(Context c) {
-        Set<String> g = guardedNow;
-        if (g == null) {
-            synchronized (Gate.class) {
-                g = computeGuarded(c);
-                guardedNow = g;
-            }
-        }
-        return g;
-    }
-
-    private static Set<String> computeGuarded(Context c) {
-        if (!isDeviceOwner(c) || !hasPassword(c) || !isOptOn(c, OPT_GUARD)
-                || isUnlocked(c, Scope.SETTINGS) || restoreSessionActive(c)) {
-            return Collections.emptySet();
-        }
-        return new LinkedHashSet<>(guardedPackages(c));
-    }
-
     // ---- accessibility watchdog --------------------------------------------------------------
 
     static List<ComponentName> enabledAccessibility(Context c) {
@@ -666,7 +645,7 @@ final class Gate {
     }
 
     /**
-     * Puts back any kept accessibility service (Settings Gate's guard and the protected apps')
+     * Puts back any kept accessibility service (Settings Gate's watchdog and the protected apps')
      * that was switched off. Needs WRITE_SECURE_SETTINGS, granted once over adb at setup.
      * Returns true if it had to change something.
      */
@@ -710,7 +689,7 @@ final class Gate {
         for (ComponentName cn : wanted) {
             if (!merged.contains(cn)) {
                 // If Android itself keeps removing a blocker's service (it can refuse apps from
-                // unknown sources), putting it back in a loop would keep rebinding the guard too.
+                // unknown sources), putting it back in a loop would keep rebinding the watchdog too.
                 // After three tries in a minute, leave it to the lockdown.
                 if (!cn.equals(guardComponent(c)) && !mayReAdd(cn.flattenToString(), now)) continue;
                 merged.add(cn);
@@ -892,7 +871,7 @@ final class Gate {
     }
 
     /**
-     * What protected apps (and the guard) hold right now that matters for blocking: accessibility
+     * What protected apps (and the watchdog) hold right now that matters for blocking: accessibility
      * services, device admins, notification access, display over other apps, usage access,
      * unrestricted battery and runtime permissions. One readable line per item.
      */
@@ -932,7 +911,7 @@ final class Gate {
         PackageManager pm = c.getPackageManager();
         AppOpsManager ops = c.getSystemService(AppOpsManager.class);
         PowerManager power = c.getSystemService(PowerManager.class);
-        // Apps Settings Gate pauses itself (lockdown, guard) don't count as paused by someone else.
+        // Apps Settings Gate pauses itself (lockdown, limits, its list) don't count as paused by someone else.
         Set<String> ours = getSet(c, K_LOCKDOWN_SUSPENDED);
         ours.addAll(getSet(c, Limits.K_SUSPENDED));
         ours.addAll(guardedPackages(c));
@@ -1073,14 +1052,13 @@ final class Gate {
         if (!inLockdown(c)) return false;
         synchronized (Gate.class) {
             prefs(c).edit().putInt(K_RESTORE_BOOT, bootCount(c)).commit();
-            guardedNow = computeGuarded(c);
         }
         DevicePolicyManager dpm = dpm(c);
         step("lock task packages", () -> dpm.setLockTaskPackages(admin(c), restorePackages(c)));
         step("lock task features", () -> dpm.setLockTaskFeatures(admin(c),
                 DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS));
-        // Unpause guarded apps such as Digital Wellbeing (Android 14 and earlier also Settings).
-        step("unpause guarded apps", () -> {
+        // Unpause the list (Digital Wellbeing, and on Android 14 and earlier Settings).
+        step("unpause listed apps", () -> {
             synchronized (Gate.class) {
                 applySuspension(c, false);
             }
@@ -1091,16 +1069,14 @@ final class Gate {
     static void endRestoreSession(Context c) {
         synchronized (Gate.class) {
             prefs(c).edit().remove(K_RESTORE_BOOT).commit();
-            guardedNow = computeGuarded(c);
         }
         // Emptying the list ends the pinned session.
         step("clear lock task packages", () -> dpm(c).setLockTaskPackages(admin(c), new String[0]));
-        step("pause guarded apps", () -> {
+        step("pause listed apps", () -> {
             synchronized (Gate.class) {
                 if (!isUnlocked(c, Scope.SETTINGS)) applySuspension(c, true);
             }
         });
-        GuardService.requestCheck();
     }
 
     /** Ends a restore session whose time is up (the pinned Settings session closes). */
@@ -1162,7 +1138,7 @@ final class Gate {
         step("lockdown notice", () -> Notifier.cancelLockdown(c));
     }
 
-    /** Every app with a launcher icon, minus Settings Gate, protected and guarded apps. */
+    /** Every app with a launcher icon, minus Settings Gate, protected apps and the paused list. */
     private static Set<String> lockdownTargets(Context c) {
         Set<String> out = new LinkedHashSet<>();
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -1172,7 +1148,7 @@ final class Gate {
         }
         out.remove(c.getPackageName());
         out.removeAll(protectedPackages(c));
-        out.removeAll(guardedPackages(c)); // Settings is handled by the guard
+        out.removeAll(guardedPackages(c)); // Settings stays usable, to put things back on
         return out;
     }
 
@@ -1224,8 +1200,8 @@ final class Gate {
     }
 
     /**
-     * Apps Settings Gate pauses for other reasons than {@code key} (the guard on Android 14 and
-     * earlier, the lockdown, daily limits), which must stay paused when {@code key}'s are released.
+     * Apps Settings Gate pauses for other reasons than {@code key} (the list paused while Settings
+     * is locked, the lockdown, daily limits), which must stay paused when {@code key}'s are released.
      */
     static Set<String> heldByOthers(Context c, String key) {
         Set<String> out = new LinkedHashSet<>();
@@ -1271,29 +1247,17 @@ final class Gate {
      * independent, so one failure (say an OEM rejecting a call) can't skip the others.
      */
     static synchronized void enforce(Context c) {
-        if (!isDeviceOwner(c) || !hasPassword(c)) {
-            guardedNow = Collections.emptySet();
-            return;
-        }
+        if (!isDeviceOwner(c) || !hasPassword(c)) return;
         step("upgrade", () -> migrate(c));
         step("daily limits", () -> Limits.enforce(c));
-        boolean hadSettingsWindow = prefs(c).contains(k(Scope.SETTINGS, "elapsed"));
         boolean settingsOpen = isUnlocked(c, Scope.SETTINGS);
         boolean appsOpen = isUnlocked(c, Scope.APPS);
         if (!settingsOpen) clearWindow(c, Scope.SETTINGS);
         if (!appsOpen) clearWindow(c, Scope.APPS);
 
-        guardedNow = computeGuarded(c);
-        // Not during a restore session: Digital Wellbeing (guarded) must open to unpause an app.
+        // Not during a restore session: Digital Wellbeing (listed) must open to unpause an app.
         boolean restoring = restoreSessionActive(c);
         step("suspension", () -> applySuspension(c, !settingsOpen && !restoring));
-        if (hadSettingsWindow && !settingsOpen) {
-            // An already-open Settings screen sends no new event: have the guard look now, or
-            // (guard not running) leave to the home screen.
-            step("leave settings", () -> {
-                if (!GuardService.requestCheck() && !MainActivity.isInForeground()) goHome(c);
-            });
-        }
         if (!settingsOpen && !restoreSessionActive(c)) {
             if (prefs(c).contains(K_RESTORE_BOOT)) step("restore session over", () -> endRestoreSession(c));
             // Something pinned during an unlock stays pinned after it ends and can't be left.
@@ -1499,12 +1463,6 @@ final class Gate {
         }
     }
 
-    private static void goHome(Context c) {
-        c.startActivity(new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
     static void step(String what, Runnable r) {
         try {
             r.run();
@@ -1547,7 +1505,6 @@ final class Gate {
     static synchronized void releaseDeviceOwner(Context c) {
         DevicePolicyManager dpm = dpm(c);
         ComponentName admin = admin(c);
-        guardedNow = Collections.emptySet();
         for (Scope s : Scope.values()) clearWindow(c, s);
         step("unsuspend", () -> applySuspension(c, false));
         step("end lockdown", () -> applyLockdown(c, false));
@@ -1577,8 +1534,8 @@ final class Gate {
         step("cancel job", () -> EnforceJob.cancel(c));
         prefs(c).edit().clear().commit();
         if (canWriteSecureSettings(c)) {
-            // Switch Settings Gate's own guard off, leave everything else as it is.
-            step("guard off", () -> {
+            // Switch Settings Gate's own watchdog off, leave everything else as it is.
+            step("watchdog off", () -> {
                 List<String> parts = new ArrayList<>();
                 for (ComponentName cn : enabledAccessibility(c)) {
                     if (!cn.equals(guardComponent(c))) parts.add(cn.flattenToString());

@@ -98,7 +98,7 @@ public class SetupActivity extends Activity {
         sb.append(Gate.isDeviceOwner(c) ? "[done] " : "[todo] ").append("Device owner\n");
         boolean perm = Gate.canWriteSecureSettings(c);
         sb.append(perm ? "[done] " : "[todo] ")
-                .append("Secure-settings permission (keeps the guard and protected apps' "
+                .append("Secure-settings permission (keeps the watchdog and protected apps' "
                         + "accessibility services on)\n");
         if (!perm) {
             sb.append("   adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS\n");

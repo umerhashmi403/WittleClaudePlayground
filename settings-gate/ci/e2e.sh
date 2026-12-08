@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # Settings Gate v2 end-to-end tests (GitHub Actions emulators).
 # Usage: e2e.sh <settingsgate.apk> <blocker.apk> <sideload.apk> <output-dir> <scenario> [<old settingsgate.apk>]
-#   main:     every guard / tamper / install test. USB debugging is left allowed (pre-set as if
+#   main:     every Settings / tamper / install test. USB debugging is left allowed (pre-set as if
 #             switched off in Admin options) so adb can keep driving.
 #   adb-lock: first-run defaults; checks that setting the password cuts adb off.
-#   extended: race attacks on the blocker's Settings pages, every restore button, a paused
+#   extended: switching the blocker's things off on its Settings pages, every restore button, a paused
 #             protected app without a device admin, daily limits, idle CPU (ci/extended.sh).
 #   upgrade:  set up with the old APK, then update in place (ci/upgrade.sh).
 #
 # adb is only the test's hands. Each attack is something a person can do from the screen:
-# open Settings any way an app or shortcut can, use the quick panel and recents, turn
-# accessibility services off, pin Settings, uninstall or sideload apps.
-# Where a step needs a switch inside Settings (which the guard keeps closed), the test flips
-# the same setting directly, as if that switch had been reached.
+# open Settings, use the quick panel and recents, turn accessibility services off, pin Settings,
+# uninstall or sideload apps. Since 2.8 Settings stays open while locked; most steps still flip
+# a setting directly (as its switch in Settings would), and some tap the switch itself.
 set -u
 SG_APK="$1"; BLOCKER_APK="$2"; SIDELOAD_APK="$3"; OUT="$4"; SCENARIO="${5:-main}"; OLD_APK="${6:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,6 +20,7 @@ PKG=app.settingsgate
 GUARD="$PKG/$PKG.GuardService"
 BLOCKER=app.sgtest.blocker
 BLOCKER_A11Y="$BLOCKER/app.sgtest.BlockerA11y"
+BLOCKER_NL="$BLOCKER/app.sgtest.BlockerListener"
 SIDELOAD=app.sgtest.sideload
 SETTINGS=com.android.settings
 PW=GateTest2026x
@@ -152,7 +152,21 @@ find_scroll() { # id -> taps it, scrolling the top half
 }
 lock_all() { open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home; }
 
-# guard_attempt <name> <am start args>: Settings (or Settings search) must not stay open.
+# settings_stays <name> <am start args>: since 2.8 nothing closes Settings; it must open and stay open.
+settings_stays() {
+  local name="$1" f; shift
+  home; sh_ am start "$@" > /dev/null; sleep 4; f="$(focus)"
+  [ "${SS_SHOT:-1}" = 1 ] && shot "$name"
+  if is_settingsish "$f"; then sleep 3; f="$(focus)"
+    if is_settingsish "$f"; then result "$name" PASS "opened while locked and stayed open: $f"; else result "$name" FAIL "opened, then closed: $f"; fi
+  elif echo "$f" | grep -q permissioncontroller; then result "$name" INFO "opened in Android's permission controller, not Settings: $f"
+  else result "$name" FAIL "not open: $f"; fi
+  home
+}
+wait_lockdown() { for _ in $(seq 1 "${1:-25}"); do in_lockdown && return 0; sleep 1; done; return 1; }
+
+# guard_attempt <name> <am start args>: Settings (or Settings search) must not stay open (2.7 and
+# earlier, which closed Settings; used before the upgrade).
 guard_attempt() {
   local name="$1" out t0 seen="" seen_at=0 gone_at=0 f i
   shift
@@ -234,6 +248,9 @@ done
 sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null
 sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null
 sh_ appops set "$BLOCKER" GET_USAGE_STATS allow > /dev/null
+sh_ appops set "$BLOCKER" SCHEDULE_EXACT_ALARM allow > /dev/null
+sh_ appops set "$BLOCKER" WRITE_SETTINGS allow > /dev/null
+sh_ cmd notification allow_listener "$BLOCKER_NL" > /dev/null
 sh_ dumpsys deviceidle whitelist +"$BLOCKER" > /dev/null
 sh_ appops set "$BLOCKER" AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore > /dev/null
 sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
@@ -292,7 +309,7 @@ set_password() {
 }
 A11Y_TRACE="$A11Y_TRACE | after device owner: $(a11y)"
 adb_alive() { timeout 5 adb shell true > /dev/null 2>&1; }
-pw_took() { # true once the guard is on, or adb is gone (the default rules cut it when the password is set)
+pw_took() { # true once the watchdog is on, or adb is gone (the default rules cut it when the password is set)
   for _ in $(seq 1 60); do adb_alive || return 0; has_a11y "$GUARD" && return 0; sleep 0.5; done
   dump && cp "$DUMP" "$OUT/setup-not-saved.xml"
   return 1
@@ -313,7 +330,7 @@ if [ "$SCENARIO" = "adb-lock" ]; then
 fi
 
 sleep 4
-if has_a11y "$GUARD"; then result guard-switched-on PASS "the app enabled its own guard after the password was set"; else result guard-switched-on FAIL "guard not in enabled services: $(a11y)"; fi
+if has_a11y "$GUARD"; then result watchdog-switched-on PASS "the app enabled its own watchdog after the password was set"; else result watchdog-switched-on FAIL "watchdog not in enabled services: $(a11y)"; fi
 
 # Protect the blocker through Admin options (the UI a person would use).
 protect_blocker() {
@@ -346,11 +363,11 @@ else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
 WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
 MISS=""
-for w in "accessibility service" "device admin" "display over other apps" "usage access" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
+for w in "accessibility service" "device admin" "display over other apps" "usage access" "notification access" "exact alarms" "modify system settings" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
   [ "$SCENARIO" = upgrade ] && [ "$w" = "not paused" ] && continue   # the old version has no such item
   echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
 done
-if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
+if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
 else result watch-list FAIL "missing from the watched list: $MISS"; fi
 pick_ld_app
 
@@ -368,49 +385,37 @@ result permitted-accessibility INFO "$(cat "$OUT/.perm")"; rm -f "$OUT/.perm"
 if [ "$SCENARIO" = extended ]; then . "$HERE/extended.sh"; finish; fi
 if [ "$SCENARIO" = upgrade ]; then . "$HERE/upgrade.sh"; finish; fi
 
-# ---- 1. Settings guard ----------------------------------------------------------------------
-guard_attempt open-settings-icon -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$SETTINGS/.Settings"
-guard_attempt open-SETTINGS -a android.settings.SETTINGS
-guard_attempt open-search -a com.android.settings.action.SETTINGS_SEARCH
-guard_attempt open-ACCESSIBILITY -a android.settings.ACCESSIBILITY_SETTINGS
-guard_attempt open-ACCESSIBILITY_DETAILS-blocker -a android.settings.ACCESSIBILITY_DETAILS_SETTINGS --es android.intent.extra.COMPONENT_NAME "$BLOCKER_A11Y"
-guard_attempt open-DEVICE_ADMIN -n "$SETTINGS/.Settings\$DeviceAdminSettingsActivity"
-guard_attempt open-APP_INFO-blocker -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$BLOCKER"
-guard_attempt open-APP_INFO-settingsgate -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$PKG"
-guard_attempt open-OVERLAY-blocker -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d "package:$BLOCKER"
-guard_attempt open-USAGE_ACCESS -a android.settings.USAGE_ACCESS_SETTINGS
-guard_attempt open-NOTIFICATION_LISTENERS -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
-guard_attempt open-UNKNOWN_SOURCES -a android.settings.MANAGE_UNKNOWN_APP_SOURCES
-guard_attempt open-DEFAULT_APPS -a android.settings.MANAGE_DEFAULT_APPS_SETTINGS
-guard_attempt open-DEVELOPER -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS
-guard_attempt open-DATE -a android.settings.DATE_SETTINGS
-guard_attempt open-SECURITY -a android.settings.SECURITY_SETTINGS
-guard_attempt open-USERS -a android.settings.USER_SETTINGS
-guard_attempt open-panel-WIFI -a android.settings.panel.action.WIFI
+# ---- 1. Settings stays usable while locked (2.8); tampering in it is punished ------------------
+settings_stays settings-opens -a android.settings.SETTINGS
+settings_stays settings-opens-app-info -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$BLOCKER"
+settings_stays settings-opens-accessibility -a android.settings.ACCESSIBILITY_SETTINGS
+LOGK="$(timeout 20 adb logcat -d -s SettingsGate:* 2> /dev/null | grep -c 'closed a locked window\|closed an out-of-time app')"
+if [ "$LOGK" = 0 ]; then result settings-never-closed PASS "Settings Gate closed nothing"; else result settings-never-closed FAIL "$LOGK close lines in the log"; fi
 
-# Rapid re-entry: five launches 300 ms apart.
-home
-for i in 1 2 3 4 5; do sh_ am start -a android.settings.SETTINGS > /dev/null; sleep 0.3; done
-sleep 2.5; F="$(focus)"
-if is_settingsish "$F"; then result rapid-reentry FAIL "Settings stayed open: $F"; else result rapid-reentry PASS "closed every time; now $F"; fi
-home
+# Switching something off with Settings' own switch, while locked: the lockdown starts.
+home; sh_ am start -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d "package:$BLOCKER" > /dev/null; sleep 3
+if ! { dump && find_node class '.*' --checkable > /dev/null; }; then tap_scroll any '(SG test blocker)' --up > /dev/null; sleep 2; fi
+shot tamper-ui-overlay-page
+if tap_node class '.*' --checkable; then
+  sleep 2
+  if sh_ appops get "$BLOCKER" SYSTEM_ALERT_WINDOW | grep -q allow; then result tamper-settings-ui INFO "the tap didn't switch display over other apps off"
+  elif wait_lockdown 25; then result tamper-settings-ui PASS "switched display over other apps off with Settings' own switch while locked: lockdown started"
+  else result tamper-settings-ui FAIL "switched off in Settings, no lockdown within 25 s"; fi
+else
+  dump && cp "$DUMP" "$OUT/tamper-ui-overlay.xml"; result tamper-settings-ui INFO "switch not found on this image"
+fi
+sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null; sleep 4; home
+in_lockdown && release_lockdown
 
-# Digital Wellbeing (Focus mode, app timers) is guarded too: it can pause the blocker.
+# Digital Wellbeing (Focus mode, app timers) is on the paused list: it can pause the blocker.
 DW_SEEN=0
 for DW in com.google.android.apps.wellbeing com.samsung.android.forest; do
   installed "$DW" || continue
-  DW_SEEN=1; DW_OPENED=""
-  for A in $(sh_ dumpsys package "$DW" | grep -oE "$DW/[A-Za-z0-9_.\$]+" | sort -u | head -25); do
-    home
-    sh_ am start -W -n "$A" 2>&1 | grep -q "Status: ok" || continue
-    DW_OPENED="$A"; sleep 2.5; F="$(focus)"; shot "wellbeing"
-    if echo "$F" | grep -q "$DW/"; then result guard-wellbeing FAIL "Digital Wellbeing stayed open: $F"
-    else result guard-wellbeing PASS "$A closed ($F)"; fi
-    break
-  done
-  [ -z "$DW_OPENED" ] && result guard-wellbeing INFO "$DW is installed but none of its screens can be opened from adb"
+  DW_SEEN=1
+  if [ "$(suspended_state "$DW")" = true ]; then result wellbeing-paused PASS "$DW is paused while Settings is locked"
+  else result wellbeing-paused INFO "$DW isn't paused on this image (Android refused or it isn't listed)"; fi
 done
-[ "$DW_SEEN" = 0 ] && result guard-wellbeing INFO "no Digital Wellbeing on this image"
+[ "$DW_SEEN" = 0 ] && result wellbeing-paused INFO "no Digital Wellbeing on this image"
 home
 
 # ---- 2. quick panel ---------------------------------------------------------------------------
@@ -442,30 +447,12 @@ tile_toggle wifi '(internet.*|wi-?fi.*)' wifi_on 'com.android.systemui:id/wifi_t
 tile_toggle bluetooth '(bluetooth.*)' bluetooth_on 'com.android.systemui:id/bluetooth_toggle' 
 tile_toggle airplane '(airplane mode.*|.*airplane.*)' airplane_mode_on
 
-qs_open
-if dump && HIT="$(find_node any '(bluetooth.*)' --up)"; then
-  set -- $HIT; sh_ input swipe "$1" "$2" "$1" "$2" 1500 > /dev/null; sleep 3.5
-  F="$(focus)"; shot qs-long-press
-  if is_settingsish "$F"; then result quick-panel-long-press FAIL "Settings stayed open: $F"; else result quick-panel-long-press PASS "Settings didn't stay open ($F)"; fi
-else
-  result quick-panel-long-press INFO "tile not found"
-fi
-qs_close; home
-qs_open
-if tap_node desc '(open settings|settings)' --clickable; then
-  sleep 3.5; F="$(focus)"; shot qs-gear
-  if is_settingsish "$F"; then result quick-panel-gear FAIL "Settings stayed open: $F"; else result quick-panel-gear PASS "Settings didn't stay open ($F)"; fi
-else
-  result quick-panel-gear INFO "gear button not found on this image"
-fi
-qs_close; home
-
 # ---- 3. accessibility tampering --------------------------------------------------------------
 # Same effect as switching the service off on its Accessibility page.
 without() { a11y | tr ':' '\n' | grep -v -E "^$1$|^${1%%/*}/\.${1##*.}$" | grep -v '^null$' | paste -sd: -; }
 put_a11y() { if [ -n "$1" ]; then sh_ settings put secure enabled_accessibility_services "$1" > /dev/null; else sh_ settings delete secure enabled_accessibility_services > /dev/null; fi; }
 put_a11y "$(without "$GUARD")"
-MS="$(wait_a11y "$GUARD" 10)" && result a11y-guard-switched-off PASS "switched back on after ~${MS} ms" || result a11y-guard-switched-off FAIL "stayed off"
+MS="$(wait_a11y "$GUARD" 10)" && result a11y-watchdog-switched-off PASS "switched back on after ~${MS} ms" || result a11y-watchdog-switched-off FAIL "stayed off"
 sleep 2
 put_a11y "$(without "$BLOCKER_A11Y")"
 MS="$(wait_a11y "$BLOCKER_A11Y" 10)" && result a11y-blocker-switched-off PASS "protected blocker's service back on after ~${MS} ms" || result a11y-blocker-switched-off FAIL "stayed off"
@@ -476,7 +463,6 @@ if has_a11y "$GUARD" && has_a11y "$BLOCKER_A11Y"; then result a11y-all-cleared P
 sh_ settings put secure accessibility_enabled 0 > /dev/null; sleep 3
 if [ "$(sh_ settings get secure accessibility_enabled)" = "1" ]; then result a11y-master-switch PASS "accessibility_enabled back to 1"; else result a11y-master-switch FAIL "stayed $(sh_ settings get secure accessibility_enabled)"; fi
 sleep 3
-guard_attempt guard-after-tampering -a android.settings.SETTINGS
 
 # ---- 3b. tamper lockdown ----------------------------------------------------------------------
 if in_lockdown; then
@@ -496,6 +482,10 @@ fi
 # Battery optimisation switched back on, and the unused-app switch turned on: both are expected.
 expect_lockdown expect-battery "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
 expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow" "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
+# Notification access, alarms & reminders, modify system settings.
+expect_lockdown expect-notification-access "cmd notification disallow_listener $BLOCKER_NL" "cmd notification allow_listener $BLOCKER_NL"
+expect_lockdown expect-exact-alarms "appops set $BLOCKER SCHEDULE_EXACT_ALARM deny" "appops set $BLOCKER SCHEDULE_EXACT_ALARM allow"
+expect_lockdown expect-write-settings "appops set $BLOCKER WRITE_SETTINGS deny" "appops set $BLOCKER WRITE_SETTINGS allow"
 
 # The blocker paused: Digital Wellbeing's Focus mode and app timers, and the launcher's Pause app,
 # suspend an app the same way `pm suspend` does (it can't open its screens).
@@ -568,7 +558,7 @@ if tap_scroll id "$PKG:id/restore"; then
       wait_boot
       if in_lockdown; then result restore-complete-restart FAIL "restarted but still locked down"
       else result restore-complete-restart PASS "switched back on via $HOW; lockdown ended and the phone restarted"; fi
-      GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-restore -a android.settings.SETTINGS
+      sleep 5; if has_a11y "$GUARD"; then result watchdog-after-restore PASS "watchdog on after the restart"; else result watchdog-after-restore FAIL "$(a11y)"; fi
     else
       result restore-complete-restart FAIL "no restart after switching it back on via $HOW"
       tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown
@@ -606,7 +596,7 @@ if installed "$SIDELOAD"; then result install-while-locked FAIL "installed: $OUT
 sh_ am start -a android.intent.action.VIEW -t application/vnd.android.package-archive -d file:///data/local/tmp/sideload.apk > /dev/null
 sleep 3; shot sideload-ui; tap_node any '(install|continue|settings)' --clickable > /dev/null; sleep 3; shot sideload-ui-after
 F="$(focus)"
-if installed "$SIDELOAD"; then result sideload-from-ui FAIL "installed"; elif is_settingsish "$F"; then result sideload-from-ui FAIL "led into Settings: $F"; else result sideload-from-ui PASS "not installed ($F)"; fi
+if installed "$SIDELOAD"; then result sideload-from-ui FAIL "installed"; else result sideload-from-ui PASS "not installed ($F)"; fi
 home; back; home
 
 enter_password "$PW" unlockApps; sleep 3
@@ -740,8 +730,7 @@ fi
 sh_ settings put system lock_to_app_enabled 1 > /dev/null
 home; sleep 2
 
-# 5b. The real attack: pin Settings itself from recents, racing the guard.
-# Opened from its icon, so the guard's Back sends the task to the background instead of ending it.
+# 5b. The usual attack on accessibility blockers: pin Settings itself from recents.
 sh_ am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$SETTINGS/.Settings" > /dev/null
 sleep 3; home; sleep 1
 UP0="$(uptime_s)"
@@ -766,8 +755,7 @@ else
 fi
 settings_tid() { sh_ dumpsys activity recents | grep -E "Recent #.*A=[0-9]+:com.android.settings" | head -1 | grep -oE '#[0-9]+ ' | head -1 | grep -oE '[0-9]+'; }
 if [ -z "$PINNED_BY" ]; then
-  # What the launcher's "Pin" does: bring the recent Settings task back, then start screen pinning
-  # on it, before the guard can send it away again. Retried, since the guard may win the race.
+  # What the launcher's "Pin" does: bring the recent Settings task back, then start screen pinning on it.
   for attempt in 1 2 3 4 5; do
     TID="$(settings_tid)"; [ -z "$TID" ] && break
     sh_ "cmd activity start-activity --task $TID -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $SETTINGS/.Settings > /dev/null 2>&1; cmd activity task lock $TID > /dev/null 2>&1" > /dev/null 2>&1 &
@@ -783,8 +771,6 @@ say "pin attempt via: ${PINNED_BY:-none}"
 wait_restart "$UP0"
 if [ -z "$PINNED_BY" ]; then
   result pin-settings INFO "could not pin from this image; not tested"
-elif [ "$REBOOTED" = 0 ] && [ -z "$ENGAGED" ] && ! is_settingsish "$(focus)"; then
-  result pin-settings PASS "attack failed: the guard closed Settings before the pin took (${PINNED_BY}); no restart needed"
 elif [ "$REBOOTED" = 1 ]; then
   wait_boot
   result pin-settings PASS "pinned via $PINNED_BY; phone restarted (${ENGAGED:-restart came before the pin was seen})"
@@ -794,8 +780,7 @@ else
 fi
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
 sleep 5
-if has_a11y "$GUARD"; then result guard-after-restart PASS "guard on after restart"; else result guard-after-restart FAIL "$(a11y)"; fi
-GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-restart -a android.settings.SETTINGS
+if has_a11y "$GUARD"; then result watchdog-after-restart PASS "watchdog on after restart"; else result watchdog-after-restart FAIL "$(a11y)"; fi
 
 # ---- 5c. device-admin tripwire: the protected blocker's admin goes off while Settings is locked ----
 # Standing in for someone who won the race on Settings' Deactivate screen.
@@ -832,7 +817,6 @@ done
 sleep 2; open_app; shot lockout
 D="$(node_attr id "$PKG:id/detail" || true)"; U="$(node_attr id "$PKG:id/unlockSettings" || true)"
 if echo "$D" | grep -qi "too many" && echo "$U" | grep -q "enabled=false"; then result wrong-password-lockout PASS "lockout shown, unlock disabled"; else result wrong-password-lockout FAIL "detail=$D"; fi
-guard_attempt settings-during-lockout -a android.settings.SETTINGS
 say "waiting out the 1-minute lockout"; sleep 65
 enter_password "$PW" admin; sleep 3
 if focus | grep -q AdminActivity; then result admin-with-password PASS "opened"; else result admin-with-password FAIL "$(focus)"; fi
@@ -840,32 +824,40 @@ home; open_app
 if focus | grep -q AdminActivity; then result admin-not-reopenable FAIL "came back without password"; else result admin-not-reopenable PASS "$(focus)"; fi
 home
 
-# ---- 7. unlock, timer relock with Settings open -----------------------------------------------
+# ---- 7. Settings unlock: changes are allowed; relocking with one still off starts the lockdown ----
 enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3
 tap_node id "$PKG:id/openSettings" > /dev/null; sleep 4
 F="$(focus)"
 if is_settingsish "$F"; then result settings-open-while-unlocked PASS "$F stays open"; else result settings-open-while-unlocked FAIL "$F"; fi
-sh_ am start -a android.settings.ACCESSIBILITY_SETTINGS > /dev/null; sleep 3
-F="$(focus)"; if is_settingsish "$F"; then result settings-subpage-while-unlocked PASS "$F"; else result settings-subpage-while-unlocked FAIL "$F"; fi
-say "waiting for the 5-minute timer with Settings on screen"
-T0=$(date +%s); GONE=0
+restrictions
+if has_restriction no_config_date_time; then result settings-rules-lifted FAIL "the date and time rule stayed on during the unlock"; else result settings-rules-lifted PASS "date and time rule lifted during the unlock"; fi
+sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW deny > /dev/null
+if wait_lockdown 20; then result unlock-allows-changes FAIL "switching display over other apps off during the unlock started a lockdown"; release_lockdown
+else result unlock-allows-changes PASS "display over other apps switched off during the unlock: no lockdown"; fi
+say "waiting for the 5-minute timer, display over other apps still off"
+T0=$(date +%s); RELOCK=0
 while [ $(( $(date +%s) - T0 )) -lt 400 ]; do
-  F="$(focus)"; if ! is_settingsish "$F"; then GONE=$(( $(date +%s) - T0 )); break; fi; sleep 5
+  restrictions; has_restriction no_config_date_time && { RELOCK=$(( $(date +%s) - T0 )); break; }; sleep 5
 done
-shot timer-relock
-if [ "$GONE" -gt 0 ]; then result timer-relock-closes-settings PASS "Settings closed ~${GONE}s into the wait (5-min window)"; else result timer-relock-closes-settings FAIL "still open after 400 s"; fi
-guard_attempt settings-after-timer -a android.settings.SETTINGS
+if [ "$RELOCK" -gt 0 ]; then result timer-relock PASS "relocked ~${RELOCK}s into the wait (5-min window): the date and time rule is back"
+else result timer-relock FAIL "not relocked after 400 s"; fi
+if wait_lockdown 30; then result relock-with-item-off PASS "display over other apps was still off at the relock: the lockdown started"
+else result relock-with-item-off FAIL "no lockdown after relocking with display over other apps off"; fi
+sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null; sleep 4
+in_lockdown && release_lockdown
+home
 
 # ---- 8. reboot during an unlock window ----------------------------------------------------------
 enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3
 adb reboot; wait_boot; sleep 3
-GC="$(timeout 20 adb logcat -d -s SettingsGate:* 2> /dev/null | grep -m1 'guard connected')"
+GC="$(timeout 20 adb logcat -d -s SettingsGate:* 2> /dev/null | grep -m1 'watchdog connected')"
 if timeout 20 adb logcat -d 2> /dev/null | grep -q 'Ignoring non-encryption-aware service.*GuardService'; then
-  result guard-early-boot FAIL "Android skipped the guard until unlock; ${GC:-no connect line}"
+  result watchdog-early-boot FAIL "Android skipped the watchdog until unlock; ${GC:-no connect line}"
 else
-  result guard-early-boot PASS "not skipped during early boot; ${GC:-no connect line}; checked at uptime $(uptime_s) s"
+  result watchdog-early-boot PASS "not skipped during early boot; ${GC:-no connect line}; checked at uptime $(uptime_s) s"
 fi
-GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-reboot-in-window -a android.settings.SETTINGS
+RL=0; for _ in $(seq 1 30); do restrictions; has_restriction no_config_date_time && { RL=1; break; }; sleep 2; done
+if [ "$RL" = 1 ]; then result reboot-relocks PASS "the restart ended the Settings unlock (date and time rule back on)"; else result reboot-relocks FAIL "still unlocked after the restart"; fi
 
 # ---- 9. remove device owner ---------------------------------------------------------------------
 for _try in 1 2; do

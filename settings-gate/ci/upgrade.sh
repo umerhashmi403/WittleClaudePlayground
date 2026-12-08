@@ -21,9 +21,9 @@ sleep 5; lock_all
 OWN="$(sh_ dpm list-owners | tr '\n' ' ')"
 if echo "$OWN" | grep -q "$PKG"; then result upgrade-still-owner PASS "still device owner"; else result upgrade-still-owner FAIL "$OWN"; fi
 sleep 3
-if has_a11y "$GUARD"; then result upgrade-guard-on PASS "guard still on"; else result upgrade-guard-on FAIL "$(a11y)"; fi
-guard_attempt upgrade-after-settings -a android.settings.SETTINGS
-guard_attempt upgrade-after-app-info -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$BLOCKER"
+if has_a11y "$GUARD"; then result upgrade-watchdog-on PASS "the accessibility service (now the watchdog) still on"; else result upgrade-watchdog-on FAIL "$(a11y)"; fi
+# 2.8 no longer closes Settings.
+settings_stays upgrade-settings-opens -a android.settings.SETTINGS
 restrictions
 MISSING=""
 for r in no_install_apps no_uninstall_apps no_control_apps no_safe_boot no_factory_reset no_add_user; do has_restriction "$r" || MISSING="$MISSING $r"; done
@@ -40,7 +40,7 @@ if focus | grep -q AdminActivity; then
   else result upgrade-expectations-kept FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
   for _ in $(seq 1 10); do node_attr id "$PKG:id/packages" > /dev/null && break; up_swipe; done
   GL="$(node_attr id "$PKG:id/packages")"
-  if echo "$GL" | grep -q "wellbeing" && echo "$GL" | grep -q "forest"; then result upgrade-guard-list PASS "Digital Wellbeing added to the saved guard list"
+  if echo "$GL" | grep -q "wellbeing" && echo "$GL" | grep -q "forest"; then result upgrade-guard-list PASS "Digital Wellbeing added to the saved list"
   else result upgrade-guard-list FAIL "$(echo "$GL" | grep -o "text='[^']*'" | cut -c1-200)"; fi
 else
   result upgrade-password-kept FAIL "Admin options didn't open ($(focus))"

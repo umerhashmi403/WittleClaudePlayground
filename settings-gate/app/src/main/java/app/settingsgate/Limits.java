@@ -25,9 +25,9 @@ import java.util.Set;
  * Daily time limits for apps that aren't protected, in the spirit of Family Link's app limits.
  *
  * Time counts while an app has a window on screen (split screen, pop-up view and
- * picture-in-picture included) and the phone is unlocked. The guard samples the screen every few
+ * picture-in-picture included) and the phone is unlocked. The watchdog samples the screen every few
  * seconds. When an app's time is up, Settings Gate pauses it until midnight, or until its limit
- * is raised with the password. Apps Android won't pause are closed by the guard instead.
+ * is raised with the password. Apps Android won't pause are closed by the watchdog instead.
  *
  * Anyone can make limits stricter (add a limit, or lower one). Raising or removing a limit needs
  * the password.
@@ -41,7 +41,7 @@ final class Limits {
 
     static final int MAX_MINUTES = 24 * 60;
     static final long WARN_MS = 5 * 60_000L;
-    /** Longest gap credited between two samples (the guard may not have been running). */
+    /** Longest gap credited between two samples (the watchdog may not have been running). */
     private static final long MAX_STEP_MS = 5_000;
     private static final long SAVE_EVERY_MS = 20_000;
 
@@ -116,7 +116,7 @@ final class Limits {
         return refused;
     }
 
-    /** Apps that can't have a limit: Settings Gate, protected and guarded apps, home and phone. */
+    /** Apps that can't have a limit: Settings Gate, protected apps, the paused list, home and phone. */
     static Set<String> notLimitable(Context c) {
         Set<String> out = new LinkedHashSet<>();
         out.add(c.getPackageName());
@@ -201,7 +201,7 @@ final class Limits {
     }
 
     /**
-     * Called by the guard every few seconds with the apps that have a window on screen. Credits
+     * Called by the watchdog every few seconds with the apps that have a window on screen. Credits
      * the time since the last sample to each of them, then pauses any app whose time is up.
      */
     static void sample(Context c, Collection<String> onScreenApps, boolean screenOn) {
@@ -234,7 +234,7 @@ final class Limits {
         return new LinkedHashMap<>(usage);
     }
 
-    /** Read on every window event by the guard, so kept in memory. */
+    /** Read on every window event by the watchdog, so kept in memory. */
     static boolean isBlocked(String pkg) {
         return blockedNow.contains(pkg);
     }
@@ -272,7 +272,7 @@ final class Limits {
                         String[] failed = dpm.setPackagesSuspended(admin, add.toArray(new String[0]), true);
                         if (failed != null && failed.length > 0) {
                             Log.w(Gate.TAG, "daily limits: Android won't pause "
-                                    + String.join(", ", failed) + "; the guard closes them instead");
+                                    + String.join(", ", failed) + "; the watchdog closes them instead");
                         }
                     } catch (RuntimeException e) {
                         Log.w(Gate.TAG, "daily limits: pause failed", e);

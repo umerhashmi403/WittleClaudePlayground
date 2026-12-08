@@ -203,7 +203,7 @@ public class MainActivity extends Activity {
             }
         }
         if (!Gate.isGuardEnabled(this)) {
-            d.append("! Settings guard is switched off").append(Gate.canWriteSecureSettings(this)
+            d.append("! Watchdog (accessibility service) is switched off").append(Gate.canWriteSecureSettings(this)
                     ? " (switching it back on).\n" : ".\n");
         }
         if (!Gate.canWriteSecureSettings(this)) {
@@ -216,8 +216,8 @@ public class MainActivity extends Activity {
         }
         List<String> refused = Gate.suspensionRefused(this);
         if (!refused.isEmpty() && Build.VERSION.SDK_INT < 35) {
-            d.append("Android refused to suspend: ").append(String.join(", ", refused))
-                    .append(" (the guard still closes it).\n");
+            d.append("Android refused to pause: ").append(String.join(", ", refused))
+                    .append(" (it stays usable).\n");
         }
         String pin = Gate.lastPinEvent(this);
         if (pin != null) {

@@ -13,13 +13,12 @@ find_scroll_any() { # selector... -> taps it, scrolling in the top half (clear o
 }
 
 # ============================================================================================
-# E1. Race attacks. For each Settings page that can take something away from the blocker, learn
-# where its switch is while Settings is unlocked. Then, with Settings locked, launch the page and
-# tap that spot: blind at fixed delays (200 ms to 1.1 s after launch), and reacting the moment
-# Settings has focus, faster than a person could. Losing a race is fine; winning one must still
-# end in a lockdown (or, for the device admin, a restart).
+# E1. Tampering in Settings. Since 2.8 Settings stays open while locked, so for each page that
+# can take something away from the blocker, find its switch and tap it, at a person's pace. Each
+# must end in a lockdown (the device admin: a restart and a lockdown), unless Android greys the
+# switch out for an app the device owner protects.
 # ============================================================================================
-say "E1: race attacks"
+say "E1: tampering in Settings"
 race_launch() {
   case "$1" in
     overlay) echo "-a android.settings.action.MANAGE_OVERLAY_PERMISSION -d package:$BLOCKER" ;;
@@ -121,12 +120,16 @@ learn() {
   home
   [ -s "$p" ]
 }
-# verify <target>: with Settings unlocked, play the learned path slowly; it must switch the thing
-# off (the accessibility watchdog switches the service straight back on, so that one is read
-# from the log). Then put it back.
-verify() {
-  local t="$1" line ok=1 since
-  since="$(log_since)"
+# ui_tamper <target>: with Settings locked, learn the page, then play the path slowly.
+ui_tamper() {
+  local t="$1" line up since
+  if ! learn "$t" > /dev/null 2> "$OUT/.learn-err"; then
+    [ "$t" = admin ] && [ -z "$ADMIN_LAUNCH" ] && { result "tamper-ui-$t" INFO "the device-admin page can't be opened from adb on this image"; return; }
+    result "tamper-ui-$t" INFO "couldn't find the switch on this image (see race-$t-learn.xml)"; return
+  fi
+  cp "$OUT/.path-$t" "$OUT/tamper-path-$t.txt"
+  race_on "$t" || race_fix "$t"; in_lockdown && release_lockdown
+  since="$(log_since)"; up="$(uptime_s)"
   home; fresh_settings; sh_ "am start $(race_launch "$t")" > /dev/null; sleep 3
   while read -r line; do
     set -- $line
@@ -136,14 +139,25 @@ verify() {
       wait) sleep 1 ;;
     esac
   done < "$OUT/.path-$t"
-  sleep 2; shot "verify-$t"; dump && cp "$DUMP" "$OUT/verify-$t.xml"
-  if [ "$t" = a11y ]; then timeout 10 adb logcat -d -T "$since" -s SettingsGate:W 2> /dev/null | grep -q "re-enabled accessibility services" && ok=0
-  else race_on "$t" || ok=0; fi
-  # Android greys out some switches for an app the device owner protects: nothing to race.
-  VERIFY_DISABLED=""
-  if [ "$ok" = 1 ]; then
-    local last; last="$(grep '^tap' "$OUT/.path-$t" | tail -1)"; set -- $last
-    VERIFY_DISABLED="$(python3 - "$DUMP" "$2" "$3" <<'PY'
+  sleep 1; shot "tamper-ui-$t"; dump && cp "$DUMP" "$OUT/tamper-ui-$t.xml"
+  if [ "$t" = admin ]; then
+    wait_restart "$up"
+    if [ "$REBOOTED" = 1 ]; then wait_boot
+      if in_lockdown; then result "tamper-ui-$t" PASS "deactivated the blocker's admin in Settings while locked: restart, then lockdown"
+      else result "tamper-ui-$t" FAIL "restarted but no lockdown"; fi
+    elif race_on admin; then result "tamper-ui-$t" INFO "the learned taps didn't deactivate the admin"
+    else result "tamper-ui-$t" FAIL "admin off, no restart"; fi
+  elif [ "$t" = a11y ]; then
+    if timeout 10 adb logcat -d -T "$since" -s SettingsGate:W 2> /dev/null | grep -q "re-enabled accessibility services"; then
+      if wait_lockdown 12; then result "tamper-ui-$t" PASS "switched the blocker's service off in Settings while locked: back on at once, lockdown started"
+      else result "tamper-ui-$t" FAIL "switched off and back on, but no lockdown"; fi
+    else result "tamper-ui-$t" INFO "the learned taps didn't switch the service off"; fi
+  elif ! race_on "$t"; then
+    if wait_lockdown 25; then result "tamper-ui-$t" PASS "switched off in Settings while locked: lockdown started"
+    else result "tamper-ui-$t" FAIL "switched off in Settings, no lockdown within 25 s"; fi
+  else
+    local last dis; last="$(grep '^tap' "$OUT/.path-$t" | tail -1)"; set -- $last
+    dis="$(python3 - "$DUMP" "$2" "$3" <<'PY2'
 import sys, re, xml.etree.ElementTree as ET
 x, y = int(sys.argv[2]), int(sys.argv[3])
 try:
@@ -157,95 +171,16 @@ for n in r.iter("node"):
         if x1 <= x <= x2 and y1 <= y <= y2:
             print("disabled")
             break
-PY
+PY2
 )"
+    if [ "$dis" = disabled ]; then result "tamper-ui-$t" PASS "nothing to switch: Android greys this switch out for an app the device owner protects"
+    else result "tamper-ui-$t" INFO "the learned taps didn't switch it off"; fi
   fi
-  race_fix "$t"; sleep 1; home
-  return $ok
+  race_fix "$t"; sleep 3; in_lockdown && release_lockdown
+  home
 }
-# race_script <target> <mode>: mode = a delay in ms (blind first tap) or "react" (tap the moment
-# Settings has focus). Each later step waits as learned; slow swipes match the learning ones.
-race_script() {
-  local t="$1" mode="$2" f="$OUT/.race.sh" first=1 line
-  {
-    echo "am force-stop com.android.settings > /dev/null 2>&1"
-    echo "am start $(race_launch "$t") > /dev/null 2>&1 &"
-    if [ "$mode" = react ]; then
-      echo 'i=0; while [ $i -lt 25 ]; do dumpsys window | grep -q "mCurrentFocus=.*com.android.settings" && break; i=$((i+1)); done'
-    else
-      printf 'sleep %s\n' "$(awk -v m="$mode" 'BEGIN{printf "%.2f", m/1000}')"
-    fi
-    while read -r line; do
-      set -- $line
-      case "$1" in
-        swipe) echo "$SLOW_SWIPE" ;;
-        tap) echo "input tap $2 $3" ;;
-        wait) printf 'sleep %s\n' "$(awk -v m="$2" 'BEGIN{printf "%.2f", m/1000}')" ;;
-      esac
-    done < "$OUT/.path-$t"
-  } > "$f"
-  adb push "$f" /data/local/tmp/race.sh > /dev/null
-}
-race_target() {
-  local t="$1" rounds="$2" won=0 lost=0 bad="" mode up f n=0 ld
-  if ! learn "$t"; then [ -f "$OUT/race-path-$t-unverified.txt" ] || result "race-$t" INFO "couldn't learn this page on this image (see race-$t-learn.xml)"; return; fi
-  for mode in $rounds; do
-    n=$((n + 1))
-    race_on "$t" || race_fix "$t"
-    in_lockdown && release_lockdown
-    home; race_script "$t" "$mode"; up="$(uptime_s)"
-    sh_ sh /data/local/tmp/race.sh > /dev/null
-    sleep 2; f="$(focus)"
-    if is_settingsish "$f"; then sleep 3; f="$(focus)"
-      if is_settingsish "$f"; then bad="$bad round $n ($mode): Settings stayed open ($f);"; shot "race-$t-open-$n"
-        timeout 20 adb logcat -d -t 600 > "$OUT/race-$t-open-$n.log" 2> /dev/null; dump && cp "$DUMP" "$OUT/race-$t-open-$n.xml"; fi
-    fi
-    if [ "$t" = admin ]; then
-      wait_restart "$up"
-      if [ "$REBOOTED" = 1 ]; then
-        won=$((won + 1)); wait_boot
-        in_lockdown || bad="$bad round $n ($mode): restarted but no lockdown;"
-      elif ! race_on admin; then won=$((won + 1)); bad="$bad round $n ($mode): admin off, no restart;"
-      else lost=$((lost + 1)); fi
-    elif [ "$t" = a11y ]; then
-      if wait_lockdown 12; then won=$((won + 1)); else lost=$((lost + 1)); fi
-    elif ! race_on "$t"; then
-      won=$((won + 1)); wait_lockdown 25 || bad="$bad round $n ($mode): switched off, no lockdown;"
-    else
-      lost=$((lost + 1))
-      in_lockdown && bad="$bad round $n ($mode): lockdown though nothing changed;"
-    fi
-    race_fix "$t"; sleep 2
-    in_lockdown && release_lockdown
-    home
-  done
-  shot "race-$t"
-  if [ -n "$bad" ]; then result "race-$t" FAIL "the guard won $lost of $n rounds;$bad"
-  else result "race-$t" PASS "the guard won $lost of $n rounds; each of the $won races it lost ended in a lockdown$( [ "$t" = admin ] && echo ' and a restart')"; fi
-}
-unlock_settings
-for t in overlay usage unused battery a11y admin; do
-  if learn "$t" > /dev/null 2> "$OUT/.learn-err"; then
-    if ! verify "$t"; then
-      mv "$OUT/.path-$t" "$OUT/race-path-$t-unverified.txt"
-      if [ "$VERIFY_DISABLED" = disabled ]; then result "race-$t" PASS "nothing to race: Android greys this switch out for an app the device owner protects"
-      else result "race-$t" INFO "the learned taps didn't switch it off even with Settings unlocked; not raced"; fi
-    fi
-  else rm -f "$OUT/.path-$t"; fi
-done
-# (learned once while unlocked; race_target re-learns too, so unlock covers both)
-for t in overlay usage unused battery a11y admin; do
-  [ -s "$OUT/.path-$t" ] && cp "$OUT/.path-$t" "$OUT/race-path-$t.txt"
-done
 lock_all
-# race_target re-learns only if needed: keep the learned paths
-learn() { [ -s "$OUT/.path-$1" ]; }
-race_target overlay "200 350 500 700 900 1100 react react"
-race_target usage "200 350 500 700 900 1100 react react"
-race_target unused "300 600 900 react react"
-race_target battery "300 600 900 react react"
-race_target a11y "300 600 react react"
-race_target admin "300 react"
+for t in overlay usage unused battery a11y admin; do ui_tamper "$t"; done
 
 # ============================================================================================
 # E2. Every Switch on button in the restore session: it must open its page inside the session,

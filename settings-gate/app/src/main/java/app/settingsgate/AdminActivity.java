@@ -101,7 +101,7 @@ public class AdminActivity extends Activity {
                     .show();
         });
 
-        // Guarded apps
+        // Paused while Settings is locked
         EditText guarded = findViewById(R.id.packages);
         guarded.setText(String.join("\n", Gate.guardedPackages(this)));
         findViewById(R.id.savePackages).setOnClickListener(v -> {
@@ -119,7 +119,9 @@ public class AdminActivity extends Activity {
         // Protections
         LinearLayout opts = findViewById(R.id.options);
         addOption(opts, Gate.OPT_GUARD,
-                "Settings guard: close Settings and Settings search while locked");
+                "Watchdog: keep Settings Gate's accessibility service on (it checks protected apps, "
+                + "switches their accessibility services back on and runs daily limits); switching "
+                + "it off while Settings is locked starts the lockdown");
         addOption(opts, Gate.OPT_PIN_REBOOT,
                 "Restart the phone if anything is pinned while Settings is locked");
         addOption(opts, Gate.OPT_PERMIT_A11Y,
@@ -220,7 +222,7 @@ public class AdminActivity extends Activity {
         // Remove device owner
         findViewById(R.id.release).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Remove device owner?")
-                .setMessage("Everything will be unlocked, every rule cleared, the guard switched "
+                .setMessage("Everything will be unlocked, every rule cleared, the watchdog switched "
                         + "off and the password deleted. Locking again later means repeating the "
                         + "adb setup, which needs all accounts removed.")
                 .setNegativeButton("Cancel", null)
