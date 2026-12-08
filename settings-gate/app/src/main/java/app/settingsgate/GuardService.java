@@ -1,6 +1,8 @@
 package app.settingsgate;
 
 import android.accessibilityservice.AccessibilityService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.app.ActivityManager;
 import android.database.ContentObserver;
 import android.net.Uri;
@@ -29,6 +31,8 @@ public class GuardService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ContentObserver observer;
     private long lastKick;
+    private long lastAdminCheck;
+    private final ExecutorService adminChecks = Executors.newSingleThreadExecutor();
     private long lastToast;
 
     @Override
@@ -61,6 +65,13 @@ public class GuardService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastAdminCheck > 700) {
+            // Switching off a device admin ends on a Settings screen change, so window changes
+            // are when to look (off the main thread: it's a system call).
+            lastAdminCheck = now;
+            adminChecks.execute(() -> Gate.checkAdmins(getApplicationContext()));
+        }
         CharSequence pkg = event.getPackageName();
         if (pkg != null && isGuarded(pkg.toString())) {
             kick(pkg.toString());

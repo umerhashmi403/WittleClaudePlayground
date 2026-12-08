@@ -1,16 +1,19 @@
-# Settings Gate 2.0
+# Settings Gate 2.0.1
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
 install approvals and adds a password lock on Settings:
 
 - **Settings guard.** An accessibility service closes Settings, Settings search and Samsung's Device
-  care and Modes and Routines the moment they open while locked. Android 15 and later refuse to let a
+  care and Modes and Routines the moment they open while locked. It starts during early boot, before
+  the phone is unlocked. Android 15 and later refuse to let a
   device owner suspend Settings, so on those versions the guard is the lock. On Android 10–14
   Settings is also suspended.
 - **Accessibility watchdog.** The guard and your blocker apps' accessibility services are switched
   straight back on if anyone turns them off.
-- **Restart on pinning.** If anything is pinned while Settings is locked, the phone restarts. Pinning
-  is the usual way to beat accessibility-based blockers. Pinning is also switched off at setup.
+- **Restart on pinning.** If anything is pinned while Settings is locked, if Settings shows up while
+  something is pinned, or if something is still pinned when an unlock ends, the phone restarts.
+  Pinning Settings is the usual way to beat accessibility-based blockers. Pinning is also switched
+  off at setup.
 - **Protected apps.** Your blockers can't be uninstalled, force-stopped, have data cleared or have
   their permissions revoked. Only they (and Android's own services) may switch on accessibility
   services while Settings is locked.
@@ -130,7 +133,11 @@ Settings Gate also stops itself from being force-stopped, having its data cleare
 
 - **Recovery-mode factory reset** (power + volume keys at boot) can't be blocked by any app. It wipes
   the phone, which removes Settings Gate.
-- **Settings flashes before it closes.** Android draws it before the guard can act.
+- **Settings flashes before it closes.** Android draws it before the guard can act; in the tests it
+  closed 0.4–2.1 s after being drawn.
+- **Other apps' device admin can't be locked on** (Android removed that in 7.0). The guard closes the
+  screens that switch it off, and Settings Gate blocks uninstalling, force-stopping and clearing
+  protected apps itself, but it can't switch a blocker's admin back on.
 - **Pinning can't be forbidden outright**; Android gives device owners no switch for it. It's turned off
   at setup and answered with a restart.
 - **Special access** (display over other apps, usage access, notification access) is held in app-ops,
@@ -165,7 +172,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.0) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.0.1) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
@@ -175,6 +182,32 @@ runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand
 accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
 user would.
 
-TEST_RESULTS_PLACEHOLDER
+Results for 2.0.1 (December 7–8, 2026):
+
+| Area | Android 15 | Android 16 | Android 17 |
+|---|---|---|---|
+| 16 ways into Settings while locked (icon, search, Accessibility, Device admin, App info, special access, Developer options, date, users, Wi-Fi panel...) | closed | closed | closed |
+| Five launches 300 ms apart | closed | closed | closed |
+| Pin another app while locked | restarted | restarted | restarted |
+| Pin Settings, racing the guard (same calls as the recents Pin button) | restarted | restarted | restarted |
+| Guard starts during early boot | pass | pass | pass |
+| Settings opened right after a restart | closed 0.6 s after drawn | closed 2.1 s after drawn | not measured |
+| Guard or master switch turned off | back on | back on | back on |
+| All accessibility services cleared | guard and blocker back on | guard and blocker back on | guard back on (blocker not protected in that run) |
+| Protected blocker's service turned off | back on (0.4 s) | back on (0.1 s) | not tested |
+| Protected blocker's permissions policy-fixed | pass | pass | not tested |
+| Uninstall protected app from the screen | refused | refused | refused |
+| Install, sideload, uninstall while locked | refused | refused | refused |
+| Same with app installs unlocked | worked | worked | worked |
+| Quick panel Wi-Fi / Bluetooth / airplane | toggled | toggled | Bluetooth, airplane toggled (Wi-Fi state misread) |
+| Wrong-password lockout, Admin options gated | pass | pass | pass |
+| Unlock, 5-minute timer relock, restart ends unlock | pass | pass | pass (restart: not measured) |
+| Password set cuts adb (adb-lock scenario) | — | — | pass, ~2 s |
+| Remove device owner, then everything works again | pass | pass | pass |
+
+Android 15 and 16 passed every check. The last two Android 17 runs failed in the script's password
+typing before anything was locked, and the fix (in `ci/e2e.sh`) wasn't run because pushes to the
+`settings-gate` branch are now blocked by a repository rule. Not covered: Samsung's One UI, and the
+recents screen itself (the script makes the same two system calls as its Pin button).
 
 Results are force-pushed to the `settings-gate-ci-results` branch.

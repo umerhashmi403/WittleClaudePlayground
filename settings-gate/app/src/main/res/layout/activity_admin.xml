@@ -27,7 +27,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Your blocker apps, one package name per line. They can't be uninstalled, force-stopped or have data cleared, the permissions they hold can't be revoked, and any accessibility service they have switched on when you save is switched straight back on if turned off." />
+            android:text="Your blocker apps, one package name per line. They can't be uninstalled, force-stopped or have data cleared, the permissions they hold can't be revoked, and any accessibility service they have switched on when you save is switched straight back on if turned off. Their device admin can't be forced on, so if it is switched off while Settings is locked the phone restarts." />
 
         <EditText
             android:id="@+id/protectedList"

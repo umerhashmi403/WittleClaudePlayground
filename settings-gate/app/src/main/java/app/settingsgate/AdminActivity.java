@@ -85,6 +85,8 @@ public class AdminActivity extends Activity {
                 "Restart the phone if anything is pinned while Settings is locked");
         addOption(opts, Gate.OPT_PERMIT_A11Y,
                 "Only protected apps (and Android's own) may switch on accessibility services");
+        addOption(opts, Gate.OPT_ADMIN_TRIP,
+                "Restart the phone if a protected app's device admin is switched off while Settings is locked");
 
         addRules(findViewById(R.id.hardening), Gate.HARDENING);
         addRules(findViewById(R.id.appRules), Gate.APP_RULES);
@@ -178,6 +180,14 @@ public class AdminActivity extends Activity {
         if (!kept.isEmpty()) {
             sb.append("Accessibility kept on:\n");
             for (String k : kept) {
+                ComponentName cn = ComponentName.unflattenFromString(k);
+                sb.append("  ").append(cn == null ? k : cn.flattenToShortString()).append('\n');
+            }
+        }
+        List<String> admins = Gate.keptAdmins(this);
+        if (!admins.isEmpty()) {
+            sb.append("Device admin watched:\n");
+            for (String k : admins) {
                 ComponentName cn = ComponentName.unflattenFromString(k);
                 sb.append("  ").append(cn == null ? k : cn.flattenToShortString()).append('\n');
             }

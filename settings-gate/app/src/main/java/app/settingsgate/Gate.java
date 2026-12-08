@@ -71,6 +71,9 @@ final class Gate {
     static final String OPT_GUARD = "guard";
     static final String OPT_PIN_REBOOT = "pin_reboot";
     static final String OPT_PERMIT_A11Y = "permit_a11y";
+    static final String OPT_ADMIN_TRIP = "admin_trip";
+    private static final String K_KEEP_ADMINS = "keep_admins";       // protected apps' device admins
+    private static final String K_LAST_ADMIN_OFF = "last_admin_off";
 
     static final int MIN_PASSWORD_LENGTH = 8;
     private static final int FREE_ATTEMPTS = 5;
@@ -335,6 +338,7 @@ final class Gate {
         prefs(c).edit()
                 .putString(K_PROTECTED, String.join("\n", pkgs))
                 .putString(K_KEEP_A11Y, String.join("\n", keep))
+                .putString(K_KEEP_ADMINS, String.join("\n", activeAdminsOf(c, pkgs)))
                 .commit();
         DevicePolicyManager dpm = dpm(c);
         for (String p : old) {
@@ -542,6 +546,68 @@ final class Gate {
         return prefs(c).getString(K_LAST_PIN, null);
     }
 
+    // ---- device-admin tripwire ---------------------------------------------------------------
+
+    /** Active device-admin components (flattened) that belong to the given packages. */
+    static Set<String> activeAdminsOf(Context c, List<String> pkgs) {
+        Set<String> out = new LinkedHashSet<>();
+        List<ComponentName> active = dpm(c).getActiveAdmins();
+        if (active == null) return out;
+        for (ComponentName cn : active) {
+            if (pkgs.contains(cn.getPackageName())) out.add(cn.flattenToString());
+        }
+        return out;
+    }
+
+    static synchronized List<String> keptAdmins(Context c) {
+        return parsePackages(prefs(c).getString(K_KEEP_ADMINS, ""));
+    }
+
+    /**
+     * Android lets no app keep another app's device admin switched on, so this watches instead:
+     * if a protected app's admin goes off while Settings is locked, the event is recorded and the
+     * phone restarts (ending whatever Settings session got through). Admins switched on later
+     * are added; changes made while Settings is unlocked are accepted.
+     */
+    static void checkAdmins(Context c) {
+        if (!isDeviceOwner(c) || !hasPassword(c)) return;
+        Set<String> missing = new LinkedHashSet<>();
+        synchronized (Gate.class) {
+            Set<String> active = activeAdminsOf(c, protectedPackages(c));
+            Set<String> kept = new LinkedHashSet<>(keptAdmins(c));
+            Set<String> next;
+            if (isUnlocked(c, Scope.SETTINGS)) {
+                next = active;
+            } else {
+                for (String k : kept) if (!active.contains(k)) missing.add(k);
+                next = new LinkedHashSet<>(kept);
+                next.removeAll(missing); // report each removal once
+                next.addAll(active);
+            }
+            if (!next.equals(kept)) {
+                SharedPreferences.Editor e = prefs(c).edit()
+                        .putString(K_KEEP_ADMINS, String.join("\n", next));
+                if (!missing.isEmpty()) {
+                    e.putString(K_LAST_ADMIN_OFF, System.currentTimeMillis() + " "
+                            + String.join(", ", missing));
+                }
+                e.commit();
+            }
+        }
+        if (missing.isEmpty() || !isOptOn(c, OPT_ADMIN_TRIP)) return;
+        Log.w(TAG, "device admin switched off while locked: " + missing + " - restarting");
+        try {
+            dpm(c).reboot(admin(c));
+        } catch (RuntimeException e) {
+            Log.e(TAG, "reboot refused", e);
+            step("lock screen", () -> dpm(c).lockNow());
+        }
+    }
+
+    static synchronized String lastAdminOffEvent(Context c) {
+        return prefs(c).getString(K_LAST_ADMIN_OFF, null);
+    }
+
     // ---- suspension (works on Android 14 and earlier) ----------------------------------------
 
     private static Set<String> getSet(Context c, String key) {
@@ -620,6 +686,7 @@ final class Gate {
         step("settings rules", () -> applyRules(c, SETTINGS_RULES, !settingsOpen));
         step("protected apps", () -> protectApps(c));
         step("accessibility", () -> restoreAccessibility(c));
+        step("admin tripwire", () -> checkAdmins(c));
         step("timers", () -> {
             scheduleRelock(c);
             if (settingsOpen || appsOpen) {

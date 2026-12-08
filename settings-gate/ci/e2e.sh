@@ -164,7 +164,7 @@ sh_ svc power stayon true > /dev/null
 sh_ settings put system screen_off_timeout 2147483647 > /dev/null
 say "install"
 adb install -r "$SG_APK" | tail -1
-adb install -r "$BLOCKER_APK" | tail -1
+adb install -r -t "$BLOCKER_APK" | tail -1   # -t: test-only, so its admin can be removed below
 adb push "$SIDELOAD_APK" /data/local/tmp/sideload.apk > /dev/null
 sh_ chmod 644 /data/local/tmp/sideload.apk
 
@@ -509,6 +509,28 @@ sh_ settings put system lock_to_app_enabled 0 > /dev/null
 sleep 5
 if has_a11y "$GUARD"; then result guard-after-restart PASS "guard on after restart"; else result guard-after-restart FAIL "$(a11y)"; fi
 GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-restart -a android.settings.SETTINGS
+
+# ---- 5c. device-admin tripwire: the protected blocker's admin goes off while Settings is locked ----
+# Standing in for someone who won the race on Settings' Deactivate screen.
+if sh_ dumpsys device_policy | grep -q 'BlockerAdmin'; then
+  UPT="$(uptime_s)"; ENGAGED=""
+  OUTR="$(sh_ dpm remove-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" 2>&1 | head -1)"
+  sh_ input keyevent KEYCODE_HOME > /dev/null
+  wait_restart "$UPT"
+  if [ "$REBOOTED" = 1 ]; then
+    wait_boot
+    result admin-tripwire PASS "blocker's device admin switched off while locked ($OUTR); phone restarted"
+    open_app; sleep 1
+    D="$(node_attr id "$PKG:id/detail" || true)"
+    if echo "$D" | grep -q "Device admin switched off"; then result admin-tripwire-logged PASS "$(echo "$D" | grep -o 'Device admin switched off[^\]*' | head -1 | cut -c1-140)"
+    else result admin-tripwire-logged FAIL "main screen: $(echo "$D" | cut -c1-160)"; fi
+    home
+  else
+    result admin-tripwire FAIL "no restart after the admin went off ($OUTR)"
+  fi
+else
+  result admin-tripwire INFO "the blocker's admin wasn't active; not tested"
+fi
 
 # ---- 6. password lockout, admin options ----------------------------------------------------
 for i in 1 2 3 4 5 6 7 8; do

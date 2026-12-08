@@ -194,6 +194,13 @@ public class MainActivity extends Activity {
             d.append("Last pinning attempt: ").append(p.length > 1 ? p[1] : "?").append(", ")
                     .append(f.format(new Date(Long.parseLong(p[0])))).append(" (phone restarted)\n");
         }
+        String adm = Gate.lastAdminOffEvent(this);
+        if (adm != null) {
+            String[] a = adm.split(" ", 2);
+            d.append("Device admin switched off while locked: ").append(a.length > 1 ? a[1] : "?")
+                    .append(", ").append(f.format(new Date(Long.parseLong(a[0]))))
+                    .append(Gate.isOptOn(this, Gate.OPT_ADMIN_TRIP) ? " (phone restarted)\n" : "\n");
+        }
         long lockout = Gate.lockoutRemainingMs(this);
         if (lockout > 0) {
             long mins = (lockout + 59_999) / 60_000;
