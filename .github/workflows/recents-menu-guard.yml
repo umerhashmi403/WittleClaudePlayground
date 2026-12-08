@@ -2,7 +2,7 @@ name: recents-menu-guard
 
 on:
   push:
-    branches: [recents-menu-guard]
+    branches: [main, recents-menu-guard]
     paths:
       - 'recents-menu-guard/**'
       - '.github/workflows/recents-menu-guard.yml'
@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: recents-menu-guard
+  group: recents-menu-guard-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
