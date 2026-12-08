@@ -80,9 +80,7 @@ final class Gate {
     private static final String K_WATCH = "watch";                  // watched permissions, one per line
     private static final String K_LOCKDOWN = "lockdown";            // "time" then what went missing
     private static final String K_LOCKDOWN_SUSPENDED = "lockdown_suspended";
-    private static final String K_RESTORE_ELAPSED = "restore_elapsed";  // no-password restore session end
-    private static final String K_RESTORE_BOOT = "restore_boot";
-    static final long RESTORE_MINUTES = 10;
+    private static final String K_RESTORE_BOOT = "restore_boot";        // no-password restore session
     static final String[] LOCKDOWN_RULES = {
             UserManager.DISALLOW_OUTGOING_CALLS, // emergency calls still work
             UserManager.DISALLOW_SMS,
@@ -829,13 +827,9 @@ final class Gate {
 
     static synchronized boolean restoreSessionActive(Context c) {
         SharedPreferences p = prefs(c);
-        if (!p.contains(K_RESTORE_ELAPSED)) return false;
-        return p.getInt(K_RESTORE_BOOT, Integer.MIN_VALUE) == bootCount(c)
-                && SystemClock.elapsedRealtime() < p.getLong(K_RESTORE_ELAPSED, 0);
-    }
-
-    static synchronized long restoreSessionRemainingMs(Context c) {
-        return Math.max(0, prefs(c).getLong(K_RESTORE_ELAPSED, 0) - SystemClock.elapsedRealtime());
+        // No time limit: it lasts until everything is back on (then the phone restarts), until
+        // Leave is tapped, or until the phone restarts for any other reason.
+        return p.contains(K_RESTORE_BOOT) && p.getInt(K_RESTORE_BOOT, Integer.MIN_VALUE) == bootCount(c);
     }
 
     /** Packages reachable during a restore session. */
@@ -848,16 +842,14 @@ final class Gate {
     }
 
     /**
-     * Opens a time-limited session, pinned by the device owner, in which only Settings and the
+     * Opens a session, pinned by the device owner, in which only Settings and the
      * protected apps can be used, so the missing permissions can be switched back on without
      * the password. Settings search and every other app stay out of reach.
      */
     static boolean startRestoreSession(Context c) {
         if (!inLockdown(c)) return false;
         synchronized (Gate.class) {
-            prefs(c).edit()
-                    .putLong(K_RESTORE_ELAPSED, SystemClock.elapsedRealtime() + RESTORE_MINUTES * 60_000L)
-                    .putInt(K_RESTORE_BOOT, bootCount(c)).commit();
+            prefs(c).edit().putInt(K_RESTORE_BOOT, bootCount(c)).commit();
             guardedNow = computeGuarded(c);
         }
         DevicePolicyManager dpm = dpm(c);
@@ -869,7 +861,7 @@ final class Gate {
 
     static void endRestoreSession(Context c) {
         synchronized (Gate.class) {
-            prefs(c).edit().remove(K_RESTORE_ELAPSED).remove(K_RESTORE_BOOT).commit();
+            prefs(c).edit().remove(K_RESTORE_BOOT).commit();
             guardedNow = computeGuarded(c);
         }
         // Emptying the list ends the pinned session.
@@ -881,7 +873,7 @@ final class Gate {
     static void expireRestoreSession(Context c) {
         boolean stale;
         synchronized (Gate.class) {
-            stale = prefs(c).contains(K_RESTORE_ELAPSED) && !restoreSessionActive(c);
+            stale = prefs(c).contains(K_RESTORE_BOOT) && !restoreSessionActive(c);
         }
         if (stale) endRestoreSession(c);
     }
@@ -1047,7 +1039,7 @@ final class Gate {
             });
         }
         if (!settingsOpen && !restoreSessionActive(c)) {
-            if (prefs(c).contains(K_RESTORE_ELAPSED)) step("restore session over", () -> endRestoreSession(c));
+            if (prefs(c).contains(K_RESTORE_BOOT)) step("restore session over", () -> endRestoreSession(c));
             // Something pinned during an unlock stays pinned after it ends and can't be left.
             step("pinned check", () -> {
                 ActivityManager am = c.getSystemService(ActivityManager.class);

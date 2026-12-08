@@ -46,7 +46,9 @@ public class GuardService extends AccessibilityService {
                 Gate.checkAdmins(app);
                 if (Gate.inLockdown(app)) Gate.endCalls(app);
             });
-            handler.postDelayed(this, 3000);
+            // Every second while a restore session is open, so the restart follows the last
+            // switch almost at once; every 3 seconds otherwise.
+            handler.postDelayed(this, Gate.restoreSessionActive(getApplicationContext()) ? 1000 : 3000);
         }
     };
     private long lastToast;

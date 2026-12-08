@@ -23,9 +23,8 @@ import java.util.List;
 
 /**
  * Lockdown recovery without the password. Runs pinned by the device owner: only Settings and
- * the protected apps can be opened, Settings search and everything else stay out of reach, and
- * the session ends after a few minutes. When every missing permission is back on, the lockdown
- * ends and the phone restarts.
+ * the protected apps can be opened, and Settings search and everything else stay out of reach.
+ * When every missing permission is back on, the lockdown ends and the phone restarts.
  */
 public class RestoreActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -60,8 +59,8 @@ public class RestoreActivity extends Activity {
 
         TextView help = new TextView(this);
         help.setText("Switch each item below back on. Only Settings and your protected apps can be "
-                + "opened, and this ends after " + Gate.RESTORE_MINUTES + " minutes. When everything "
-                + "is back on, the lockdown ends and the phone restarts.");
+                + "opened until you're done. The moment everything is back on, the lockdown ends "
+                + "and the phone restarts.");
         help.setPadding(0, pad / 2, 0, pad / 2);
         root.addView(help);
 
@@ -121,9 +120,7 @@ public class RestoreActivity extends Activity {
             return;
         }
         List<String> missing = Gate.lockdownStillMissing(this);
-        long left = Gate.restoreSessionRemainingMs(this) / 1000;
-        status.setText("Still off: " + missing.size() + ". Time left: " + left / 60 + ":"
-                + String.format(java.util.Locale.US, "%02d", left % 60));
+        status.setText("Still off: " + missing.size());
         if (list.getChildCount() == missing.size()) return;
         list.removeAllViews();
         for (String item : missing) {
