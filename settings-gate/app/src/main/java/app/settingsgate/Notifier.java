@@ -62,6 +62,43 @@ final class Notifier {
         }
     }
 
+    private static final String LOCKDOWN_CHANNEL = "lockdown";
+    private static final int LOCKDOWN_ID = 3;
+
+    /** Ongoing notice while the tamper lockdown is on. */
+    static void showLockdown(Context c, List<String> items) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        nm.createNotificationChannel(new NotificationChannel(
+                LOCKDOWN_CHANNEL, "Lockdown", NotificationManager.IMPORTANCE_DEFAULT));
+        PendingIntent open = PendingIntent.getActivity(c, 3,
+                new Intent(c, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String what = items.isEmpty() ? "A protected permission" : items.get(0)
+                + (items.size() > 1 ? " and " + (items.size() - 1) + " more" : "");
+        Notification n = new Notification.Builder(c, LOCKDOWN_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_lock)
+                .setContentTitle("Phone locked down")
+                .setContentText(what + " was switched off.")
+                .setStyle(new Notification.BigTextStyle().bigText(what + " was switched off while "
+                        + "Settings was locked. Apps, calls and texts are blocked (emergency calls "
+                        + "still work) until the password holder restores it and releases the "
+                        + "lockdown in Settings Gate."))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(open)
+                .build();
+        try {
+            nm.notify(LOCKDOWN_ID, n);
+        } catch (SecurityException ignored) {
+        }
+    }
+
+    static void cancelLockdown(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(LOCKDOWN_ID);
+    }
+
     static void cancel(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(ID);

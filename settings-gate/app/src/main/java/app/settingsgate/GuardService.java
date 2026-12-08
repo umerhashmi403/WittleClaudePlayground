@@ -33,6 +33,17 @@ public class GuardService extends AccessibilityService {
     private long lastKick;
     private long lastAdminCheck;
     private final ExecutorService adminChecks = Executors.newSingleThreadExecutor();
+    /** Also look every few seconds: an admin can be switched off without any screen change. */
+    private final Runnable adminPoll = new Runnable() {
+        @Override
+        public void run() {
+            adminChecks.execute(() -> {
+                Gate.checkWatch(getApplicationContext());
+                Gate.checkAdmins(getApplicationContext());
+            });
+            handler.postDelayed(this, 3000);
+        }
+    };
     private long lastToast;
 
     @Override
@@ -50,6 +61,8 @@ public class GuardService extends AccessibilityService {
         getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, observer);
         instance = this;
+        handler.removeCallbacks(adminPoll);
+        handler.postDelayed(adminPoll, 3000);
         Log.i(Gate.TAG, "guard connected at uptime " + SystemClock.uptimeMillis() / 1000 + " s");
         Gate.enforce(this);
         checkActiveWindow();
@@ -70,7 +83,10 @@ public class GuardService extends AccessibilityService {
             // Switching off a device admin ends on a Settings screen change, so window changes
             // are when to look (off the main thread: it's a system call).
             lastAdminCheck = now;
-            adminChecks.execute(() -> Gate.checkAdmins(getApplicationContext()));
+            adminChecks.execute(() -> {
+                Gate.checkWatch(getApplicationContext());
+                Gate.checkAdmins(getApplicationContext());
+            });
         }
         CharSequence pkg = event.getPackageName();
         if (pkg != null && isGuarded(pkg.toString())) {
@@ -175,6 +191,8 @@ public class GuardService extends AccessibilityService {
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
+        handler.removeCallbacks(adminPoll);
+        adminChecks.shutdown();
         if (observer != null) getContentResolver().unregisterContentObserver(observer);
         Gate.restoreAccessibility(getApplicationContext());
         super.onDestroy();

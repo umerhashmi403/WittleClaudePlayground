@@ -1,6 +1,7 @@
 package app.settingsgate;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -53,11 +54,11 @@ public class MainActivity extends Activity {
     private View ownerSection;
     private EditText password;
     private RadioGroup duration;
-    private Button unlockSettings, unlockApps, openSettings, lockNow, admin;
+    private Button unlockSettings, unlockApps, openSettings, lockNow, admin, releaseLockdown;
     private ProgressBar progress;
     private boolean busy;
 
-    private enum Action { SETTINGS, APPS, ADMIN }
+    private enum Action { SETTINGS, APPS, ADMIN, RELEASE }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,6 +78,7 @@ public class MainActivity extends Activity {
         openSettings = findViewById(R.id.openSettings);
         lockNow = findViewById(R.id.lockNow);
         admin = findViewById(R.id.admin);
+        releaseLockdown = findViewById(R.id.releaseLockdown);
         progress = findViewById(R.id.progress);
 
         duration.check(R.id.d15);
@@ -89,6 +91,7 @@ public class MainActivity extends Activity {
         });
         unlockApps.setOnClickListener(v -> checkPassword(Action.APPS));
         admin.setOnClickListener(v -> checkPassword(Action.ADMIN));
+        releaseLockdown.setOnClickListener(v -> checkPassword(Action.RELEASE));
         lockNow.setOnClickListener(v -> {
             Gate.lockNow(this);
             refresh();
@@ -167,10 +170,19 @@ public class MainActivity extends Activity {
         st.append('\n').append(aOpen ? "Apps: installs allowed until "
                 + f.format(new Date(Gate.unlockedUntilWall(this, Gate.Scope.APPS)))
                 : "Apps: installs and uninstalls locked");
+        boolean down = Gate.inLockdown(this);
+        if (down) st.insert(0, "LOCKED DOWN: apps, calls and texts are blocked\n");
         status.setText(st);
-        status.setTextColor(getColor(sOpen || aOpen ? R.color.danger : R.color.ok));
+        status.setTextColor(getColor(down || sOpen || aOpen ? R.color.danger : R.color.ok));
 
         StringBuilder d = new StringBuilder();
+        if (down) {
+            d.append("Lockdown since ").append(f.format(new Date(Gate.lockdownSince(this))))
+                    .append(". Switched off while Settings was locked:\n");
+            for (String i : Gate.lockdownItems(this)) d.append("  ").append(i).append('\n');
+            d.append("The password holder unlocks Settings, switches these back on, then taps "
+                    + "Release lockdown.\n");
+        }
         if (!Gate.isGuardEnabled(this)) {
             d.append("! Settings guard is switched off").append(Gate.canWriteSecureSettings(this)
                     ? " (switching it back on).\n" : ".\n");
@@ -211,6 +223,9 @@ public class MainActivity extends Activity {
         }
         detail.setText(d.toString().trim());
 
+        boolean lockdown = Gate.inLockdown(this);
+        releaseLockdown.setVisibility(lockdown ? View.VISIBLE : View.GONE);
+        releaseLockdown.setEnabled(!busy && lockout == 0);
         unlockSettings.setText(sOpen ? "Extend Settings unlock" : "Unlock Settings");
         unlockApps.setText(aOpen ? "Extend app installs" : "Allow app installs and uninstalls");
         openSettings.setVisibility(sOpen ? View.VISIBLE : View.GONE);
@@ -251,7 +266,9 @@ public class MainActivity extends Activity {
                 busy = false;
                 switch (v) {
                     case OK:
-                        if (action == Action.ADMIN) {
+                        if (action == Action.RELEASE) {
+                            release();
+                        } else if (action == Action.ADMIN) {
                             Gate.markAdminAuthorized();
                             startActivity(new Intent(this, AdminActivity.class));
                         } else if (action == Action.APPS) {
@@ -274,6 +291,28 @@ public class MainActivity extends Activity {
                 refresh();
             });
         });
+    }
+
+    /** Password already checked. Releases, or asks first if something is still switched off. */
+    private void release() {
+        List<String> still = Gate.lockdownStillMissing(this);
+        if (still.isEmpty()) {
+            Gate.releaseLockdown(this);
+            toast("Lockdown released.");
+            refresh();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Still switched off")
+                .setMessage(String.join("\n", still) + "\n\nRestore these first (unlock Settings), "
+                        + "or release anyway and accept the phone as it is now.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Release anyway", (d, w) -> {
+                    Gate.releaseLockdown(this);
+                    toast("Lockdown released.");
+                    refresh();
+                })
+                .show();
     }
 
     private void toast(String s) {

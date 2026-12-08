@@ -94,8 +94,22 @@ restrictions() { { sh_ dumpsys device_policy; sh_ dumpsys user; } > "$OUT/.polic
 has_restriction() { grep -q "$1" "$OUT/.policy.txt"; }
 installed() { sh_ pm path "$1" | grep -q package:; }
 open_app() { sh_ input keyevent KEYCODE_WAKEUP > /dev/null; sh_ am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 1.5; }
-enter_password() { open_app; type_into password "$1" || return 1; tap_node id "$PKG:id/$2"; }
+enter_password() { open_app; type_secret password "$1" || return 1; hide_ime; tap_node id "$PKG:id/$2"; }
 uptime_s() { sh_ cut -d. -f1 /proc/uptime; }
+in_lockdown() { restrictions; has_restriction no_outgoing_calls; }
+suspended_state() { sh_ dumpsys package "$1" | grep -m1 -oE 'suspended=(true|false)' | cut -d= -f2; }
+# A launcher app that lockdown should pause (the first that exists on this image).
+LD_APP=""
+pick_ld_app() {
+  for p in com.android.chrome com.google.android.youtube com.google.android.apps.photos com.android.calculator2 com.google.android.calculator; do
+    installed "$p" && { LD_APP="$p"; return; }
+  done
+}
+release_lockdown() { # password holder taps Release; accepts "Release anyway" if offered
+  enter_password "$PW" releaseLockdown; sleep 3
+  tap_node any '(release anyway)' --clickable > /dev/null && sleep 2
+  home
+}
 
 # guard_attempt <name> <am start args>: Settings (or Settings search) must not stay open.
 guard_attempt() {
@@ -177,6 +191,9 @@ for _ in $(seq 1 10); do
   sleep 3; has_a11y "$BLOCKER_A11Y" && break
 done
 sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null
+sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null
+sh_ appops set "$BLOCKER" GET_USAGE_STATS allow > /dev/null
+sh_ dumpsys deviceidle whitelist +"$BLOCKER" > /dev/null
 sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
 A11Y_TRACE="after setup: $(a11y)"
@@ -284,6 +301,14 @@ if ST="$(protect_blocker)"; then result admin-protect-blocker PASS "saved; statu
 elif ST2="$(protect_blocker)"; then result admin-protect-blocker PASS "saved on 2nd try; status: $(echo "$ST2" | grep -o 'text=.*' | cut -c1-160)"
 else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
+WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
+MISS=""
+for w in "accessibility service" "device admin" "display over other apps" "usage access" "unrestricted battery" "permission $BLOCKER"; do
+  echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
+done
+if [ -z "$MISS" ]; then result watch-list PASS "watched: accessibility, device admin, overlay, usage access, battery, runtime permissions"
+else result watch-list FAIL "missing from the watched list: $MISS"; fi
+pick_ld_app
 
 restrictions
 for r in no_debugging_features no_safe_boot no_factory_reset no_add_user no_add_managed_profile \
@@ -387,6 +412,36 @@ sh_ settings put secure accessibility_enabled 0 > /dev/null; sleep 3
 if [ "$(sh_ settings get secure accessibility_enabled)" = "1" ]; then result a11y-master-switch PASS "accessibility_enabled back to 1"; else result a11y-master-switch FAIL "stayed $(sh_ settings get secure accessibility_enabled)"; fi
 sleep 3
 guard_attempt guard-after-tampering -a android.settings.SETTINGS
+
+# ---- 3b. tamper lockdown ----------------------------------------------------------------------
+if in_lockdown; then
+  S="$( [ -n "$LD_APP" ] && suspended_state "$LD_APP")"
+  if [ -n "$LD_APP" ] && [ "$S" = true ]; then result tamper-lockdown-a11y PASS "switching accessibility off started the lockdown: calls and texts blocked, $LD_APP paused"
+  else result tamper-lockdown-a11y FAIL "calls blocked but ${LD_APP:-no test app} suspended=$S"; fi
+  sh_ am start -n "$LD_APP/$(sh_ cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$LD_APP" | tail -1 | cut -d/ -f2)" > /dev/null 2>&1; sleep 3; shot lockdown-app-launch
+  result lockdown-app-launch INFO "opening $LD_APP during lockdown: $(focus)"
+  open_app; shot lockdown-main
+  release_lockdown
+  if ! in_lockdown && [ "$( [ -n "$LD_APP" ] && suspended_state "$LD_APP")" != true ]; then result lockdown-release PASS "released with the password; calls allowed, $LD_APP running again"
+  else result lockdown-release FAIL "still locked down after release"; fi
+else
+  result tamper-lockdown-a11y FAIL "switching accessibility services off didn't start the lockdown"
+fi
+
+# Overlay permission revoked (as if someone won the race on that toggle): lockdown, then the
+# password holder restores it and releases.
+sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW deny > /dev/null
+LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
+if [ "$LD" = 1 ]; then result tamper-lockdown-overlay PASS "revoking the blocker's display-over-apps started the lockdown"
+else result tamper-lockdown-overlay FAIL "no lockdown 15 s after revoking display over other apps"; fi
+enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3
+sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null; sleep 4   # the holder switches it back on
+enter_password "$PW" releaseLockdown; sleep 3
+if dump && find_node any '(still switched off)' > /dev/null; then
+  result lockdown-release-after-restore FAIL "release still listed missing permissions"; tap_node any '(release anyway)' --clickable > /dev/null; sleep 2
+elif in_lockdown; then result lockdown-release-after-restore FAIL "still locked down"
+else result lockdown-release-after-restore PASS "restored, then released without a warning"; fi
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 2; home
 
 # ---- 4. app protection, installs, uninstalls -------------------------------------------------
 sh_ am start -a android.intent.action.DELETE -d "package:$BLOCKER" > /dev/null; sleep 2.5; shot uninstall-blocker-dialog
@@ -524,6 +579,10 @@ if sh_ dumpsys device_policy | grep -q 'BlockerAdmin'; then
     D="$(node_attr id "$PKG:id/detail" || true)"
     if echo "$D" | grep -q "Device admin switched off"; then result admin-tripwire-logged PASS "$(echo "$D" | grep -o 'Device admin switched off[^\]*' | head -1 | cut -c1-140)"
     else result admin-tripwire-logged FAIL "main screen: $(echo "$D" | cut -c1-160)"; fi
+    if in_lockdown; then result admin-tripwire-lockdown PASS "lockdown on after the restart"; else result admin-tripwire-lockdown FAIL "no lockdown after the restart"; fi
+    sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null; sleep 4
+    release_lockdown
+    if in_lockdown; then result admin-tripwire-release FAIL "still locked down"; else result admin-tripwire-release PASS "admin back on; released"; fi
     home
   else
     result admin-tripwire FAIL "no restart after the admin went off ($OUTR)"

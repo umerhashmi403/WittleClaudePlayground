@@ -85,6 +85,9 @@ public class AdminActivity extends Activity {
                 "Restart the phone if anything is pinned while Settings is locked");
         addOption(opts, Gate.OPT_PERMIT_A11Y,
                 "Only protected apps (and Android's own) may switch on accessibility services");
+        addOption(opts, Gate.OPT_LOCKDOWN,
+                "Tamper lockdown: if a protected app loses a watched permission while Settings is "
+                + "locked, pause every other app and block calls and texts until released with the password");
         addOption(opts, Gate.OPT_ADMIN_TRIP,
                 "Restart the phone if a protected app's device admin is switched off while Settings is locked");
 
@@ -191,6 +194,11 @@ public class AdminActivity extends Activity {
                 ComponentName cn = ComponentName.unflattenFromString(k);
                 sb.append("  ").append(cn == null ? k : cn.flattenToShortString()).append('\n');
             }
+        }
+        List<String> watched = Gate.watchedNow(this);
+        if (!watched.isEmpty()) {
+            sb.append("Watched while locked:\n");
+            for (String w : watched) sb.append("  ").append(w).append('\n');
         }
         protectedStatus.setText(sb.toString().trim());
     }
