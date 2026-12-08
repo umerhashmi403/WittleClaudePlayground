@@ -53,10 +53,14 @@ dump() {
 }
 find_node() { python3 "$HERE/ui.py" "$DUMP" "$@"; }
 tap_node() { local hit; dump || return 1; hit="$(find_node "$@")" || return 1; set -- $hit; sh_ input tap "$1" "$2" > /dev/null; sleep 0.8; }
-tap_scroll() {
+tap_scroll() { # scrolls down looking for it, then back up
   for _ in 0 1 2 3 4 5 6 7; do
     tap_node "$@" && return 0
     sh_ input swipe $((SW / 2)) $((SH * 3 / 4)) $((SW / 2)) $((SH / 4)) 300 > /dev/null; sleep 0.8
+  done
+  for _ in 0 1 2 3 4 5 6 7 8 9; do
+    sh_ input swipe $((SW / 2)) $((SH / 4)) $((SW / 2)) $((SH * 3 / 4)) 300 > /dev/null; sleep 0.8
+    tap_node "$@" && return 0
   done
   return 1
 }
@@ -477,19 +481,32 @@ expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIO
 
 # The blocker paused: Digital Wellbeing's Focus mode and app timers, and the launcher's Pause app,
 # suspend an app the same way `pm suspend` does (it can't open its screens).
+why_not_suspended() { timeout 20 adb logcat -d -s PackageManager:W 2> /dev/null | grep "Cannot suspend" | grep -v com.android.settings | tail -1 | sed 's/^.*PackageManager: //' | cut -c1-120; }
+sh_ logcat -c > /dev/null 2>&1
 PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
-LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
-if [ "$LD" = 1 ]; then
-  open_app; sleep 1; shot lockdown-paused
-  if dump && grep -qi "not paused" "$DUMP"; then result expect-not-paused PASS "pausing the blocker started the lockdown; the main screen names it"
-  else result expect-not-paused PASS "pausing the blocker started the lockdown (the label wasn't on screen)"; fi
+if [ "$(suspended_state "$BLOCKER")" = true ]; then result pause-while-locked FAIL "the blocker could be paused with app installs locked"; sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4; in_lockdown && release_lockdown
+else result pause-while-locked PASS "Android refused to pause any app while app installs are locked ($(why_not_suspended))"; fi
+# With app installs unlocked those rules are lifted, so the expectation has to catch it.
+enter_password "$PW" unlockApps; sleep 3; home
+sh_ logcat -c > /dev/null 2>&1
+PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
+if [ "$(suspended_state "$BLOCKER")" != true ]; then
+  result expect-not-paused INFO "Android refused to pause the blocker even with installs unlocked: $(why_not_suspended) ($PSO)"
 else
-  result expect-not-paused FAIL "no lockdown within 15 s of pausing the blocker (pm: $PSO; suspended=$(suspended_state "$BLOCKER"))"
+  LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
+  if [ "$LD" = 1 ]; then
+    open_app; sleep 1; shot lockdown-paused
+    if dump && grep -qi "not paused" "$DUMP"; then result expect-not-paused PASS "pausing the blocker (installs unlocked, Settings locked) started the lockdown; the main screen names it"
+    else result expect-not-paused PASS "pausing the blocker (installs unlocked, Settings locked) started the lockdown"; fi
+  else
+    result expect-not-paused FAIL "no lockdown within 15 s of pausing the blocker"
+  fi
+  sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4
+  in_lockdown && release_lockdown
+  if in_lockdown; then result expect-not-paused-release FAIL "still locked down after unpausing and releasing"
+  else result expect-not-paused-release PASS "unpaused, then released with the password"; fi
 fi
-sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4
-release_lockdown
-if in_lockdown; then result expect-not-paused-release FAIL "still locked down after unpausing and releasing"
-else result expect-not-paused-release PASS "unpaused, then released with the password"; fi
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
 # Overlay permission revoked (as if someone won the race on that toggle) while a call is going on.
 call_state() { sh_ dumpsys telephony.registry | grep -m1 -oE 'mCallState=[0-9]' | cut -d= -f2; }
@@ -598,24 +615,32 @@ R2="$(sh_ pm install -r -i "$BLOCKER" /data/local/tmp/sideload.apk | tail -1)"
 sleep 4
 if in_lockdown; then result update-protected-app FAIL "updating the protected blocker started a lockdown ($R1)"; release_lockdown; enter_password "$PW" unlockApps; sleep 3
 else result update-protected-app PASS "the protected blocker updated without a lockdown ($R1)"; fi
+A2="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
 A1="$(sh_ pm archive "$SIDELOAD" | tail -1)"; sleep 3
 if installed "$SIDELOAD"; then CTRL=0; result archive-control INFO "an unprotected app didn't archive either, so archiving isn't testable here: $A1 (installers: $R1 / $R2)"
 else CTRL=1; result archive-control PASS "an unprotected app archived with uninstalls unlocked ($A1)"; fi
-A2="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
 if ! installed "$BLOCKER"; then
   result archive-protected FAIL "the protected blocker was archived while uninstalls were unlocked: $A2"
   sh_ pm install -t -r /data/local/tmp/blocker.apk > /dev/null; sleep 3
+elif echo "$A2" | grep -qi installer; then result archive-protected INFO "not archived, but for an installer reason: $A2"
 elif [ "$CTRL" = 1 ]; then result archive-protected PASS "refused while uninstalls were unlocked: $A2"
 else result archive-protected INFO "not archived ($A2)"; fi
-sh_ pm uninstall "$SIDELOAD" > /dev/null
+sh_ pm install -r -i "$BLOCKER" /data/local/tmp/sideload.apk > /dev/null   # the blocker's installer again
 open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 A3="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
-if installed "$BLOCKER"; then result archive-protected-locked PASS "refused with everything locked: $A3"
-else result archive-protected-locked FAIL "archived with everything locked: $A3"; fi
+if ! installed "$BLOCKER"; then result archive-protected-locked FAIL "archived with everything locked: $A3"
+elif echo "$A3" | grep -qi installer; then result archive-protected-locked INFO "not archived, but for an installer reason: $A3"
+else result archive-protected-locked PASS "refused with everything locked: $A3"; fi
 if in_lockdown; then release_lockdown; fi
 
 # ---- 4c. reset protection ------------------------------------------------------------------------
-frp_status() { node_attr id "$PKG:id/frpStatus" | grep -o "text='[^']*'" | head -1; }
+frp_status() {
+  hide_ime
+  for _ in 1 2 3; do
+    node_attr id "$PKG:id/frpStatus" | grep -o "text='[^']*'" | head -1 | grep . && return
+    sh_ input swipe $((SW / 2)) $((SH / 3)) $((SW / 2)) $((SH * 2 / 3)) 300 > /dev/null; sleep 0.8
+  done
+}
 enter_password "$PW" admin
 for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
 if focus | grep -q AdminActivity; then

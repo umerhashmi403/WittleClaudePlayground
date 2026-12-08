@@ -116,6 +116,9 @@ public class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         Gate.enforce(this);
+        // Start at the top, where the lockdown status and Restore permissions are.
+        View scroll = findViewById(R.id.mainScroll);
+        scroll.post(() -> scroll.scrollTo(0, 0));
         ui.post(ticker);
     }
 
