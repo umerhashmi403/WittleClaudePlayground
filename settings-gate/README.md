@@ -1,4 +1,4 @@
-# Settings Gate 2.6
+# Settings Gate 2.7
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
 install approvals and adds a password lock on Settings:
@@ -37,6 +37,10 @@ install approvals and adds a password lock on Settings:
   can set the phone up again.
 - **App installs behind the password.** No installs or updates (Play Store included), sideloading,
   uninstalls or force stops until app installs are unlocked.
+- **Daily limits (2.7).** Minutes per day for apps that aren't protected, like Family Link's app
+  limits. When an app's time is used up it's paused until midnight, with a warning 5 minutes before.
+  **Anyone can make limits stricter** (add one, or lower one) from the main screen; **raising or
+  removing a limit needs the password**.
 
 The password unlocks **Settings** and **app installs and uninstalls** separately, each for 5–60
 minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
@@ -101,12 +105,17 @@ Common `dpm` errors:
 - **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
   uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
   and then.
+- **Daily limits:** *Daily limits (make stricter)* on the main screen lists your apps with today's time.
+  Type minutes per day next to an app (0 blocks it) and tap *Save limits*. Without the password you can
+  only add a limit or lower one; anything else stays as it was. With the password, Admin options ›
+  *Daily limits (any change)* can raise or remove them too.
 - A notification counts down and has a *Lock now* button, which locks both.
 - While locked, opening Settings (icon, shortcut, search, a quick-panel long-press or the gear, a link
   from another app) shows it for a split second, then closes it with a short message.
 
 ## Admin options (password)
 
+- **Daily limits (any change).** The same list, where limits can also be raised or removed.
 - **Protected apps.** One package name per line. A newly protected app starts with everything it has
   on now expected, plus not paused, unrestricted battery and keeping permissions when unused.
 - **Expected to stay on.** A tick box per item for each protected app, showing whether it's on now.
@@ -165,12 +174,16 @@ Settings Gate also stops itself from being force-stopped, having its data cleare
   the phone, which removes Settings Gate. With reset protection on, the wiped phone can only be set up
   again with a named account. That part is untested: the emulators have no reset-protection storage.
 - **Pausing apps.** In the tests Android refused to pause any app while app installs were locked (the
-  app rules forbid it), and refused to pause a blocker with an active device admin at all. So Digital
-  Wellbeing's Focus mode and app timers likely can't pause anything while app installs are locked. The
-  *not paused* check matters for blockers without a device admin, during an app-installs unlock; the
-  test blocker has an admin, so that check is untested.
+  app rules forbid it), and never paused a protected app at all ("protected package"). Protecting an app
+  that was already paused unpaused it. So *not paused* is a backstop. Digital Wellbeing's Focus mode and
+  app timers likely pause nothing while app installs are locked; daily limits replace them.
 - **Archiving** (Android 15+, removes an app's code but keeps its data) was refused for the protected
   blocker because *Pause app activity if unused* is off, which is already expected.
+- **Daily limits count screen time only.** Time counts while an app has a window on screen and the
+  phone is unlocked, sampled by the guard every 3 seconds (split screen, pop-up view and
+  picture-in-picture count). Audio playing with the screen off doesn't count. The home screen app,
+  the phone app, protected apps and guarded apps can't be limited. Moving the clock or time zone back
+  doesn't start a new day early. An app Android won't pause is closed by the guard instead.
 - **Settings flashes before it closes.** Android draws it before the guard can act; in the tests it
   closed 0.4–2.1 s after being drawn.
 - **Other apps' device admin can't be locked on** (Android removed that in 7.0). The guard closes the
@@ -211,7 +224,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.6) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.7) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
@@ -221,31 +234,36 @@ runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand
 accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
 user would.
 
-Results for 2.6 (December 8, 2026): **Android 15: 91 of 91 checks passed. Android 16: 91 of 91.
-Android 17: 90 of 92.** One miss is the stock Android 17 Wi-Fi tile, which disconnects instead of
-switching Wi-Fi off. The other is one check after a restart. A "Pixel Launcher isn't responding" dialog
-from the overloaded emulator sat over Settings, so the guard couldn't see Settings behind it. The same
-check passed on 15 and 16 and in two other places on 17. The adb cut-off scenario passed on 17.
+Results for 2.7 (December 8, 2026). The tests ran as three full runs on Android 15, 16 and 17. Each run
+did the main suite twice per version, plus the extended and upgrade tests.
 
-| Area | Result on 15, 16 and 17 |
+**Main suite (91 or 92 checks, six times per version):**
+
+- Android 15: 91 of 91 every time.
+- Android 16: 91 of 91 every time.
+- Android 17: every check passed except two.
+  - The stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off, failed every time.
+  - In 3 of the 6 runs, one check right after a restart failed. Each time the overloaded emulator's
+    System UI took 20 s to start, and its "isn't responding" dialog sat over Settings. The guard
+    couldn't see Settings behind it.
+- The adb cut-off scenario passed on 17.
+
+**Upgrade from 2.5 to 2.7, in place on a set-up phone:** passed all 31 checks on 15, 16 and 17 in all
+three runs. The password, device owner, rules and expectations were kept; *not paused* was added for
+the protected blocker; Digital Wellbeing was added to the saved guard list; the guard and the
+lockdown still worked.
+
+**Extended tests (15, 16 and 17):**
+
+| Area | Result |
 |---|---|
-| 16 ways into Settings while locked, fast repeated launches, quick-panel long-press | closed |
-| Digital Wellbeing (on these images) | closed |
-| Settings after a restart | closed 0.06–2 s after it was drawn (17: see above) |
-| Pinning another app, or Settings itself racing the guard | phone restarted |
-| Guard / blocker accessibility switched off, master switch off | back on; lockdown started |
-| Battery optimisation back on; unused-app switch on; display over other apps revoked | lockdown started |
-| Pausing any app with app installs locked | Android refused |
-| Pausing the blocker with app installs unlocked | Android refused (the blocker has an active device admin), so the *not paused* check itself wasn't reached |
-| Updating the protected blocker | no lockdown |
-| Archiving the protected blocker, with uninstalls unlocked and locked | refused ("opted out of archiving", because *Pause app activity if unused* is off); an unprotected app archived as a control |
-| Reset protection | "Not available on this phone" on all three emulators, which have no reset-protection storage |
-| During a lockdown | other apps paused; incoming call rejected; call in progress ended (17; 15 and 16 couldn't place one) |
-| Restore session | pinned; Home and other apps blocked; Settings usable; restart and release once restored |
-| Password release after restoring | released, apps and calls back |
-| Protected blocker's device admin switched off | restart, logged, lockdown until it's back on |
-| Installs, sideloading, uninstalls while locked / with app installs unlocked | refused / worked |
-| Wrong-password lockout, Admin options gating, timer relock, restart ends an unlock, removal | pass |
+| Daily limits (last two runs; an earlier one picked an app whose first-run permission prompt covered it) | A 0-minute limit set without the password paused the app at once. Raising or removing it without the password was refused. With the password both worked. A 1-minute limit paused the app 61–64 s after it opened, and it couldn't be reopened. A lockdown release didn't unpause it. |
+| Race attacks: usage-access page (a single tap) | Taps came at fixed delays of 200 ms to 1.1 s, and the instant Settings had focus. Settings Gate won 62 of 64 rounds, and both races it lost ended in a lockdown. In one earlier run, before each round started from a fresh Settings, Settings stayed open more than 5 s in 3 rounds; that didn't happen in the 40 rounds after. |
+| Race attacks: battery and "Manage app if unused" | Nothing to race: Android greys both switches out for an app the device owner protects. |
+| Race attacks: display over other apps, accessibility, device admin | Not raced. The learned taps didn't switch these off even with Settings unlocked, or the page couldn't be opened from adb. |
+| Restore session buttons | Each *Switch on* button opened its page inside the pinned session and the page stayed open. Overlay and usage access were switched back on there by tapping. Once everything was on, the lockdown ended and the phone restarted. |
+| Pausing a protected app | Android refused ("protected package") even with app installs unlocked. Protecting an app that was already paused unpaused it. |
+| Idle CPU | 0.05–0.12% with the screen on (30–70 ms per minute), about the same with it off |
 
 Not covered: Samsung's One UI (the tests use Google's Android), the recents screen's own Pin button
 (the script makes the same two system calls it makes), and reset protection on a real phone.
