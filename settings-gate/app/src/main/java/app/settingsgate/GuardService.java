@@ -46,6 +46,9 @@ public class GuardService extends AccessibilityService {
                 Gate.checkAdmins(app);
                 if (Gate.inLockdown(app)) Gate.endCalls(app);
             });
+            // A guarded screen that survived its close (a slow start can swallow the Back
+            // press and then send no further event) is closed here.
+            checkActiveWindow();
             // Every second while a restore session is open, so the restart follows the last
             // switch almost at once; every 3 seconds otherwise.
             handler.postDelayed(this, Gate.restoreSessionActive(getApplicationContext()) ? 1000 : 3000);
@@ -183,8 +186,13 @@ public class GuardService extends AccessibilityService {
             lastToast = now;
             Toast.makeText(this, R.string.support_message, Toast.LENGTH_SHORT).show();
         }
+        // Look again shortly: a screen that was still starting may only appear after the Back.
+        for (long d : RECHECK_MS) handler.postDelayed(recheck, d);
         Log.i(Gate.TAG, "guard closed a locked window");
     }
+
+    private static final long[] RECHECK_MS = {700, 1500, 3000, 6000};
+    private final Runnable recheck = this::checkActiveWindow;
 
     @Override
     public void onInterrupt() {

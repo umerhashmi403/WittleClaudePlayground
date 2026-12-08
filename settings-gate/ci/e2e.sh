@@ -641,21 +641,27 @@ else result update-protected-app-2 PASS "reinstalled the blocker again without a
 open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
 # ---- 4c. reset protection ------------------------------------------------------------------------
+# Swipes stay in the top half of the screen, clear of the keyboard; no Back (it would close Admin options).
+up_swipe() { sh_ input swipe $((SW / 2)) $((SH / 2)) $((SW / 2)) $((SH / 8)) 300 > /dev/null; sleep 0.8; }
+down_swipe() { sh_ input swipe $((SW / 2)) $((SH / 8)) $((SW / 2)) $((SH / 2)) 300 > /dev/null; sleep 0.8; }
+find_scroll() { # id -> taps it, scrolling the top half
+  for _ in $(seq 1 16); do tap_node id "$1" && return 0; up_swipe; done
+  for _ in $(seq 1 8); do down_swipe; tap_node id "$1" && return 0; done
+  return 1
+}
 frp_status() {
-  hide_ime
-  for _ in 1 2 3; do
+  for _ in 1 2 3 4; do
     node_attr id "$PKG:id/frpStatus" | grep -o "text='[^']*'" | head -1 | grep . && return
-    sh_ input swipe $((SW / 2)) $((SH / 3)) $((SW / 2)) $((SH * 2 / 3)) 300 > /dev/null; sleep 0.8
+    down_swipe
   done
 }
 enter_password "$PW" admin
 for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
 if focus | grep -q AdminActivity; then
-  hide_ime
-  for _ in $(seq 1 12); do dump && find_node id "$PKG:id/frpAccounts" > /dev/null && break; sh_ input swipe $((SW / 2)) $((SH * 2 / 3)) $((SW / 2)) $((SH / 4)) 300 > /dev/null; sleep 0.8; done
-  tap_scroll id "$PKG:id/frpAccounts" > /dev/null
+  sleep 1.5
+  find_scroll "$PKG:id/frpAccounts" > /dev/null
   sh_ input text 123456789012345678901 > /dev/null; sleep 0.5
-  tap_scroll id "$PKG:id/saveFrp" > /dev/null; sleep 1.5
+  find_scroll "$PKG:id/saveFrp" > /dev/null; sleep 1.5
   dump && cp "$DUMP" "$OUT/frp-dialog.xml"
   tap_node any '(switch on)' --clickable > /dev/null; sleep 2
   FS="$(frp_status)"; shot frp-on
@@ -666,9 +672,9 @@ if focus | grep -q AdminActivity; then
     *) result reset-protection-on FAIL "status ${FS:-not found}; policy dump: ${FD:-nothing}" ;;
   esac
   case "$FS" in *"On for"*)
-    tap_scroll id "$PKG:id/frpAccounts" > /dev/null
+    find_scroll "$PKG:id/frpAccounts" > /dev/null
     sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 30)) > /dev/null
-    tap_scroll id "$PKG:id/saveFrp" > /dev/null; sleep 2
+    find_scroll "$PKG:id/saveFrp" > /dev/null; sleep 2
     FS2="$(frp_status)"
     if echo "$FS2" | grep -q "Off"; then result reset-protection-off PASS "switched off again: $FS2"; else result reset-protection-off FAIL "${FS2:-status not found}"; fi ;;
   esac
@@ -763,7 +769,7 @@ if sh_ dumpsys device_policy | grep -q 'BlockerAdmin'; then
     wait_boot
     result admin-tripwire PASS "blocker's device admin switched off while locked ($OUTR); phone restarted"
     open_app; sleep 1
-    D="$(node_attr id "$PKG:id/detail" || true)"
+    for _ in 1 2 3 4; do D="$(node_attr id "$PKG:id/detail" || true)"; echo "$D" | grep -q "Device admin switched off" && break; sleep 2; done
     if echo "$D" | grep -q "Device admin switched off"; then result admin-tripwire-logged PASS "$(echo "$D" | grep -o 'Device admin switched off[^\]*' | head -1 | cut -c1-140)"
     else result admin-tripwire-logged FAIL "main screen: $(echo "$D" | cut -c1-160)"; fi
     if in_lockdown; then result admin-tripwire-lockdown PASS "lockdown on after the restart"; else result admin-tripwire-lockdown FAIL "no lockdown after the restart"; fi
