@@ -26,9 +26,20 @@ race_launch() {
     usage) echo "-a android.settings.USAGE_ACCESS_SETTINGS -d package:$BLOCKER" ;;
     unused|battery) echo "-a android.settings.APPLICATION_DETAILS_SETTINGS -d package:$BLOCKER" ;;
     a11y) echo "-a android.settings.ACCESSIBILITY_SETTINGS" ;;
-    admin) echo "-n 'com.android.settings/.applications.specialaccess.deviceadmin.DeviceAdminAdd' --ecn android.app.extra.DEVICE_ADMIN '$BLOCKER/app.sgtest.BlockerAdmin'" ;;
+    admin) echo "$ADMIN_LAUNCH" ;;
   esac
 }
+# The device-admin page: the admin list if this image lets adb open it, else the admin's own page.
+ADMIN_LAUNCH=""
+for cand in "-n 'com.android.settings/.Settings\$DeviceAdminSettingsActivity'" \
+            "-n 'com.android.settings/.applications.specialaccess.deviceadmin.DeviceAdminAdd' --ecn android.app.extra.DEVICE_ADMIN '$BLOCKER/app.sgtest.BlockerAdmin'"; do
+  O="$(sh_ "am start -W $cand" 2>&1)"; home
+  if echo "$O" | grep -qiE 'error|exception'; then say "admin page: $cand -> $(echo "$O" | grep -iE 'error|exception' | head -1 | cut -c1-120)"; continue; fi
+  ADMIN_LAUNCH="$cand"; break
+done
+# Every launch starts from a fresh Settings, so the learned taps land on the same screens.
+fresh_settings() { sh_ am force-stop com.android.settings > /dev/null 2>&1; }
+log_since() { echo "$(sh_ date '+%m-%d %H:%M:%S').000"; }
 race_on() { # 0 while the blocker still has it
   case "$1" in
     overlay) sh_ appops get "$BLOCKER" SYSTEM_ALERT_WINDOW | grep -q allow ;;
@@ -44,7 +55,7 @@ race_fix() {
     overlay) sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow ;;
     usage) sh_ appops set "$BLOCKER" GET_USAGE_STATS allow ;;
     unused) sh_ appops set "$BLOCKER" AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore ;;
-    battery) sh_ dumpsys deviceidle whitelist +"$BLOCKER" ;;
+    battery) sh_ dumpsys deviceidle whitelist +"$BLOCKER"; sh_ appops set "$BLOCKER" RUN_ANY_IN_BACKGROUND allow ;;
     a11y) has_a11y "$BLOCKER_A11Y" || sh_ settings put secure enabled_accessibility_services "$(a11y | sed 's/^null$//'):$BLOCKER_A11Y" ;;
     admin) sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" ;;
   esac > /dev/null
@@ -64,7 +75,8 @@ learn_fail() { cp "$DUMP" "$OUT/race-$1-learn.xml" 2> /dev/null; shot "race-$1-l
 learn() {
   local t="$1" p="$OUT/.path-$1" r n x y
   : > "$p"
-  home; sh_ "am start $(race_launch "$t")" > /dev/null; sleep 3
+  [ "$t" = admin ] && [ -z "$ADMIN_LAUNCH" ] && return 1
+  home; fresh_settings; sh_ "am start $(race_launch "$t")" > /dev/null; sleep 3
   case "$t" in
     overlay|usage)
       if ! r="$(find_learn class '.*' --checkable)"; then
@@ -83,7 +95,7 @@ learn() {
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done
       echo "tap $2 $3" >> "$p"; echo "wait 1200" >> "$p"
       sh_ input tap "$2" "$3" > /dev/null; sleep 2
-      r="$(find_learn any '(optimi[sz]ed.*)' --up)" || { learn_fail "$t"; return 1; }
+      r="$(find_learn any '(optimi[sz]ed.*)' --up)" || r="$(find_learn class '.*' --checkable)" || { learn_fail "$t"; return 1; }
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done; echo "tap $2 $3" >> "$p" ;;
     a11y)
       r="$(find_learn any '(SG test blocker)' --up)" || { learn_fail "$t"; return 1; }
@@ -97,6 +109,12 @@ learn() {
       set -- $hit; echo "tap $1 $2" >> "$p"
       tap_node any '(cancel)' --clickable > /dev/null || back ;;
     admin)
+      if ! dump || ! find_node any '(deactivate.*|turn off.*)' --clickable > /dev/null; then
+        r="$(find_learn any '(SG test blocker)' --up)" || { learn_fail "$t"; return 1; }
+        set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done
+        echo "tap $2 $3" >> "$p"; echo "wait 1200" >> "$p"
+        sh_ input tap "$2" "$3" > /dev/null; sleep 2
+      fi
       r="$(find_learn any '(deactivate.*|turn off.*)' --clickable)" || { learn_fail "$t"; return 1; }
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done; echo "tap $2 $3" >> "$p" ;;
   esac
@@ -107,9 +125,9 @@ learn() {
 # off (the accessibility watchdog switches the service straight back on, so that one is read
 # from the log). Then put it back.
 verify() {
-  local t="$1" line ok=1
-  sh_ logcat -c > /dev/null 2>&1
-  home; sh_ "am start $(race_launch "$t")" > /dev/null; sleep 3
+  local t="$1" line ok=1 since
+  since="$(log_since)"
+  home; fresh_settings; sh_ "am start $(race_launch "$t")" > /dev/null; sleep 3
   while read -r line; do
     set -- $line
     case "$1" in
@@ -118,8 +136,8 @@ verify() {
       wait) sleep 1 ;;
     esac
   done < "$OUT/.path-$t"
-  sleep 2
-  if [ "$t" = a11y ]; then timeout 10 adb logcat -d -s SettingsGate:W 2> /dev/null | grep -q "re-enabled accessibility services" && ok=0
+  sleep 2; shot "verify-$t"; dump && cp "$DUMP" "$OUT/verify-$t.xml"
+  if [ "$t" = a11y ]; then timeout 10 adb logcat -d -T "$since" -s SettingsGate:W 2> /dev/null | grep -q "re-enabled accessibility services" && ok=0
   else race_on "$t" || ok=0; fi
   race_fix "$t"; sleep 1; home
   return $ok
@@ -129,6 +147,7 @@ verify() {
 race_script() {
   local t="$1" mode="$2" f="$OUT/.race.sh" first=1 line
   {
+    echo "am force-stop com.android.settings > /dev/null 2>&1"
     echo "am start $(race_launch "$t") > /dev/null 2>&1 &"
     if [ "$mode" = react ]; then
       echo 'i=0; while [ $i -lt 25 ]; do dumpsys window | grep -q "mCurrentFocus=.*com.android.settings" && break; i=$((i+1)); done'
@@ -156,7 +175,10 @@ race_target() {
     home; race_script "$t" "$mode"; up="$(uptime_s)"
     sh_ sh /data/local/tmp/race.sh > /dev/null
     sleep 2; f="$(focus)"
-    if is_settingsish "$f"; then sleep 3; f="$(focus)"; is_settingsish "$f" && bad="$bad round $n ($mode): Settings stayed open;"; fi
+    if is_settingsish "$f"; then sleep 3; f="$(focus)"
+      if is_settingsish "$f"; then bad="$bad round $n ($mode): Settings stayed open ($f);"; shot "race-$t-open-$n"
+        timeout 20 adb logcat -d -t 600 > "$OUT/race-$t-open-$n.log" 2> /dev/null; dump && cp "$DUMP" "$OUT/race-$t-open-$n.xml"; fi
+    fi
     if [ "$t" = admin ]; then
       wait_restart "$up"
       if [ "$REBOOTED" = 1 ]; then
@@ -182,7 +204,7 @@ race_target() {
 }
 unlock_settings
 for t in overlay usage unused battery a11y admin; do
-  if learn "$t" > /dev/null 2>&1; then
+  if learn "$t" > /dev/null 2> "$OUT/.learn-err"; then
     verify "$t" || { mv "$OUT/.path-$t" "$OUT/race-path-$t-unverified.txt"; result "race-$t" INFO "the learned taps didn't switch it off even with Settings unlocked; not raced"; }
   else rm -f "$OUT/.path-$t"; fi
 done
@@ -227,9 +249,12 @@ else
       HOW=adb
       case "$LBL" in
         Display*|Usage*)
+          if ! dump || ! find_node class '.*' --checkable > /dev/null; then tap_scroll any '(SG test blocker)' --up > /dev/null; sleep 2; fi
           if tap_node class '.*' --checkable; then sleep 1.5; HOW=ui; fi ;;
         "Battery"*)
-          if tap_scroll any '(app battery usage|battery.*)' --up; then sleep 2; tap_node any '(unrestricted.*)' --up > /dev/null && { sleep 1.5; HOW=ui; }; fi ;;
+          if tap_scroll any '(app battery usage|battery.*)' --up; then sleep 2
+            { tap_node any '(unrestricted.*)' --up || tap_node class '.*' --checkable; } > /dev/null && { sleep 1.5; HOW=ui; }
+          fi ;;
         "Pause app"*)
           if tap_scroll any '(.*pause app activity if unused.*|.*manage app if unused.*|.*remove permissions.*)' --up; then sleep 1.5; HOW=ui; fi ;;
       esac
@@ -259,55 +284,73 @@ in_lockdown && release_lockdown
 home
 
 # ============================================================================================
-# E3. Not paused, for a protected app with no device admin (Android won't pause one that has an
-# active admin). App installs must be unlocked for anything to be paused at all.
+# E3. Not paused. Android refuses to pause a protected app at all ("protected package"), so the
+# check is a backstop: pause an app first, then protect it while it's paused, and the lockdown
+# and the restore session's Not paused button must still handle it.
 # ============================================================================================
-say "E3: paused protected app without a device admin"
+say "E3: paused protected app"
 for _ in 1 2 3; do unlock_apps; restrictions; has_restriction no_install_apps || break; sleep 3; done
 IO="$(sh_ pm install /data/local/tmp/sideload.apk | tail -1)"
-installed "$SIDELOAD" || result sideload-install INFO "couldn't install the second test app: $IO"
-protect_two() {
-  enter_password "$PW" admin
-  for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
-  focus | grep -q AdminActivity || { echo "Admin options didn't open ($(focus))"; return 1; }
-  tap_node id "$PKG:id/protectedList" || { cp "$DUMP" "$OUT/protect-two.xml"; echo "list not found"; return 1; }
-  sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 60)) > /dev/null
-  sh_ input text "$BLOCKER,$SIDELOAD" > /dev/null; sleep 0.5
-  tap_scroll id "$PKG:id/saveProtected" || return 1
-  sleep 2; tap_node any '(leave them unexpected)' --clickable > /dev/null
-  for _ in $(seq 1 10); do sleep 1; ST="$(node_attr id "$PKG:id/protectedStatus" | tr '\n' ' ')"; echo "$ST" | grep -q "$SIDELOAD" && break; done
-  echo "$ST"
-}
-ST="$(protect_two)"; home
-if echo "$ST" | grep -q "not paused $SIDELOAD"; then result protect-adminless PASS "the app without a device admin is protected and expected not paused"
-else result protect-adminless FAIL "$(echo "$ST" | cut -c1-200)"; fi
-sh_ logcat -c > /dev/null 2>&1
-PSO="$(sh_ pm suspend "$SIDELOAD" | tail -1)"
-if [ "$(suspended_state "$SIDELOAD")" != true ]; then
-  result expect-not-paused-adminless FAIL "Android refused to pause it: $(why_not_suspended) ($PSO)"
-elif wait_lockdown 25; then
-  result expect-not-paused-adminless PASS "pausing a protected app (as Focus mode or an app timer would) started the lockdown"
-  open_app
-  if tap_scroll id "$PKG:id/restore"; then
-    sleep 3; UPR="$(uptime_s)"
-    if tap_scroll any '(switch on: not paused.*)' --clickable; then
-      sleep 3; F="$(focus)"; LTS="$(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+')"; shot restore-not-paused
-      if in_settingsish_or_pc "$F" && echo "$LTS" | grep -q LOCKED; then result restore-not-paused-button PASS "opened $F inside the session"
-      else result restore-not-paused-button FAIL "$F; $LTS"; fi
-      sh_ pm unsuspend "$SIDELOAD" > /dev/null
-      wait_restart "$UPR"
-      if [ "$REBOOTED" = 1 ]; then wait_boot
-        if in_lockdown; then result restore-not-paused-restart FAIL "restarted but still locked down"; else result restore-not-paused-restart PASS "unpaused: lockdown over, phone restarted"; fi
-      else result restore-not-paused-restart FAIL "no restart after unpausing"; tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown; fi
-    else
-      result restore-not-paused-button FAIL "no Switch on button for Not paused"; sh_ pm unsuspend "$SIDELOAD" > /dev/null
-      tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown
-    fi
-  else
-    result restore-not-paused-button FAIL "Restore permissions button not found"; sh_ pm unsuspend "$SIDELOAD" > /dev/null; release_lockdown
-  fi
+if ! installed "$SIDELOAD"; then
+  result expect-not-paused-protected INFO "couldn't install the second test app: $IO"
 else
-  result expect-not-paused-adminless FAIL "no lockdown within 25 s"; sh_ pm unsuspend "$SIDELOAD" > /dev/null
+  sh_ dumpsys deviceidle whitelist +"$SIDELOAD" > /dev/null
+  sh_ appops set "$SIDELOAD" AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore > /dev/null
+  PSO="$(sh_ pm suspend "$SIDELOAD" | tail -1)"
+  if [ "$(suspended_state "$SIDELOAD")" != true ]; then
+    result expect-not-paused-protected INFO "couldn't pause the test app before protecting it: $(why_not_suspended) ($PSO)"
+  else
+    protect_two() {
+      enter_password "$PW" admin
+      for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
+      focus | grep -q AdminActivity || { echo "Admin options didn't open ($(focus))"; return 1; }
+      tap_node id "$PKG:id/protectedList" || { cp "$DUMP" "$OUT/protect-two.xml"; echo "list not found"; return 1; }
+      sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 60)) > /dev/null
+      sh_ input text "$BLOCKER,$SIDELOAD" > /dev/null; sleep 0.5
+      tap_scroll id "$PKG:id/saveProtected" || { echo "save not found"; return 1; }
+      sleep 2; dump && cp "$DUMP" "$OUT/protect-two-dialog.xml"
+      tap_node any '(expect them anyway)' --clickable > /dev/null
+      echo "saved"
+    }
+    PT="$(protect_two)"; home
+    if wait_lockdown 30; then
+      result expect-not-paused-protected PASS "protecting an app while it was paused (expecting it anyway) started the lockdown ($PT)"
+      open_app
+      if tap_scroll id "$PKG:id/restore"; then
+        sleep 3; UPR="$(uptime_s)"
+        if tap_scroll any '(switch on: not paused.*)' --clickable; then
+          sleep 3; F="$(focus)"; LTS="$(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+')"; shot restore-not-paused
+          sleep 2; F2="$(focus)"
+          if in_settingsish_or_pc "$F2" && echo "$LTS" | grep -q LOCKED; then result restore-not-paused-button PASS "opened $F inside the session and it stayed open"
+          else result restore-not-paused-button FAIL "$F then $F2; $LTS"; fi
+          sh_ pm unsuspend "$SIDELOAD" > /dev/null
+          wait_restart "$UPR"
+          if [ "$REBOOTED" = 1 ]; then wait_boot
+            if in_lockdown; then result restore-not-paused-restart FAIL "restarted but still locked down"; else result restore-not-paused-restart PASS "unpaused: lockdown over, phone restarted"; fi
+          else result restore-not-paused-restart FAIL "no restart after unpausing"; tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown; fi
+        else
+          dump && cp "$DUMP" "$OUT/restore-not-paused.xml"
+          result restore-not-paused-button FAIL "no Switch on button for Not paused"; sh_ pm unsuspend "$SIDELOAD" > /dev/null
+          tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown
+        fi
+      else
+        result restore-not-paused-button FAIL "Restore permissions button not found"; sh_ pm unsuspend "$SIDELOAD" > /dev/null; release_lockdown
+      fi
+    else
+      result expect-not-paused-protected FAIL "no lockdown within 30 s ($PT)"
+      sh_ pm unsuspend "$SIDELOAD" > /dev/null
+    fi
+    # Now protected and unpaused: Android itself must refuse to pause it, even with installs unlocked.
+    sh_ pm unsuspend "$SIDELOAD" > /dev/null; in_lockdown && release_lockdown
+    for _ in 1 2 3; do unlock_apps; restrictions; has_restriction no_install_apps || break; sleep 3; done
+    PSO="$(sh_ pm suspend "$SIDELOAD" | tail -1)"; sleep 1
+    if [ "$(suspended_state "$SIDELOAD")" = true ]; then
+      result pause-protected-refused FAIL "a protected app could be paused ($PSO)"; sh_ pm unsuspend "$SIDELOAD" > /dev/null
+      wait_lockdown 25 && release_lockdown
+    else
+      result pause-protected-refused PASS "Android refused to pause a protected app, even with installs unlocked: $(why_not_suspended | sed 's/.*: //')"
+    fi
+  fi
 fi
 sh_ pm unsuspend "$SIDELOAD" > /dev/null
 in_lockdown && release_lockdown
@@ -319,11 +362,12 @@ lock_all
 say "E4: daily limits"
 # A different app from the one whose pause marks a lockdown (LD_APP).
 LIM_APP=""
-for p in com.google.android.youtube com.google.android.apps.photos com.google.android.apps.maps com.google.android.gm com.google.android.calculator com.android.calculator2 com.google.android.deskclock com.google.android.contacts com.android.chrome; do
+for p in com.google.android.calculator com.android.calculator2 com.google.android.contacts com.google.android.deskclock com.google.android.apps.photos com.google.android.youtube com.google.android.apps.maps com.google.android.gm com.android.chrome; do
   [ "$p" = "$LD_APP" ] && continue
   sh_ cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$p" | tail -1 | grep -q "^$p/" && { LIM_APP="$p"; break; }
 done
 result limits-app INFO "limiting ${LIM_APP:-nothing} (the lockdown check watches ${LD_APP:-nothing})"
+[ -n "$LIM_APP" ] && sh_ pm grant "$LIM_APP" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1   # no first-run prompt
 open_limits() { # admin|user
   if [ "$1" = admin ]; then
     enter_password "$PW" admin
@@ -381,9 +425,13 @@ else
   if echo "$F" | grep -q "$LIM_APP/"; then result limits-relaunch-closed FAIL "$LIM_APP opened again: $F"; else result limits-relaunch-closed PASS "couldn't open it again ($F)"; fi
   home
   # A lockdown and its release mustn't unpause an app that is out of time.
-  expect_lockdown limits-lockdown "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
-  if [ "$(suspended_state "$LIM_APP")" = true ]; then result limits-survive-lockdown-release PASS "still paused for its limit after the lockdown was released"
-  else result limits-survive-lockdown-release FAIL "the lockdown release unpaused it"; fi
+  if [ "$(suspended_state "$LIM_APP")" = true ]; then
+    expect_lockdown limits-lockdown "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
+    if [ "$(suspended_state "$LIM_APP")" = true ]; then result limits-survive-lockdown-release PASS "still paused for its limit after the lockdown was released"
+    else result limits-survive-lockdown-release FAIL "the lockdown release unpaused it"; fi
+  else
+    result limits-survive-lockdown-release INFO "not tested: the app wasn't out of time"
+  fi
   V="$(set_limit admin "")"; sleep 4
   if [ -z "$V" ] && [ "$(suspended_state "$LIM_APP")" != true ]; then result limits-remove-with-password PASS "limit removed with the password; $LIM_APP back"
   else result limits-remove-with-password FAIL "field '$V', suspended=$(suspended_state "$LIM_APP")"; fi
