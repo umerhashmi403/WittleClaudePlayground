@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="FGS Probe">
+        <activity android:name=".ProbeActivity" android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".HoldActivity" android:exported="true" />
+        <service android:name=".ProbeService" android:exported="false" />
+    </application>
+</manifest>

@@ -1,0 +1,16 @@
+plugins {
+    id 'com.android.application'
+}
+// CI-only helper: runs one foreground service so the stock Active apps
+// dialog has a row to show. Targets API 33 so no service type is needed.
+android {
+    namespace 'dev.antipin.probe'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.antipin.probe'
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName '1'
+    }
+}

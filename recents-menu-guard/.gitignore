@@ -1,0 +1,7 @@
+build/
+.gradle/
+results/
+display-evidence/
+active-apps-evidence/
+last-layout.xml
+local.properties
