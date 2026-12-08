@@ -669,6 +669,20 @@ final class Gate {
      * that was switched off. Needs WRITE_SECURE_SETTINGS, granted once over adb at setup.
      * Returns true if it had to change something.
      */
+    private static final java.util.Map<String, List<Long>> reAdds = new java.util.HashMap<>();
+
+    private static boolean mayReAdd(String cn, long now) {
+        List<Long> times = reAdds.computeIfAbsent(cn, k -> new ArrayList<>());
+        times.removeIf(t -> now - t > 60_000);
+        if (times.size() >= 3) {
+            if (times.size() == 3) Log.w(TAG, "Android keeps switching off " + cn + "; not putting it back for now");
+            times.add(now); // logged once per minute
+            return false;
+        }
+        times.add(now);
+        return true;
+    }
+
     static synchronized boolean restoreAccessibility(Context c) {
         if (!isDeviceOwner(c) || !hasPassword(c) || !canWriteSecureSettings(c)) return false;
         List<ComponentName> enabled = enabledAccessibility(c);
@@ -691,8 +705,13 @@ final class Gate {
         }
         List<ComponentName> merged = new ArrayList<>(enabled);
         boolean changed = false;
+        long now = SystemClock.elapsedRealtime();
         for (ComponentName cn : wanted) {
             if (!merged.contains(cn)) {
+                // If Android itself keeps removing a blocker's service (it can refuse apps from
+                // unknown sources), putting it back in a loop would keep rebinding the guard too.
+                // After three tries in a minute, leave it to the lockdown.
+                if (!cn.equals(guardComponent(c)) && !mayReAdd(cn.flattenToString(), now)) continue;
                 merged.add(cn);
                 changed = true;
             }
@@ -979,10 +998,31 @@ final class Gate {
      * switched on). While Settings is unlocked nothing is enforced.
      */
     static void checkWatch(Context c) {
-        if (!isDeviceOwner(c) || !hasPassword(c) || isUnlocked(c, Scope.SETTINGS)) return;
+        if (!isDeviceOwner(c) || !hasPassword(c) || isUnlocked(c, Scope.SETTINGS)) {
+            synchronized (Gate.class) {
+                offSince.clear();
+            }
+            return;
+        }
         List<String> missing = unmetExpectations(c);
-        if (!missing.isEmpty()) onTamper(c, new LinkedHashSet<>(missing));
+        // Only what stays off for a few seconds counts: while an app is being updated Android
+        // briefly reports it as missing, which must not start a lockdown.
+        Set<String> confirmed = new LinkedHashSet<>();
+        long now = SystemClock.elapsedRealtime();
+        synchronized (Gate.class) {
+            offSince.keySet().retainAll(missing);
+            for (String m : missing) {
+                Long since = offSince.get(m);
+                if (since == null) offSince.put(m, now);
+                else if (now - since >= WATCH_CONFIRM_MS) confirmed.add(m);
+            }
+        }
+        if (!confirmed.isEmpty()) onTamper(c, confirmed);
     }
+
+    /** How long something expected must stay off before the lockdown starts. */
+    static final long WATCH_CONFIRM_MS = 8000;
+    private static final java.util.Map<String, Long> offSince = new java.util.HashMap<>();
 
     /** Something watched went missing while Settings was locked. */
     static void onTamper(Context c, Set<String> missing) {

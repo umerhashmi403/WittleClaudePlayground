@@ -469,8 +469,8 @@ fi
 # Battery optimisation switched back on, and the unused-app switch turned on: both are expected.
 expect_lockdown() { # name what-to-undo what-to-redo
   sh_ "$2" > /dev/null
-  local ld=0; for _ in $(seq 1 15); do in_lockdown && { ld=1; break; }; sleep 1; done
-  if [ "$ld" = 1 ]; then result "$1" PASS "lockdown started"; else result "$1" FAIL "no lockdown within 15 s"; fi
+  local ld=0; for _ in $(seq 1 25); do in_lockdown && { ld=1; break; }; sleep 1; done
+  if [ "$ld" = 1 ]; then result "$1" PASS "lockdown started"; else result "$1" FAIL "no lockdown within 25 s"; fi
   sh_ "$3" > /dev/null; sleep 4
   release_lockdown
   if in_lockdown; then result "$1-release" FAIL "still locked down after restoring and releasing"
@@ -493,13 +493,13 @@ PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
 if [ "$(suspended_state "$BLOCKER")" != true ]; then
   result expect-not-paused INFO "Android refused to pause the blocker even with installs unlocked: $(why_not_suspended) ($PSO)"
 else
-  LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
+  LD=0; for _ in $(seq 1 25); do in_lockdown && { LD=1; break; }; sleep 1; done
   if [ "$LD" = 1 ]; then
     open_app; sleep 1; shot lockdown-paused
     if dump && grep -qi "not paused" "$DUMP"; then result expect-not-paused PASS "pausing the blocker (installs unlocked, Settings locked) started the lockdown; the main screen names it"
     else result expect-not-paused PASS "pausing the blocker (installs unlocked, Settings locked) started the lockdown"; fi
   else
-    result expect-not-paused FAIL "no lockdown within 15 s of pausing the blocker"
+    result expect-not-paused FAIL "no lockdown within 25 s of pausing the blocker"
   fi
   sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4
   in_lockdown && release_lockdown
@@ -515,7 +515,7 @@ adb emu gsm call 5551234 > /dev/null 2>&1; sleep 3
 sh_ input keyevent KEYCODE_CALL > /dev/null; sleep 3          # answer it
 CS="$(call_state)"; case "$CS" in 2) CALL_UP=1; CALL_KIND="call in progress" ;; 1) CALL_UP=1; CALL_KIND="ringing call (not answered on this image)" ;; esac
 sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW deny > /dev/null
-LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
+LD=0; for _ in $(seq 1 25); do in_lockdown && { LD=1; break; }; sleep 1; done
 if [ "$LD" = 1 ]; then result tamper-lockdown-overlay PASS "revoking the blocker's display-over-apps started the lockdown"
 else result tamper-lockdown-overlay FAIL "no lockdown 15 s after revoking display over other apps"; fi
 if [ "$CALL_UP" = 1 ]; then
@@ -632,6 +632,13 @@ if ! installed "$BLOCKER"; then result archive-protected-locked FAIL "archived w
 elif echo "$A3" | grep -qi installer; then result archive-protected-locked INFO "not archived, but for an installer reason: $A3"
 else result archive-protected-locked PASS "refused with everything locked: $A3"; fi
 if in_lockdown; then release_lockdown; fi
+# Put the blocker back as adb installed it (some Android versions restrict accessibility for apps
+# whose installer isn't trusted), and remove the stand-in installer.
+enter_password "$PW" unlockApps; sleep 3
+sh_ pm install -t -r /data/local/tmp/blocker.apk > /dev/null; sh_ pm uninstall "$SIDELOAD" > /dev/null; sleep 10
+if in_lockdown; then result update-protected-app-2 FAIL "reinstalling the blocker started a lockdown"; release_lockdown
+else result update-protected-app-2 PASS "reinstalled the blocker again without a lockdown"; fi
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
 # ---- 4c. reset protection ------------------------------------------------------------------------
 frp_status() {
@@ -644,6 +651,8 @@ frp_status() {
 enter_password "$PW" admin
 for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
 if focus | grep -q AdminActivity; then
+  hide_ime
+  for _ in $(seq 1 12); do dump && find_node id "$PKG:id/frpAccounts" > /dev/null && break; sh_ input swipe $((SW / 2)) $((SH * 2 / 3)) $((SW / 2)) $((SH / 4)) 300 > /dev/null; sleep 0.8; done
   tap_scroll id "$PKG:id/frpAccounts" > /dev/null
   sh_ input text 123456789012345678901 > /dev/null; sleep 0.5
   tap_scroll id "$PKG:id/saveFrp" > /dev/null; sleep 1.5
