@@ -139,6 +139,27 @@ verify() {
   sleep 2; shot "verify-$t"; dump && cp "$DUMP" "$OUT/verify-$t.xml"
   if [ "$t" = a11y ]; then timeout 10 adb logcat -d -T "$since" -s SettingsGate:W 2> /dev/null | grep -q "re-enabled accessibility services" && ok=0
   else race_on "$t" || ok=0; fi
+  # Android greys out some switches for an app the device owner protects: nothing to race.
+  VERIFY_DISABLED=""
+  if [ "$ok" = 1 ]; then
+    local last; last="$(grep '^tap' "$OUT/.path-$t" | tail -1)"; set -- $last
+    VERIFY_DISABLED="$(python3 - "$DUMP" "$2" "$3" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+x, y = int(sys.argv[2]), int(sys.argv[3])
+try:
+    r = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit()
+for n in r.iter("node"):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+    if m and n.get("checkable") == "true" and n.get("enabled") == "false":
+        x1, y1, x2, y2 = map(int, m.groups())
+        if x1 <= x <= x2 and y1 <= y <= y2:
+            print("disabled")
+            break
+PY
+)"
+  fi
   race_fix "$t"; sleep 1; home
   return $ok
 }
@@ -205,7 +226,11 @@ race_target() {
 unlock_settings
 for t in overlay usage unused battery a11y admin; do
   if learn "$t" > /dev/null 2> "$OUT/.learn-err"; then
-    verify "$t" || { mv "$OUT/.path-$t" "$OUT/race-path-$t-unverified.txt"; result "race-$t" INFO "the learned taps didn't switch it off even with Settings unlocked; not raced"; }
+    if ! verify "$t"; then
+      mv "$OUT/.path-$t" "$OUT/race-path-$t-unverified.txt"
+      if [ "$VERIFY_DISABLED" = disabled ]; then result "race-$t" PASS "nothing to race: Android greys this switch out for an app the device owner protects"
+      else result "race-$t" INFO "the learned taps didn't switch it off even with Settings unlocked; not raced"; fi
+    fi
   else rm -f "$OUT/.path-$t"; fi
 done
 # (learned once while unlocked; race_target re-learns too, so unlock covers both)
@@ -307,12 +332,13 @@ else
       tap_node id "$PKG:id/protectedList" || { cp "$DUMP" "$OUT/protect-two.xml"; echo "list not found"; return 1; }
       sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 60)) > /dev/null
       sh_ input text "$BLOCKER,$SIDELOAD" > /dev/null; sleep 0.5
-      tap_scroll id "$PKG:id/saveProtected" || { echo "save not found"; return 1; }
+      find_scroll "$PKG:id/saveProtected" || { cp "$DUMP" "$OUT/protect-two-nosave.xml"; echo "save not found"; return 1; }
       sleep 2; dump && cp "$DUMP" "$OUT/protect-two-dialog.xml"
       tap_node any '(expect them anyway)' --clickable > /dev/null
       echo "saved"
     }
     PT="$(protect_two)"; home
+    PT="$PT; paused=$(suspended_state "$SIDELOAD")"
     if wait_lockdown 30; then
       result expect-not-paused-protected PASS "protecting an app while it was paused (expecting it anyway) started the lockdown ($PT)"
       open_app
@@ -337,7 +363,8 @@ else
         result restore-not-paused-button FAIL "Restore permissions button not found"; sh_ pm unsuspend "$SIDELOAD" > /dev/null; release_lockdown
       fi
     else
-      result expect-not-paused-protected FAIL "no lockdown within 30 s ($PT)"
+      timeout 20 adb logcat -d -t 300 -s SettingsGate:* > "$OUT/e3-no-lockdown.log" 2> /dev/null
+      result expect-not-paused-protected FAIL "no lockdown within 30 s ($PT; now paused=$(suspended_state "$SIDELOAD"))"
       sh_ pm unsuspend "$SIDELOAD" > /dev/null
     fi
     # Now protected and unpaused: Android itself must refuse to pause it, even with installs unlocked.
