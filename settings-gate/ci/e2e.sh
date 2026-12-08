@@ -106,7 +106,10 @@ wait_restart() { # since-uptime -> sets REBOOTED, ENGAGED
     sleep 0.5
   done
 }
-in_lockdown() { restrictions; has_restriction no_outgoing_calls; }
+in_lockdown() { # a lockdown pauses every app with an icon; the test app is one of them
+  if [ -n "$LD_APP" ]; then [ "$(suspended_state "$LD_APP")" = true ]
+  else sh_ dumpsys user | grep -iE 'restrictions' -A3 | grep -q no_outgoing_calls; fi
+}
 suspended_state() { sh_ dumpsys package "$1" | grep -m1 -oE 'suspended=(true|false)' | cut -d= -f2; }
 # A launcher app that lockdown should pause (the first that exists on this image).
 LD_APP=""
@@ -478,7 +481,7 @@ if [ "$REJ" = 1 ]; then result lockdown-rejects-incoming PASS "an incoming call 
 
 # Recovery without the password: pinned restore session, switch it back on, automatic restart.
 open_app
-if tap_node id "$PKG:id/restore"; then
+if tap_scroll id "$PKG:id/restore"; then
   sleep 3; shot restore-session
   LTS="$(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+')"
   if echo "$LTS" | grep -q LOCKED; then result restore-session-pinned PASS "$LTS; $(focus)"; else result restore-session-pinned FAIL "$LTS; $(focus)"; fi
@@ -695,8 +698,12 @@ fi
 GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-reboot-in-window -a android.settings.SETTINGS
 
 # ---- 9. remove device owner ---------------------------------------------------------------------
-enter_password "$PW" admin
-for _ in $(seq 1 30); do focus | grep -q AdminActivity && break; sleep 0.5; done
+for _try in 1 2; do
+  enter_password "$PW" admin
+  for _ in $(seq 1 30); do focus | grep -q AdminActivity && break; sleep 0.5; done
+  focus | grep -q AdminActivity && break
+  home; sleep 3
+done
 if focus | grep -q AdminActivity && tap_scroll any '(remove device owner)' --clickable; then
   sleep 1.5; tap_node any '(remove)' --clickable > /dev/null; sleep 4; tap_node any '(ok)' --clickable > /dev/null; sleep 2
   OWN="$(sh_ dpm list-owners | tr '\n' ' ')"

@@ -353,7 +353,7 @@ final class Gate {
         prefs(c).edit().putString(K_PROTECTED, String.join("\n", pkgs)).commit();
         Set<String> exp = new LinkedHashSet<>();
         for (String e : expected(c)) if (pkgs.contains(itemPackage(e))) exp.add(e);
-        Set<String> cur = onlyMet ? currentWatch(c) : null;
+        Set<String> cur = onlyMet ? currentWatch(c, pkgs) : null;
         for (String p : pkgs) {
             if (old.contains(p)) continue;
             for (String d : defaultExpectations(c, p)) if (cur == null || cur.contains(d)) exp.add(d);
@@ -454,10 +454,10 @@ final class Gate {
     /** Default expectations of packages not yet protected that are off right now. */
     static List<String> unmetDefaults(Context c, List<String> pkgs) {
         List<String> old = protectedPackages(c);
-        Set<String> cur = currentWatch(c);
         List<String> out = new ArrayList<>();
         for (String p : pkgs) {
             if (old.contains(p) || !isInstalled(c, p)) continue;
+            Set<String> cur = currentWatch(c, Collections.singletonList(p));
             for (String d : defaultExpectations(c, p)) if (!cur.contains(d)) out.add(d);
         }
         return out;
@@ -477,7 +477,7 @@ final class Gate {
 
     /** What a newly protected app is expected to keep: what's on now, battery and unused-app. */
     static Set<String> defaultExpectations(Context c, String pkg) {
-        Set<String> cur = currentWatch(c);
+        Set<String> cur = currentWatch(c, Collections.singletonList(pkg));
         Set<String> out = new LinkedHashSet<>();
         for (String cand : candidates(c, pkg)) {
             if (cur.contains(cand) || cand.startsWith("unrestricted battery ")
@@ -862,9 +862,14 @@ final class Gate {
      * unrestricted battery and runtime permissions. One readable line per item.
      */
     static Set<String> currentWatch(Context c) {
+        return currentWatch(c, protectedPackages(c));
+    }
+
+    /** The same, for any packages (e.g. ones about to be protected). */
+    static Set<String> currentWatch(Context c, List<String> pkgs) {
         Set<String> out = new LinkedHashSet<>();
         List<String> prot = new ArrayList<>();
-        for (String p : protectedPackages(c)) if (isInstalled(c, p)) prot.add(p);
+        for (String p : pkgs) if (isInstalled(c, p)) prot.add(p);
         ContentResolver cr = c.getContentResolver();
         boolean a11yOn = Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
         if (a11yOn) {
