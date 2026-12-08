@@ -1,0 +1,1258 @@
+package app.settingsgate;
+
+import android.Manifest;
+import android.app.ActivityManager;
+import android.app.AlarmManager;
+import android.app.AppOpsManager;
+import android.telecom.TelecomManager;
+import android.telephony.TelephonyManager;
+import android.app.PendingIntent;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.PermissionInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.os.UserManager;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.util.Base64;
+import android.util.Log;
+
+import java.security.GeneralSecurityException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * All policy logic. Two things can be unlocked with the password, each on its own timer:
+ *   SETTINGS - the guarded apps (Settings and Settings search) and the settings-type rules;
+ *   APPS     - installing, uninstalling and managing apps.
+ * Everything else (hardening, protected apps, pinning response) is always on.
+ */
+final class Gate {
+    static final String TAG = "SettingsGate";
+
+    enum Scope { SETTINGS, APPS }
+
+    /**
+     * Opened only while SETTINGS is unlocked. Settings search is its own app on stock Android;
+     * Samsung keeps battery/background limits in Device care and automations in Modes and
+     * Routines. Packages that aren't installed are simply ignored.
+     */
+    static final String DEFAULT_GUARDED = "com.android.settings\n"
+            + "com.android.settings.intelligence\n"
+            + "com.google.android.settings.intelligence\n"
+            + "com.samsung.android.lool\n"
+            + "com.samsung.android.app.routines";
+
+    private static final String PREFS = "gate";
+    private static final String K_SALT = "pw_salt";
+    private static final String K_HASH = "pw_hash";
+    private static final String K_ITER = "pw_iter";
+    private static final String K_PACKAGES = "packages";           // guarded packages
+    private static final String K_PROTECTED = "protected";         // protected apps
+    private static final String K_KEEP_A11Y = "keep_a11y";         // accessibility components to keep on
+    private static final String K_SUSPENDED = "suspended_by_us";
+    private static final String K_FAILED = "suspend_failed";
+    private static final String K_FAILS = "fails";
+    private static final String K_LOCKOUT = "lockout_until_wall";
+    private static final String K_RULE = "restrict:";               // per-rule on/off
+    private static final String K_OPT = "opt:";                     // feature toggles
+    private static final String K_PIN_EVENTS = "pin_events";
+    private static final String K_LAST_PIN = "last_pin";
+
+    static final String OPT_GUARD = "guard";
+    static final String OPT_PIN_REBOOT = "pin_reboot";
+    static final String OPT_PERMIT_A11Y = "permit_a11y";
+    static final String OPT_ADMIN_TRIP = "admin_trip";
+    static final String OPT_LOCKDOWN = "tamper_lockdown";
+    private static final String K_WATCH = "watch";                  // watched permissions, one per line
+    private static final String K_LOCKDOWN = "lockdown";            // "time" then what went missing
+    private static final String K_LOCKDOWN_SUSPENDED = "lockdown_suspended";
+    private static final String K_RESTORE_BOOT = "restore_boot";        // no-password restore session
+    static final String[] LOCKDOWN_RULES = {
+            UserManager.DISALLOW_OUTGOING_CALLS, // emergency calls still work
+            UserManager.DISALLOW_SMS,
+    };
+    private static final String K_KEEP_ADMINS = "keep_admins";       // protected apps' device admins
+    private static final String K_LAST_ADMIN_OFF = "last_admin_off";
+
+    static final int MIN_PASSWORD_LENGTH = 8;
+    private static final int FREE_ATTEMPTS = 5;
+    private static final long FIRST_LOCKOUT_MS = 60_000L;
+    private static final long MAX_LOCKOUT_MS = 60 * 60_000L;
+
+    // ---- rules -------------------------------------------------------------------------------
+
+    /** Always on (switchable in Admin options). */
+    static final String[] HARDENING = {
+            UserManager.DISALLOW_DEBUGGING_FEATURES,
+            UserManager.DISALLOW_SAFE_BOOT,
+            UserManager.DISALLOW_FACTORY_RESET,
+            UserManager.DISALLOW_ADD_USER,
+            UserManager.DISALLOW_ADD_MANAGED_PROFILE,
+            "no_add_clone_profile",     // UserManager.DISALLOW_ADD_CLONE_PROFILE, Android 14
+            "no_add_private_profile",   // UserManager.DISALLOW_ADD_PRIVATE_PROFILE, Android 15
+    };
+
+    /** On while APPS is locked; lifted during an APPS unlock window. */
+    static final String[] APP_RULES = {
+            UserManager.DISALLOW_INSTALL_APPS,
+            UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY,
+            UserManager.DISALLOW_UNINSTALL_APPS,
+            UserManager.DISALLOW_APPS_CONTROL,
+    };
+
+    /** On while SETTINGS is locked; lifted during a SETTINGS unlock window. */
+    static final String[] SETTINGS_RULES = {
+            UserManager.DISALLOW_CONFIG_DATE_TIME,
+            "disallow_config_default_apps", // UserManager.DISALLOW_CONFIG_DEFAULT_APPS, Android 14
+    };
+
+    static String ruleLabel(String r) {
+        switch (r) {
+            case UserManager.DISALLOW_DEBUGGING_FEATURES:
+                return "No USB debugging or Developer options (closes adb bypasses)";
+            case UserManager.DISALLOW_SAFE_BOOT:
+                return "No safe mode (it would switch off accessibility apps)";
+            case UserManager.DISALLOW_FACTORY_RESET:
+                return "No factory reset from Settings";
+            case UserManager.DISALLOW_ADD_USER:
+                return "No new users or guests";
+            case UserManager.DISALLOW_ADD_MANAGED_PROFILE:
+                return "No work profiles or Secure Folder";
+            case "no_add_clone_profile":
+                return "No app clones (Dual Messenger style)";
+            case "no_add_private_profile":
+                return "No Private space";
+            case UserManager.DISALLOW_INSTALL_APPS:
+                return "No installing or updating apps, Play Store included";
+            case UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY:
+                return "No sideloading APKs";
+            case UserManager.DISALLOW_UNINSTALL_APPS:
+                return "No uninstalling apps";
+            case UserManager.DISALLOW_APPS_CONTROL:
+                return "No force stop, disable or clear data";
+            case UserManager.DISALLOW_CONFIG_DATE_TIME:
+                return "No changing date, time or time zone";
+            case "disallow_config_default_apps":
+                return "No changing default apps (launcher, browser...)";
+            default:
+                return r;
+        }
+    }
+
+    static int ruleMinSdk(String r) {
+        switch (r) {
+            case "no_add_clone_profile":
+            case "disallow_config_default_apps":
+                return 34;
+            case "no_add_private_profile":
+                return 35;
+            default:
+                return 29;
+        }
+    }
+
+    private static final Pattern PACKAGE_NAME =
+            Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+
+    /** Read by GuardService on every window event, so kept in memory. */
+    private static volatile Set<String> guardedNow = null;
+    private static long adminAuthAt = -1;
+
+    private Gate() {}
+
+    // ---- basics ------------------------------------------------------------------------------
+
+    static ComponentName admin(Context c) {
+        return new ComponentName(c, AdminReceiver.class);
+    }
+
+    static ComponentName guardComponent(Context c) {
+        return new ComponentName(c, GuardService.class);
+    }
+
+    static DevicePolicyManager dpm(Context c) {
+        return c.getSystemService(DevicePolicyManager.class);
+    }
+
+    static boolean isDeviceOwner(Context c) {
+        DevicePolicyManager dpm = dpm(c);
+        return dpm != null && dpm.isDeviceOwnerApp(c.getPackageName());
+    }
+
+    /** Device-protected storage: readable right after a reboot, before the phone is unlocked. */
+    private static SharedPreferences prefs(Context c) {
+        Context de = c.getApplicationContext().createDeviceProtectedStorageContext();
+        return de.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static int bootCount(Context c) {
+        try {
+            return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT);
+        } catch (Settings.SettingNotFoundException e) {
+            return -1;
+        }
+    }
+
+    static boolean canWriteSecureSettings(Context c) {
+        return c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    static boolean isPinningEnabled(Context c) {
+        return Settings.System.getInt(c.getContentResolver(), "lock_to_app_enabled", 0) != 0;
+    }
+
+    // ---- password ----------------------------------------------------------------------------
+
+    static synchronized boolean hasPassword(Context c) {
+        return prefs(c).contains(K_HASH);
+    }
+
+    /** Slow (about a second): call off the main thread. */
+    static void setPassword(Context c, char[] password) throws GeneralSecurityException {
+        int iterations = PasswordHasher.calibrate();
+        byte[] salt = PasswordHasher.newSalt();
+        byte[] hash = PasswordHasher.hash(password, salt, iterations);
+        storePassword(c, salt, hash, iterations);
+    }
+
+    private static synchronized void storePassword(Context c, byte[] salt, byte[] hash,
+            int iterations) {
+        prefs(c).edit()
+                .putString(K_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+                .putString(K_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
+                .putInt(K_ITER, iterations)
+                .putInt(K_FAILS, 0)
+                .remove(K_LOCKOUT)
+                .commit();
+    }
+
+    enum Verdict { OK, WRONG, LOCKED_OUT, ERROR }
+
+    /** Slow (about a second): call off the main thread. The UI runs one check at a time. */
+    static Verdict verify(Context c, char[] password) {
+        String salt, hash;
+        int iterations;
+        synchronized (Gate.class) {
+            if (lockoutRemainingMs(c) > 0) return Verdict.LOCKED_OUT;
+            SharedPreferences p = prefs(c);
+            salt = p.getString(K_SALT, null);
+            hash = p.getString(K_HASH, null);
+            iterations = p.getInt(K_ITER, 0);
+        }
+        if (salt == null || hash == null || iterations <= 0) return Verdict.ERROR;
+        boolean ok;
+        try {
+            ok = PasswordHasher.matches(password,
+                    Base64.decode(salt, Base64.NO_WRAP), iterations,
+                    Base64.decode(hash, Base64.NO_WRAP));
+        } catch (GeneralSecurityException e) {
+            Log.e(TAG, "hash failed", e);
+            return Verdict.ERROR;
+        }
+        return recordAttempt(c, ok);
+    }
+
+    private static synchronized Verdict recordAttempt(Context c, boolean ok) {
+        SharedPreferences p = prefs(c);
+        if (ok) {
+            p.edit().putInt(K_FAILS, 0).remove(K_LOCKOUT).commit();
+            return Verdict.OK;
+        }
+        int fails = p.getInt(K_FAILS, 0) + 1;
+        SharedPreferences.Editor e = p.edit().putInt(K_FAILS, fails);
+        if (fails >= FREE_ATTEMPTS) {
+            int doublings = Math.min(fails - FREE_ATTEMPTS, 10);
+            long wait = Math.min(MAX_LOCKOUT_MS, FIRST_LOCKOUT_MS << doublings);
+            e.putLong(K_LOCKOUT, System.currentTimeMillis() + wait);
+        }
+        e.commit();
+        return Verdict.WRONG;
+    }
+
+    static synchronized long lockoutRemainingMs(Context c) {
+        long left = prefs(c).getLong(K_LOCKOUT, 0) - System.currentTimeMillis();
+        return Math.max(0, Math.min(left, MAX_LOCKOUT_MS));
+    }
+
+    static synchronized int failedAttempts(Context c) {
+        return prefs(c).getInt(K_FAILS, 0);
+    }
+
+    static synchronized void markAdminAuthorized() {
+        adminAuthAt = SystemClock.elapsedRealtime();
+    }
+
+    /** True once, within a minute of a successful password check. */
+    static synchronized boolean consumeAdminAuthorization() {
+        boolean ok = adminAuthAt > 0 && SystemClock.elapsedRealtime() - adminAuthAt < 60_000;
+        adminAuthAt = -1;
+        return ok;
+    }
+
+    // ---- package lists -----------------------------------------------------------------------
+
+    static List<String> parsePackages(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String s : text.split("[\\s,;]+")) {
+            s = s.trim();
+            if (!s.isEmpty()) out.add(s);
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** Returns an error message, or null if the list is acceptable. */
+    static String validatePackages(Context c, List<String> pkgs, boolean allowEmpty) {
+        if (pkgs.isEmpty() && !allowEmpty) return "The list is empty.";
+        for (String p : pkgs) {
+            if (!PACKAGE_NAME.matcher(p).matches()) return "Not a package name: " + p;
+            if (p.equals(c.getPackageName())) return "Settings Gate is always protected; leave it out.";
+        }
+        return null;
+    }
+
+    static synchronized List<String> guardedPackages(Context c) {
+        return parsePackages(prefs(c).getString(K_PACKAGES, DEFAULT_GUARDED));
+    }
+
+    static synchronized void setGuardedPackages(Context c, List<String> pkgs) {
+        prefs(c).edit().putString(K_PACKAGES, String.join("\n", pkgs)).commit();
+        enforce(c);
+    }
+
+    static synchronized List<String> protectedPackages(Context c) {
+        return parsePackages(prefs(c).getString(K_PROTECTED, ""));
+    }
+
+    /**
+     * Saves the protected-app list. The accessibility services those apps have switched on right
+     * now are remembered and kept on from then on.
+     */
+    static synchronized void setProtectedPackages(Context c, List<String> pkgs) {
+        List<String> old = protectedPackages(c);
+        Set<String> keep = new LinkedHashSet<>();
+        for (ComponentName cn : enabledAccessibility(c)) {
+            if (pkgs.contains(cn.getPackageName())) keep.add(cn.flattenToString());
+        }
+        prefs(c).edit()
+                .putString(K_PROTECTED, String.join("\n", pkgs))
+                .putString(K_KEEP_A11Y, String.join("\n", keep))
+                .putString(K_KEEP_ADMINS, String.join("\n", activeAdminsOf(c, pkgs)))
+                .commit();
+        prefs(c).edit().putString(K_WATCH, String.join("\n", currentWatch(c))).commit();
+        DevicePolicyManager dpm = dpm(c);
+        for (String p : old) {
+            if (!pkgs.contains(p)) {
+                step("unblock uninstall " + p, () -> dpm.setUninstallBlocked(admin(c), p, false));
+                step("release permissions " + p, () -> setGrantedPermissionsFixed(c, p, false));
+            }
+        }
+        enforce(c);
+    }
+
+    static synchronized List<String> keptAccessibility(Context c) {
+        return parsePackages(prefs(c).getString(K_KEEP_A11Y, ""));
+    }
+
+    static boolean isInstalled(Context c, String pkg) {
+        try {
+            c.getPackageManager().getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES
+                    | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    // ---- options and rules -------------------------------------------------------------------
+
+    static synchronized boolean isRuleOn(Context c, String r) {
+        return prefs(c).getBoolean(K_RULE + r, true);
+    }
+
+    static synchronized void setRuleOn(Context c, String r, boolean on) {
+        prefs(c).edit().putBoolean(K_RULE + r, on).commit();
+        enforce(c);
+    }
+
+    static synchronized boolean isOptOn(Context c, String opt) {
+        return prefs(c).getBoolean(K_OPT + opt, true);
+    }
+
+    static synchronized void setOptOn(Context c, String opt, boolean on) {
+        prefs(c).edit().putBoolean(K_OPT + opt, on).commit();
+        enforce(c);
+    }
+
+    // ---- unlock windows ----------------------------------------------------------------------
+
+    private static String k(Scope s, String what) {
+        return "unlock_" + s.name().toLowerCase() + "_" + what;
+    }
+
+    static synchronized boolean isUnlocked(Context c, Scope s) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains(k(s, "elapsed"))) return false;
+        if (p.getInt(k(s, "boot"), Integer.MIN_VALUE) != bootCount(c)) return false;
+        return SystemClock.elapsedRealtime() < p.getLong(k(s, "elapsed"), 0)
+                && System.currentTimeMillis() < p.getLong(k(s, "wall"), 0);
+    }
+
+    static synchronized long unlockedUntilWall(Context c, Scope s) {
+        return prefs(c).getLong(k(s, "wall"), 0);
+    }
+
+    static synchronized void unlockFor(Context c, Scope s, int minutes) {
+        long ms = minutes * 60_000L;
+        prefs(c).edit()
+                .putLong(k(s, "elapsed"), SystemClock.elapsedRealtime() + ms)
+                .putLong(k(s, "wall"), System.currentTimeMillis() + ms)
+                .putInt(k(s, "boot"), bootCount(c))
+                .commit();
+        enforce(c);
+    }
+
+    /** Ends every open window now. */
+    static synchronized void lockNow(Context c) {
+        SharedPreferences.Editor e = prefs(c).edit();
+        for (Scope s : Scope.values()) {
+            if (prefs(c).contains(k(s, "elapsed"))) {
+                e.putLong(k(s, "elapsed"), 0).putLong(k(s, "wall"), 0);
+            }
+        }
+        e.commit();
+        enforce(c);
+    }
+
+    private static void clearWindow(Context c, Scope s) {
+        prefs(c).edit().remove(k(s, "elapsed")).remove(k(s, "wall")).remove(k(s, "boot")).commit();
+    }
+
+    /** A reboot always ends unlock windows opened before it. */
+    static synchronized void onBoot(Context c) {
+        int boot = bootCount(c);
+        for (Scope s : Scope.values()) {
+            if (boot == -1 || prefs(c).getInt(k(s, "boot"), Integer.MIN_VALUE) != boot) {
+                clearWindow(c, s);
+            }
+        }
+        enforce(c);
+    }
+
+    // ---- guard (read by GuardService) --------------------------------------------------------
+
+    /** Packages the guard must keep closed right now (empty while Settings is unlocked). */
+    static Set<String> guardedNow(Context c) {
+        Set<String> g = guardedNow;
+        if (g == null) {
+            synchronized (Gate.class) {
+                g = computeGuarded(c);
+                guardedNow = g;
+            }
+        }
+        return g;
+    }
+
+    private static Set<String> computeGuarded(Context c) {
+        if (!isDeviceOwner(c) || !hasPassword(c) || !isOptOn(c, OPT_GUARD)
+                || isUnlocked(c, Scope.SETTINGS) || restoreSessionActive(c)) {
+            return Collections.emptySet();
+        }
+        return new LinkedHashSet<>(guardedPackages(c));
+    }
+
+    // ---- accessibility watchdog --------------------------------------------------------------
+
+    static List<ComponentName> enabledAccessibility(Context c) {
+        List<ComponentName> out = new ArrayList<>();
+        String s = Settings.Secure.getString(c.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (TextUtils.isEmpty(s)) return out;
+        for (String part : s.split(":")) {
+            ComponentName cn = ComponentName.unflattenFromString(part);
+            if (cn != null) out.add(cn);
+        }
+        return out;
+    }
+
+    static boolean isGuardEnabled(Context c) {
+        return enabledAccessibility(c).contains(guardComponent(c));
+    }
+
+    /**
+     * Puts back any kept accessibility service (Settings Gate's guard and the protected apps')
+     * that was switched off. Needs WRITE_SECURE_SETTINGS, granted once over adb at setup.
+     * Returns true if it had to change something.
+     */
+    static synchronized boolean restoreAccessibility(Context c) {
+        if (!isDeviceOwner(c) || !hasPassword(c) || !canWriteSecureSettings(c)) return false;
+        List<ComponentName> enabled = enabledAccessibility(c);
+        List<ComponentName> wanted = new ArrayList<>();
+        if (isOptOn(c, OPT_GUARD)) wanted.add(guardComponent(c));
+        for (String s : keptAccessibility(c)) {
+            ComponentName cn = ComponentName.unflattenFromString(s);
+            if (cn != null && isInstalled(c, cn.getPackageName())) wanted.add(cn);
+        }
+        // Watched services that are off right now (switched off, or the master switch is off).
+        Set<String> tampered = new LinkedHashSet<>();
+        if (!isUnlocked(c, Scope.SETTINGS)) {
+            boolean masterOn = Settings.Secure.getInt(c.getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
+            List<String> base = watchedNow(c);
+            for (ComponentName cn : wanted) {
+                String item = a11yItem(cn);
+                if (base.contains(item) && (!masterOn || !enabled.contains(cn))) tampered.add(item);
+            }
+        }
+        List<ComponentName> merged = new ArrayList<>(enabled);
+        boolean changed = false;
+        for (ComponentName cn : wanted) {
+            if (!merged.contains(cn)) {
+                merged.add(cn);
+                changed = true;
+            }
+        }
+        ContentResolver cr = c.getContentResolver();
+        try {
+            if (changed) {
+                List<String> parts = new ArrayList<>();
+                for (ComponentName cn : merged) parts.add(cn.flattenToString());
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                        String.join(":", parts));
+                Log.w(TAG, "re-enabled accessibility services: " + wanted);
+            }
+            if (!wanted.isEmpty()
+                    && Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
+                Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+                changed = true;
+            }
+        } catch (SecurityException e) {
+            Log.e(TAG, "no permission to write secure settings", e);
+        }
+        if (!tampered.isEmpty()) onTamper(c, tampered); // switched straight back on, but noted
+        return changed;
+    }
+
+    // ---- pinning -----------------------------------------------------------------------------
+
+    /** Called when anything gets pinned (screen pinning) or enters lock task mode. */
+    static void onPinned(Context c, String pkg) {
+        if (!isDeviceOwner(c) || !hasPassword(c) || !isOptOn(c, OPT_PIN_REBOOT)) return;
+        if (isUnlocked(c, Scope.SETTINGS) || c.getPackageName().equals(pkg)) return;
+        if (restoreSessionActive(c)) return; // our own pinned recovery session
+        synchronized (Gate.class) {
+            SharedPreferences p = prefs(c);
+            p.edit().putInt(K_PIN_EVENTS, p.getInt(K_PIN_EVENTS, 0) + 1)
+                    .putString(K_LAST_PIN, System.currentTimeMillis() + " " + pkg).commit();
+        }
+        Log.w(TAG, "pinned while locked: " + pkg + " - restarting");
+        forceRestart(c);
+    }
+
+    // ---- calls and forced restarts -----------------------------------------------------------
+
+    /** Ends a ringing or ongoing call (not an emergency call: Android refuses). */
+    static boolean endCalls(Context c) {
+        try {
+            TelecomManager tm = c.getSystemService(TelecomManager.class);
+            if (tm != null && tm.isInCall()) {
+                boolean ended = tm.endCall();
+                Log.w(TAG, "ended a call: " + ended);
+                return ended;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't end calls", e);
+        }
+        return false;
+    }
+
+    private static boolean callIdle(Context c) {
+        try {
+            TelephonyManager t = c.getSystemService(TelephonyManager.class);
+            return t == null || t.getCallState() == TelephonyManager.CALL_STATE_IDLE;
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean restarting =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * Restarts the phone. Android won't restart a phone during a call, so any call is ended
+     * first; an emergency call can't be ended, so then the restart waits for it to finish.
+     */
+    static void forceRestart(Context c) {
+        if (!restarting.compareAndSet(false, true)) return;
+        Context app = c.getApplicationContext();
+        new Thread(() -> {
+            long until = SystemClock.elapsedRealtime() + 60 * 60_000L;
+            boolean screenLocked = false;
+            while (SystemClock.elapsedRealtime() < until) {
+                endCalls(app);
+                for (int i = 0; i < 16 && !callIdle(app); i++) SystemClock.sleep(500);
+                try {
+                    dpm(app).reboot(admin(app));
+                    return;
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "restart refused, retrying", e);
+                    if (!screenLocked && callIdle(app)) {
+                        screenLocked = true;
+                        step("lock screen", () -> dpm(app).lockNow());
+                    }
+                }
+                SystemClock.sleep(5000);
+            }
+            restarting.set(false);
+        }, "forced-restart").start();
+    }
+
+    static synchronized String lastPinEvent(Context c) {
+        return prefs(c).getString(K_LAST_PIN, null);
+    }
+
+    // ---- device-admin tripwire ---------------------------------------------------------------
+
+    /** Active device-admin components (flattened) that belong to the given packages. */
+    static Set<String> activeAdminsOf(Context c, List<String> pkgs) {
+        Set<String> out = new LinkedHashSet<>();
+        List<ComponentName> active = dpm(c).getActiveAdmins();
+        if (active == null) return out;
+        for (ComponentName cn : active) {
+            if (pkgs.contains(cn.getPackageName())) out.add(cn.flattenToString());
+        }
+        return out;
+    }
+
+    static synchronized List<String> keptAdmins(Context c) {
+        return parsePackages(prefs(c).getString(K_KEEP_ADMINS, ""));
+    }
+
+    /**
+     * Android lets no app keep another app's device admin switched on, so this watches instead:
+     * if a protected app's admin goes off while Settings is locked, the event is recorded and the
+     * phone restarts (ending whatever Settings session got through). Admins switched on later
+     * are added; changes made while Settings is unlocked are accepted.
+     */
+    static void checkAdmins(Context c) {
+        if (!isDeviceOwner(c) || !hasPassword(c)) return;
+        Set<String> missing = new LinkedHashSet<>();
+        synchronized (Gate.class) {
+            Set<String> active = activeAdminsOf(c, protectedPackages(c));
+            Set<String> kept = new LinkedHashSet<>(keptAdmins(c));
+            Set<String> next;
+            if (isUnlocked(c, Scope.SETTINGS)) {
+                next = active;
+            } else {
+                for (String k : kept) if (!active.contains(k)) missing.add(k);
+                next = new LinkedHashSet<>(kept);
+                next.removeAll(missing); // report each removal once
+                next.addAll(active);
+            }
+            if (!next.equals(kept)) {
+                SharedPreferences.Editor e = prefs(c).edit()
+                        .putString(K_KEEP_ADMINS, String.join("\n", next));
+                if (!missing.isEmpty()) {
+                    e.putString(K_LAST_ADMIN_OFF, System.currentTimeMillis() + " "
+                            + String.join(", ", missing));
+                }
+                e.commit();
+            }
+        }
+        if (missing.isEmpty() || !isOptOn(c, OPT_ADMIN_TRIP)) return;
+        Log.w(TAG, "device admin switched off while locked: " + missing + " - restarting");
+        forceRestart(c);
+    }
+
+    static synchronized String lastAdminOffEvent(Context c) {
+        return prefs(c).getString(K_LAST_ADMIN_OFF, null);
+    }
+
+    // ---- tamper lockdown ---------------------------------------------------------------------
+
+    private static List<String> lines(String s) {
+        List<String> out = new ArrayList<>();
+        if (s == null) return out;
+        for (String l : s.split("\n")) if (!l.trim().isEmpty()) out.add(l.trim());
+        return out;
+    }
+
+    static synchronized List<String> watchedNow(Context c) {
+        return lines(prefs(c).getString(K_WATCH, ""));
+    }
+
+    private static boolean opAllowed(AppOpsManager ops, PackageManager pm, String op, int uid,
+            String pkg, String permission) {
+        int mode = ops.unsafeCheckOpNoThrow(op, uid, pkg);
+        if (mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_FOREGROUND) return true;
+        return mode == AppOpsManager.MODE_DEFAULT
+                && pm.checkPermission(permission, pkg) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static String a11yItem(ComponentName cn) {
+        return "accessibility service " + cn.flattenToShortString();
+    }
+
+    /**
+     * What protected apps (and the guard) hold right now that matters for blocking: accessibility
+     * services, device admins, notification access, display over other apps, usage access,
+     * unrestricted battery and runtime permissions. One readable line per item.
+     */
+    static Set<String> currentWatch(Context c) {
+        Set<String> out = new LinkedHashSet<>();
+        List<String> prot = new ArrayList<>();
+        for (String p : protectedPackages(c)) if (isInstalled(c, p)) prot.add(p);
+        ContentResolver cr = c.getContentResolver();
+        boolean a11yOn = Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
+        if (a11yOn) {
+            for (ComponentName cn : enabledAccessibility(c)) {
+                if (cn.equals(guardComponent(c)) || prot.contains(cn.getPackageName())) {
+                    out.add(a11yItem(cn));
+                }
+            }
+        }
+        for (String a : activeAdminsOf(c, prot)) {
+            ComponentName cn = ComponentName.unflattenFromString(a);
+            out.add("device admin " + (cn == null ? a : cn.flattenToShortString()));
+        }
+        try {
+            for (String part : TextUtils.split(String.valueOf(
+                    Settings.Secure.getString(cr, "enabled_notification_listeners")), ":")) {
+                ComponentName cn = ComponentName.unflattenFromString(part);
+                if (cn != null && prot.contains(cn.getPackageName())) {
+                    out.add("notification access " + cn.flattenToShortString());
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't read notification access", e);
+        }
+        PackageManager pm = c.getPackageManager();
+        AppOpsManager ops = c.getSystemService(AppOpsManager.class);
+        PowerManager power = c.getSystemService(PowerManager.class);
+        for (String p : prot) {
+            try {
+                PackageInfo pi = pm.getPackageInfo(p, PackageManager.GET_PERMISSIONS
+                        | PackageManager.MATCH_DIRECT_BOOT_AWARE
+                        | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+                int uid = pi.applicationInfo.uid;
+                if (opAllowed(ops, pm, AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, uid, p,
+                        Manifest.permission.SYSTEM_ALERT_WINDOW)) {
+                    out.add("display over other apps " + p);
+                }
+                if (opAllowed(ops, pm, AppOpsManager.OPSTR_GET_USAGE_STATS, uid, p,
+                        Manifest.permission.PACKAGE_USAGE_STATS)) {
+                    out.add("usage access " + p);
+                }
+                if (power != null && power.isIgnoringBatteryOptimizations(p)) {
+                    out.add("unrestricted battery " + p);
+                }
+                if (pi.requestedPermissions != null) {
+                    for (int i = 0; i < pi.requestedPermissions.length; i++) {
+                        String perm = pi.requestedPermissions[i];
+                        if ((pi.requestedPermissionsFlags[i]
+                                & PackageInfo.REQUESTED_PERMISSION_GRANTED) == 0) continue;
+                        try {
+                            PermissionInfo info = pm.getPermissionInfo(perm, 0);
+                            if (info.getProtection() == PermissionInfo.PROTECTION_DANGEROUS) {
+                                out.add("permission " + p + " " + perm);
+                            }
+                        } catch (PackageManager.NameNotFoundException ignored) {
+                        }
+                    }
+                }
+            } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                Log.w(TAG, "watch " + p, e);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Compares what protected apps hold with the last known state. While Settings is unlocked any
+     * change is accepted. While it's locked, anything that went missing starts the tamper
+     * lockdown (if switched on); things that newly appear are simply added.
+     */
+    static void checkWatch(Context c) {
+        if (!isDeviceOwner(c) || !hasPassword(c)) return;
+        Set<String> missing = new LinkedHashSet<>();
+        synchronized (Gate.class) {
+            Set<String> cur = currentWatch(c);
+            Set<String> base = new LinkedHashSet<>(watchedNow(c));
+            Set<String> next;
+            if (isUnlocked(c, Scope.SETTINGS)) {
+                next = cur;
+            } else {
+                for (String b : base) if (!cur.contains(b)) missing.add(b);
+                next = new LinkedHashSet<>(base);
+                next.removeAll(missing);
+                next.addAll(cur);
+            }
+            if (!next.equals(base)) {
+                prefs(c).edit().putString(K_WATCH, String.join("\n", next)).commit();
+            }
+        }
+        if (!missing.isEmpty()) onTamper(c, missing);
+    }
+
+    /** Something watched went missing while Settings was locked. */
+    static void onTamper(Context c, Set<String> missing) {
+        Log.w(TAG, "switched off while locked: " + missing);
+        if (!isOptOn(c, OPT_LOCKDOWN)) return;
+        synchronized (Gate.class) {
+            List<String> ld = lines(prefs(c).getString(K_LOCKDOWN, ""));
+            if (ld.isEmpty()) ld.add(String.valueOf(System.currentTimeMillis()));
+            for (String m : missing) if (!ld.contains(m)) ld.add(m);
+            prefs(c).edit().putString(K_LOCKDOWN, String.join("\n", ld)).commit();
+        }
+        step("lockdown", () -> applyLockdown(c, true));
+        step("end calls", () -> endCalls(c));
+        step("lockdown notice", () -> Notifier.showLockdown(c, lockdownItems(c)));
+    }
+
+    // ---- restore session: lockdown recovery without the password ------------------------------
+
+    static synchronized boolean restoreSessionActive(Context c) {
+        SharedPreferences p = prefs(c);
+        // No time limit: it lasts until everything is back on (then the phone restarts), until
+        // Leave is tapped, or until the phone restarts for any other reason.
+        return p.contains(K_RESTORE_BOOT) && p.getInt(K_RESTORE_BOOT, Integer.MIN_VALUE) == bootCount(c);
+    }
+
+    /** Packages reachable during a restore session. */
+    static String[] restorePackages(Context c) {
+        Set<String> s = new LinkedHashSet<>();
+        s.add(c.getPackageName());
+        s.add("com.android.settings");
+        for (String p : protectedPackages(c)) if (isInstalled(c, p)) s.add(p);
+        return s.toArray(new String[0]);
+    }
+
+    /**
+     * Opens a session, pinned by the device owner, in which only Settings and the
+     * protected apps can be used, so the missing permissions can be switched back on without
+     * the password. Settings search and every other app stay out of reach.
+     */
+    static boolean startRestoreSession(Context c) {
+        if (!inLockdown(c)) return false;
+        synchronized (Gate.class) {
+            prefs(c).edit().putInt(K_RESTORE_BOOT, bootCount(c)).commit();
+            guardedNow = computeGuarded(c);
+        }
+        DevicePolicyManager dpm = dpm(c);
+        step("lock task packages", () -> dpm.setLockTaskPackages(admin(c), restorePackages(c)));
+        step("lock task features", () -> dpm.setLockTaskFeatures(admin(c),
+                DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS));
+        return true;
+    }
+
+    static void endRestoreSession(Context c) {
+        synchronized (Gate.class) {
+            prefs(c).edit().remove(K_RESTORE_BOOT).commit();
+            guardedNow = computeGuarded(c);
+        }
+        // Emptying the list ends the pinned session.
+        step("clear lock task packages", () -> dpm(c).setLockTaskPackages(admin(c), new String[0]));
+        GuardService.requestCheck();
+    }
+
+    /** Ends a restore session whose time is up (the pinned Settings session closes). */
+    static void expireRestoreSession(Context c) {
+        boolean stale;
+        synchronized (Gate.class) {
+            stale = prefs(c).contains(K_RESTORE_BOOT) && !restoreSessionActive(c);
+        }
+        if (stale) endRestoreSession(c);
+    }
+
+    /** All switched back on during a restore session: end the lockdown and restart. */
+    static boolean checkRestoreComplete(Context c) {
+        if (!restoreSessionActive(c) || !inLockdown(c)) return false;
+        if (!lockdownStillMissing(c).isEmpty()) return false;
+        Log.w(TAG, "everything restored - ending the lockdown and restarting");
+        releaseLockdown(c);
+        endRestoreSession(c);
+        forceRestart(c);
+        return true;
+    }
+
+    static synchronized boolean inLockdown(Context c) {
+        return !lines(prefs(c).getString(K_LOCKDOWN, "")).isEmpty();
+    }
+
+    static synchronized long lockdownSince(Context c) {
+        List<String> ld = lines(prefs(c).getString(K_LOCKDOWN, ""));
+        try {
+            return ld.isEmpty() ? 0 : Long.parseLong(ld.get(0));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** What was switched off (to start or extend the lockdown). */
+    static synchronized List<String> lockdownItems(Context c) {
+        List<String> ld = lines(prefs(c).getString(K_LOCKDOWN, ""));
+        return ld.isEmpty() ? ld : new ArrayList<>(ld.subList(1, ld.size()));
+    }
+
+    /** Of what started the lockdown, what is still off now. */
+    static List<String> lockdownStillMissing(Context c) {
+        Set<String> cur = currentWatch(c);
+        List<String> out = new ArrayList<>();
+        for (String i : lockdownItems(c)) if (!cur.contains(i)) out.add(i);
+        return out;
+    }
+
+    /** Ends the lockdown (after the password). What's on now becomes the watched state. */
+    static void releaseLockdown(Context c) {
+        synchronized (Gate.class) {
+            prefs(c).edit().remove(K_LOCKDOWN)
+                    .putString(K_WATCH, String.join("\n", currentWatch(c))).commit();
+        }
+        step("release lockdown", () -> applyLockdown(c, false));
+        step("lockdown notice", () -> Notifier.cancelLockdown(c));
+    }
+
+    /** Every app with a launcher icon, minus Settings Gate, protected and guarded apps. */
+    private static Set<String> lockdownTargets(Context c) {
+        Set<String> out = new LinkedHashSet<>();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (android.content.pm.ResolveInfo ri : c.getPackageManager().queryIntentActivities(
+                launcher, PackageManager.MATCH_ALL)) {
+            out.add(ri.activityInfo.packageName);
+        }
+        out.remove(c.getPackageName());
+        out.removeAll(protectedPackages(c));
+        out.removeAll(guardedPackages(c)); // Settings is handled by the guard
+        return out;
+    }
+
+    /**
+     * Lockdown on: every other app is paused (Android refuses a few, such as the phone app and
+     * the home screen) and calls and texts are blocked except emergency calls.
+     */
+    static void applyLockdown(Context c, boolean on) {
+        DevicePolicyManager dpm = dpm(c);
+        ComponentName admin = admin(c);
+        for (String r : LOCKDOWN_RULES) {
+            step("lockdown rule " + r, () -> {
+                if (on) dpm.addUserRestriction(admin, r);
+                else dpm.clearUserRestriction(admin, r);
+            });
+        }
+        synchronized (Gate.class) {
+            Set<String> ours = getSet(c, K_LOCKDOWN_SUSPENDED);
+            if (on) {
+                Set<String> want = lockdownTargets(c);
+                Set<String> fresh = new LinkedHashSet<>(want);
+                fresh.removeAll(ours);
+                if (!fresh.isEmpty()) {
+                    String[] failed = dpm.setPackagesSuspended(admin, fresh.toArray(new String[0]), true);
+                    Set<String> f = new LinkedHashSet<>();
+                    if (failed != null) Collections.addAll(f, failed);
+                    for (String p : fresh) if (!f.contains(p)) ours.add(p);
+                }
+            } else if (!ours.isEmpty()) {
+                String[] stuck = dpm.setPackagesSuspended(admin, ours.toArray(new String[0]), false);
+                ours.clear();
+                if (stuck != null) Collections.addAll(ours, stuck);
+            }
+            putSet(c, K_LOCKDOWN_SUSPENDED, ours);
+        }
+    }
+
+    // ---- suspension (works on Android 14 and earlier) ----------------------------------------
+
+    private static Set<String> getSet(Context c, String key) {
+        return new LinkedHashSet<>(parsePackages(prefs(c).getString(key, "")));
+    }
+
+    private static void putSet(Context c, String key, Set<String> set) {
+        prefs(c).edit().putString(key, String.join("\n", set)).commit();
+    }
+
+    private static void applySuspension(Context c, boolean lock) {
+        DevicePolicyManager dpm = dpm(c);
+        ComponentName admin = admin(c);
+        Set<String> wanted = new LinkedHashSet<>();
+        for (String p : guardedPackages(c)) if (isInstalled(c, p)) wanted.add(p);
+        Set<String> ours = getSet(c, K_SUSPENDED);
+        Set<String> release = new LinkedHashSet<>(ours);
+        if (lock) release.removeAll(wanted);
+        if (!lock) release.addAll(wanted);
+        if (!release.isEmpty()) {
+            String[] stuck = dpm.setPackagesSuspended(admin, release.toArray(new String[0]), false);
+            ours.removeAll(release);
+            if (stuck != null) Collections.addAll(ours, stuck);
+        }
+        Set<String> failed = new LinkedHashSet<>();
+        if (lock && !wanted.isEmpty()) {
+            String[] f = dpm.setPackagesSuspended(admin, wanted.toArray(new String[0]), true);
+            if (f != null) Collections.addAll(failed, f);
+            for (String p : wanted) if (!failed.contains(p)) ours.add(p);
+        }
+        putSet(c, K_SUSPENDED, ours);
+        putSet(c, K_FAILED, failed);
+    }
+
+    static synchronized List<String> suspensionRefused(Context c) {
+        return new ArrayList<>(getSet(c, K_FAILED));
+    }
+
+    // ---- enforcement -------------------------------------------------------------------------
+
+    /**
+     * Brings the device in line with the stored state. Safe to call any time. Each step is
+     * independent, so one failure (say an OEM rejecting a call) can't skip the others.
+     */
+    static synchronized void enforce(Context c) {
+        if (!isDeviceOwner(c) || !hasPassword(c)) {
+            guardedNow = Collections.emptySet();
+            return;
+        }
+        boolean hadSettingsWindow = prefs(c).contains(k(Scope.SETTINGS, "elapsed"));
+        boolean settingsOpen = isUnlocked(c, Scope.SETTINGS);
+        boolean appsOpen = isUnlocked(c, Scope.APPS);
+        if (!settingsOpen) clearWindow(c, Scope.SETTINGS);
+        if (!appsOpen) clearWindow(c, Scope.APPS);
+
+        guardedNow = computeGuarded(c);
+        step("suspension", () -> applySuspension(c, !settingsOpen));
+        if (hadSettingsWindow && !settingsOpen) {
+            // An already-open Settings screen sends no new event: have the guard look now, or
+            // (guard not running) leave to the home screen.
+            step("leave settings", () -> {
+                if (!GuardService.requestCheck() && !MainActivity.isInForeground()) goHome(c);
+            });
+        }
+        if (!settingsOpen && !restoreSessionActive(c)) {
+            if (prefs(c).contains(K_RESTORE_BOOT)) step("restore session over", () -> endRestoreSession(c));
+            // Something pinned during an unlock stays pinned after it ends and can't be left.
+            step("pinned check", () -> {
+                ActivityManager am = c.getSystemService(ActivityManager.class);
+                if (am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE) {
+                    onPinned(c, "pinned at relock");
+                }
+            });
+        }
+        step("hardening", () -> applyRules(c, HARDENING, true));
+        step("app rules", () -> applyRules(c, APP_RULES, !appsOpen));
+        step("settings rules", () -> applyRules(c, SETTINGS_RULES, !settingsOpen));
+        step("protected apps", () -> protectApps(c));
+        step("accessibility", () -> restoreAccessibility(c));
+        step("watch", () -> checkWatch(c));
+        step("admin tripwire", () -> checkAdmins(c));
+        step("lockdown", () -> {
+            if (inLockdown(c)) {
+                applyLockdown(c, true);
+                endCalls(c);
+            }
+        });
+        step("timers", () -> {
+            scheduleRelock(c);
+            if (settingsOpen || appsOpen) {
+                Notifier.showUnlocked(c, settingsOpen ? unlockedUntilWall(c, Scope.SETTINGS) : 0,
+                        appsOpen ? unlockedUntilWall(c, Scope.APPS) : 0);
+            } else {
+                Notifier.cancel(c);
+            }
+        });
+        step("backup job", () -> EnforceJob.schedule(c));
+    }
+
+    private static void applyRules(Context c, String[] rules, boolean lockedNow) {
+        DevicePolicyManager dpm = dpm(c);
+        ComponentName admin = admin(c);
+        Bundle current = dpm.getUserRestrictions(admin);
+        for (String r : rules) {
+            if (Build.VERSION.SDK_INT < ruleMinSdk(r)) continue;
+            boolean want = lockedNow && isRuleOn(c, r);
+            boolean have = current != null && current.getBoolean(r, false);
+            try {
+                if (want && !have) dpm.addUserRestriction(admin, r);
+                if (!want && have) dpm.clearUserRestriction(admin, r);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "rule " + r, e);
+            }
+        }
+    }
+
+    private static void protectApps(Context c) {
+        DevicePolicyManager dpm = dpm(c);
+        ComponentName admin = admin(c);
+        List<String> prot = new ArrayList<>();
+        for (String p : protectedPackages(c)) if (isInstalled(c, p)) prot.add(p);
+
+        List<String> noUserControl = new ArrayList<>(prot);
+        noUserControl.add(c.getPackageName());
+        if (Build.VERSION.SDK_INT >= 30) {
+            // No "Force stop" or "Clear data" for these, from Settings or the launcher.
+            dpm.setUserControlDisabledPackages(admin, noUserControl);
+        }
+        for (String p : prot) {
+            step("block uninstall " + p, () -> dpm.setUninstallBlocked(admin, p, true));
+            step("lock permissions " + p, () -> setGrantedPermissionsFixed(c, p, true));
+        }
+        dpm.setShortSupportMessage(admin, c.getString(R.string.support_message));
+        if (Build.VERSION.SDK_INT >= 33) {
+            step("notification grant", () -> dpm.setPermissionGrantState(admin, c.getPackageName(),
+                    Manifest.permission.POST_NOTIFICATIONS,
+                    DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
+        }
+        for (String perm : new String[] {Manifest.permission.ANSWER_PHONE_CALLS,
+                Manifest.permission.READ_PHONE_STATE}) {
+            step("grant " + perm, () -> dpm.setPermissionGrantState(admin, c.getPackageName(),
+                    perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
+        }
+        if (isOptOn(c, OPT_PERMIT_A11Y) && !isUnlocked(c, Scope.SETTINGS)) {
+            // Only these apps (plus Android's own) may have accessibility services switched on.
+            // Android refuses a list that leaves out a service that is on, so those stay allowed.
+            Set<String> allowed = new LinkedHashSet<>();
+            allowed.add(c.getPackageName());
+            allowed.addAll(prot);
+            for (ComponentName cn : enabledAccessibility(c)) allowed.add(cn.getPackageName());
+            step("permit accessibility", () ->
+                    dpm.setPermittedAccessibilityServices(admin, new ArrayList<>(allowed)));
+        } else {
+            step("permit accessibility", () -> dpm.setPermittedAccessibilityServices(admin, null));
+        }
+    }
+
+    /**
+     * Fixes (or releases) the runtime permissions a protected app currently holds, so they can't
+     * be revoked from the permission screens (which live outside Settings).
+     */
+    private static void setGrantedPermissionsFixed(Context c, String pkg, boolean fixed) {
+        PackageManager pm = c.getPackageManager();
+        PackageInfo pi;
+        try {
+            pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS
+                    | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+        } catch (PackageManager.NameNotFoundException e) {
+            return;
+        }
+        if (pi.requestedPermissions == null) return;
+        DevicePolicyManager dpm = dpm(c);
+        for (int i = 0; i < pi.requestedPermissions.length; i++) {
+            String perm = pi.requestedPermissions[i];
+            boolean granted = (pi.requestedPermissionsFlags[i]
+                    & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0;
+            try {
+                PermissionInfo info = pm.getPermissionInfo(perm, 0);
+                if (info.getProtection() != PermissionInfo.PROTECTION_DANGEROUS) continue;
+            } catch (PackageManager.NameNotFoundException e) {
+                continue;
+            }
+            if (fixed && !granted) continue;
+            int state = fixed ? DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+                    : DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT;
+            if (dpm.getPermissionGrantState(admin(c), pkg, perm) == state) continue;
+            step("grant state " + perm, () -> dpm.setPermissionGrantState(admin(c), pkg, perm, state));
+        }
+    }
+
+    private static void goHome(Context c) {
+        c.startActivity(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    static void step(String what, Runnable r) {
+        try {
+            r.run();
+        } catch (RuntimeException e) {
+            Log.e(TAG, what + " failed", e);
+        }
+    }
+
+    // ---- timers ------------------------------------------------------------------------------
+
+    private static PendingIntent relockIntent(Context c) {
+        Intent i = new Intent(c, RelockReceiver.class).setAction(RelockReceiver.ACTION_TIMEOUT);
+        return PendingIntent.getBroadcast(c, 1, i,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** One alarm at the earliest window end. */
+    private static void scheduleRelock(Context c) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        long next = Long.MAX_VALUE;
+        for (Scope s : Scope.values()) {
+            if (isUnlocked(c, s)) next = Math.min(next, prefs(c).getLong(k(s, "elapsed"), 0));
+        }
+        PendingIntent pi = relockIntent(c);
+        if (next == Long.MAX_VALUE) {
+            am.cancel(pi);
+            return;
+        }
+        long at = Math.max(SystemClock.elapsedRealtime(), next);
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+        }
+    }
+
+    // ---- removal -----------------------------------------------------------------------------
+
+    /** Undoes everything and gives up device-owner status. Admin options only. */
+    static synchronized void releaseDeviceOwner(Context c) {
+        DevicePolicyManager dpm = dpm(c);
+        ComponentName admin = admin(c);
+        guardedNow = Collections.emptySet();
+        for (Scope s : Scope.values()) clearWindow(c, s);
+        step("unsuspend", () -> applySuspension(c, false));
+        step("end lockdown", () -> applyLockdown(c, false));
+        step("end restore session", () -> dpm.setLockTaskPackages(admin, new String[0]));
+        step("lockdown notice", () -> Notifier.cancelLockdown(c));
+        List<String> all = new ArrayList<>();
+        Collections.addAll(all, HARDENING);
+        Collections.addAll(all, APP_RULES);
+        Collections.addAll(all, SETTINGS_RULES);
+        for (String r : all) step("clear " + r, () -> dpm.clearUserRestriction(admin, r));
+        for (String p : protectedPackages(c)) {
+            step("unblock " + p, () -> dpm.setUninstallBlocked(admin, p, false));
+            step("release permissions " + p, () -> setGrantedPermissionsFixed(c, p, false));
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            step("user control", () ->
+                    dpm.setUserControlDisabledPackages(admin, Collections.emptyList()));
+        }
+        step("permit accessibility", () -> dpm.setPermittedAccessibilityServices(admin, null));
+        step("support message", () -> dpm.setShortSupportMessage(admin, null));
+        step("cancel alarm", () -> c.getSystemService(AlarmManager.class).cancel(relockIntent(c)));
+        step("cancel notification", () -> Notifier.cancel(c));
+        step("cancel job", () -> EnforceJob.cancel(c));
+        prefs(c).edit().clear().commit();
+        if (canWriteSecureSettings(c)) {
+            // Switch Settings Gate's own guard off, leave everything else as it is.
+            step("guard off", () -> {
+                List<String> parts = new ArrayList<>();
+                for (ComponentName cn : enabledAccessibility(c)) {
+                    if (!cn.equals(guardComponent(c))) parts.add(cn.flattenToString());
+                }
+                Settings.Secure.putString(c.getContentResolver(),
+                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, String.join(":", parts));
+            });
+        }
+        clearDeviceOwner(dpm, c.getPackageName());
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void clearDeviceOwner(DevicePolicyManager dpm, String pkg) {
+        dpm.clearDeviceOwnerApp(pkg);
+    }
+}

@@ -1,0 +1,221 @@
+# Settings Gate 2.1
+
+A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
+install approvals and adds a password lock on Settings:
+
+- **Settings guard.** An accessibility service closes Settings, Settings search and Samsung's Device
+  care and Modes and Routines the moment they open while locked. It starts during early boot, before
+  the phone is unlocked. Android 15 and later refuse to let a
+  device owner suspend Settings, so on those versions the guard is the lock. On Android 10–14
+  Settings is also suspended.
+- **Accessibility watchdog.** The guard and your blocker apps' accessibility services are switched
+  straight back on if anyone turns them off.
+- **Restart on pinning.** If anything is pinned while Settings is locked, if Settings shows up while
+  something is pinned, or if something is still pinned when an unlock ends, the phone restarts.
+  Pinning Settings is the usual way to beat accessibility-based blockers. Pinning is also switched
+  off at setup.
+- **Device-admin tripwire (2.1).** Android lets no app keep another app's device admin on, so if a
+  protected app's admin is switched off while Settings is locked, Settings Gate notes it on its main
+  screen and restarts the phone. Changes made during a Settings unlock are accepted.
+- **Protected apps.** Your blockers can't be uninstalled, force-stopped, have data cleared or have
+  their permissions revoked. Only they (and Android's own services) may switch on accessibility
+  services while Settings is locked.
+- **App installs behind the password.** No installs or updates (Play Store included), sideloading,
+  uninstalls or force stops until app installs are unlocked.
+
+The password unlocks **Settings** and **app installs and uninstalls** separately, each for 5–60
+minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
+Bluetooth, airplane mode, flashlight and so on) keep working while locked.
+
+## Family Link: pick one
+
+**Family Link and Settings Gate can't both be active on the same phone.** Family Link's supervision
+component makes itself the phone's *profile owner*, and Android allows a device owner or a profile
+owner on the main user, never both:
+
+- If Family Link is active, `dpm set-device-owner` fails with "the user already has a profile owner".
+- If Settings Gate is the device owner first, Family Link can't become profile owner, so signing in a
+  supervised account won't complete.
+
+Stop supervision (from the parent's Family Link app) or remove the supervised account first. Signing in
+afterwards with a normal Google account is fine.
+
+## One-time setup (needs a computer)
+
+**Every adb step comes before the password.** Setting the password switches USB debugging off.
+
+1. **Back up the phone.** The easiest route is a factory reset, skipping account sign-in during setup.
+2. **Remove every account and extra profile.** The device-owner command refuses if any account exists.
+   - Settings › Accounts and backup › Manage accounts: remove Google, Samsung and any others.
+   - Delete **Secure Folder** and turn off **Dual Messenger** if used (each counts as an extra user).
+   - Turn off **Auto Blocker** (Settings › Security and privacy › Auto Blocker); it blocks adb over USB.
+3. **Turn on USB debugging.** Settings › About phone › Software information › tap *Build number* 7 times,
+   then Settings › Developer options › USB debugging. Connect the phone and allow the computer.
+4. **Install, make it device owner, grant the permission, turn pinning off.** Install
+   [Android platform-tools](https://developer.android.com/tools/releases/platform-tools), then:
+
+   ```
+   adb shell dumpsys account          # must list no accounts
+   adb install SettingsGate.apk
+   adb shell dpm set-device-owner app.settingsgate/.AdminReceiver
+   adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS
+   adb shell settings put system lock_to_app_enabled 0
+   ```
+
+   Expected: `Success: Device owner set to package app.settingsgate`, then no output from the last two.
+   Settings Gate's setup screen shows these three steps as a checklist.
+5. **Sign back in** to Google, Samsung, etc., and make sure your blocker apps are installed with their
+   accessibility services and device admin switched on.
+6. **Set the password.** Open Settings Gate and tap *Set password*. Hand the phone to the person who will
+   hold the password. Settings locks, the guard switches itself on and USB debugging turns off.
+7. **Protect your blockers.** Admin options › *Protected apps*: one package name per line (the part
+   after `id=` in a Play Store link), then *Save protected apps*.
+
+Common `dpm` errors:
+
+| Error mentions | Fix |
+|---|---|
+| "already some accounts on the device" | An account is still there; check `adb shell dumpsys account`. Right after a restart Android reports this until it has finished booting: wait a minute and retry. |
+| "already several users" | Secure Folder, Dual Messenger, or another user still exists. |
+| "already has a profile owner" | Family Link supervision or a work profile is still active. |
+
+## Daily use
+
+- **Settings:** open Settings Gate, enter the password, pick 5/15/30/60 minutes, tap *Unlock Settings*,
+  then *Open Settings*.
+- **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
+  uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
+  and then.
+- A notification counts down and has a *Lock now* button, which locks both.
+- While locked, opening Settings (icon, shortcut, search, a quick-panel long-press or the gear, a link
+  from another app) shows it for a split second, then closes it with a short message.
+
+## Admin options (password)
+
+- **Protected apps.** Save while each app's accessibility service and device admin are on; those
+  services are kept on and those admins are watched.
+- **Closed while Settings is locked.** Default: `com.android.settings`,
+  `com.android.settings.intelligence`, `com.google.android.settings.intelligence`,
+  `com.samsung.android.lool`, `com.samsung.android.app.routines`. Packages that aren't installed are
+  ignored.
+- **Protections** (all on): Settings guard; restart on pinning; accessibility allow-list;
+  device-admin tripwire.
+- **Rules** (all on, each can be switched off):
+
+| Rule | Lifted while |
+|---|---|
+| No USB debugging or Developer options | never |
+| No safe mode (it would switch off accessibility apps) | never |
+| No factory reset from Settings | never |
+| No new users or guests | never |
+| No work profiles or Secure Folder | never |
+| No app clones (Android 14+) | never |
+| No Private space (Android 15+) | never |
+| No installing or updating apps, Play Store included | app installs unlocked |
+| No sideloading APKs | app installs unlocked |
+| No uninstalling apps | app installs unlocked |
+| No force stop, disable or clear data | app installs unlocked |
+| No changing date, time or time zone | Settings unlocked |
+| No changing default apps (Android 14+) | Settings unlocked |
+
+- **Change password**, **Remove device owner**.
+
+Settings Gate also stops itself from being force-stopped, having its data cleared, or being uninstalled.
+
+## How the password is stored
+
+- Never stored. Only a random 16-byte salt and a PBKDF2-HMAC-SHA256 hash are kept. The iteration count
+  is calibrated so one check takes about 0.8 s on the phone (minimum 200,000).
+- Kept in the app's private storage, excluded from cloud backup and device-to-device transfer. Reading it
+  needs root, and with USB debugging blocked there's no adb route either.
+- The password screens block screenshots and screen recording, and tell the keyboard not to learn
+  what's typed.
+- After 5 wrong attempts in a row there's a 1-minute lockout; each further wrong attempt doubles it
+  (2, 4, 8 … minutes, capped at 60).
+- If the password is lost, the only way back into Settings is a factory reset from recovery mode.
+
+## Limits
+
+- **Recovery-mode factory reset** (power + volume keys at boot) can't be blocked by any app. It wipes
+  the phone, which removes Settings Gate.
+- **Settings flashes before it closes.** Android draws it before the guard can act; in the tests it
+  closed 0.4–2.1 s after being drawn.
+- **Other apps' device admin can't be locked on** (Android removed that in 7.0). The guard closes the
+  screens that switch it off, Settings Gate blocks uninstalling, force-stopping and clearing
+  protected apps itself, and 2.1 restarts the phone if a protected admin goes off while locked. It
+  can't switch a blocker's admin back on.
+- **Pinning can't be forbidden outright**; Android gives device owners no switch for it. It's turned off
+  at setup and answered with a restart.
+- **Special access** (display over other apps, usage access, notification access) is held in app-ops,
+  which a device owner can't reset. Those switches are only inside Settings, so the guard protects them.
+- **During a Settings unlock, Settings is fully open** and the guard stands aside. Protected apps'
+  accessibility services are still switched back on, and the always-on rules still apply.
+- **Not tested on a physical Galaxy phone.** The tests ran on Google's Android 15, 16 and 17 emulators.
+  Samsung pop-up screens are closed with Back, which is unverified.
+
+## Updating the app
+
+Updates must be signed with the same key (`settingsgate-release.jks` in the signing-key zip). Unlock
+Settings and app installs, open the new APK, install it over the old one, then *Lock now*.
+
+Anyone with the signing key could build a version without the password check. **Give the key to the
+password holder, or delete it** if you never plan to update.
+
+## Removing it
+
+Admin options › **Remove device owner**. That unlocks everything, clears the rules, switches the guard
+off and gives up device ownership. Then uninstall Settings Gate like any other app.
+
+## Building from source
+
+Open the folder in Android Studio, or run `./gradlew assembleRelease` with a `keystore.properties` next
+to `settings.gradle`:
+
+```
+storeFile=settingsgate-release.jks
+storePassword=...
+keyAlias=settingsgate
+keyPassword=...
+```
+
+Package: `app.settingsgate` (v2.1) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+
+## Tests
+
+GitHub Actions (`.github/workflows/settings-gate.yml`, on the `settings-gate` branch only) builds the
+release APK with a throwaway CI signing key, runs the unit tests (PBKDF2 against RFC 7914 vectors), then
+runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand-ins: a "blocker" with an
+accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
+user would.
+
+Results for 2.0.1 (December 7–8, 2026). 2.1 adds only the device-admin tripwire; its test
+(`admin-tripwire` in `ci/e2e.sh`, using a test-only admin in the stand-in blocker) is ready but hasn't
+run, because pushes to this repository are currently blocked by a ruleset.
+
+| Area | Android 15 | Android 16 | Android 17 |
+|---|---|---|---|
+| 16 ways into Settings while locked (icon, search, Accessibility, Device admin, App info, special access, Developer options, date, users, Wi-Fi panel...) | closed | closed | closed |
+| Five launches 300 ms apart | closed | closed | closed |
+| Pin another app while locked | restarted | restarted | restarted |
+| Pin Settings, racing the guard (same calls as the recents Pin button) | restarted | restarted | restarted |
+| Guard starts during early boot | pass | pass | pass |
+| Settings opened right after a restart | closed 0.6 s after drawn | closed 2.1 s after drawn | not measured |
+| Guard or master switch turned off | back on | back on | back on |
+| All accessibility services cleared | guard and blocker back on | guard and blocker back on | guard back on (blocker not protected in that run) |
+| Protected blocker's service turned off | back on (0.4 s) | back on (0.1 s) | not tested |
+| Protected blocker's permissions policy-fixed | pass | pass | not tested |
+| Uninstall protected app from the screen | refused | refused | refused |
+| Install, sideload, uninstall while locked | refused | refused | refused |
+| Same with app installs unlocked | worked | worked | worked |
+| Quick panel Wi-Fi / Bluetooth / airplane | toggled | toggled | Bluetooth, airplane toggled (Wi-Fi state misread) |
+| Wrong-password lockout, Admin options gated | pass | pass | pass |
+| Unlock, 5-minute timer relock, restart ends unlock | pass | pass | pass (restart: not measured) |
+| Password set cuts adb (adb-lock scenario) | — | — | pass, ~2 s |
+| Remove device owner, then everything works again | pass | pass | pass |
+
+Android 15 and 16 passed every check. The last two Android 17 runs failed in the script's password
+typing before anything was locked, and the fix (in `ci/e2e.sh`) wasn't run because pushes to the
+`settings-gate` branch are now blocked by a repository rule. Not covered: Samsung's One UI, and the
+recents screen itself (the script makes the same two system calls as its Pin button).
+
+Results are force-pushed to the `settings-gate-ci-results` branch.
