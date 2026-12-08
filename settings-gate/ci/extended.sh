@@ -26,7 +26,7 @@ race_launch() {
     usage) echo "-a android.settings.USAGE_ACCESS_SETTINGS -d package:$BLOCKER" ;;
     unused|battery) echo "-a android.settings.APPLICATION_DETAILS_SETTINGS -d package:$BLOCKER" ;;
     a11y) echo "-a android.settings.ACCESSIBILITY_SETTINGS" ;;
-    admin) echo "-n 'com.android.settings/.Settings\$DeviceAdminSettingsActivity'" ;;
+    admin) echo "-n 'com.android.settings/.applications.specialaccess.deviceadmin.DeviceAdminAdd' --ecn android.app.extra.DEVICE_ADMIN '$BLOCKER/app.sgtest.BlockerAdmin'" ;;
   esac
 }
 race_on() { # 0 while the blocker still has it
@@ -59,6 +59,7 @@ find_learn() {
   done
   return 1
 }
+learn_fail() { cp "$DUMP" "$OUT/race-$1-learn.xml" 2> /dev/null; shot "race-$1-learn"; return 1; }
 # learn <target>: writes the attack path to $OUT/.path-<target> (lines: swipe | tap X Y | wait MS)
 learn() {
   local t="$1" p="$OUT/.path-$1" r n x y
@@ -67,44 +68,61 @@ learn() {
   case "$t" in
     overlay|usage)
       if ! r="$(find_learn class '.*' --checkable)"; then
-        r="$(find_learn any '(SG test blocker)' --up)" || return 1
+        r="$(find_learn any '(SG test blocker)' --up)" || { learn_fail "$t"; return 1; }
         set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done
         echo "tap $2 $3" >> "$p"; echo "wait 1200" >> "$p"
         sh_ input tap "$2" "$3" > /dev/null; sleep 2
-        r="$(find_learn class '.*' --checkable)" || return 1
+        r="$(find_learn class '.*' --checkable)" || { learn_fail "$t"; return 1; }
       fi
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done; echo "tap $2 $3" >> "$p" ;;
     unused)
-      r="$(find_learn any '(.*pause app activity if unused.*|.*manage app if unused.*|.*remove permissions.*)' --up)" || return 1
+      r="$(find_learn any '(.*pause app activity if unused.*|.*manage app if unused.*|.*remove permissions.*)' --up)" || { learn_fail "$t"; return 1; }
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done; echo "tap $2 $3" >> "$p" ;;
     battery)
-      r="$(find_learn any '(app battery usage|battery.*)' --up)" || return 1
+      r="$(find_learn any '(app battery usage|battery.*)' --up)" || { learn_fail "$t"; return 1; }
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done
       echo "tap $2 $3" >> "$p"; echo "wait 1200" >> "$p"
       sh_ input tap "$2" "$3" > /dev/null; sleep 2
-      r="$(find_learn any '(optimi[sz]ed.*)' --up)" || return 1
+      r="$(find_learn any '(optimi[sz]ed.*)' --up)" || { learn_fail "$t"; return 1; }
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done; echo "tap $2 $3" >> "$p" ;;
     a11y)
-      r="$(find_learn any '(SG test blocker)' --up)" || return 1
+      r="$(find_learn any '(SG test blocker)' --up)" || { learn_fail "$t"; return 1; }
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done
       echo "tap $2 $3" >> "$p"; echo "wait 1200" >> "$p"
       sh_ input tap "$2" "$3" > /dev/null; sleep 2
-      r="$(find_learn class '.*' --checkable)" || return 1
+      r="$(find_learn class '.*' --checkable)" || { learn_fail "$t"; return 1; }
       set -- $r; echo "tap $2 $3" >> "$p"; echo "wait 800" >> "$p"
       sh_ input tap "$2" "$3" > /dev/null; sleep 1.5
-      dump && hit="$(find_node any '(stop|turn off|ok|stop .*)' --clickable)" || { back; return 1; }
+      dump && hit="$(find_node any '(stop|turn off|ok|stop .*)' --clickable)" || { learn_fail "$t"; back; return 1; }
       set -- $hit; echo "tap $1 $2" >> "$p"
       tap_node any '(cancel)' --clickable > /dev/null || back ;;
     admin)
-      r="$(find_learn any '(SG test blocker)' --up)" || return 1
-      set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done
-      echo "tap $2 $3" >> "$p"; echo "wait 1200" >> "$p"
-      sh_ input tap "$2" "$3" > /dev/null; sleep 2
-      r="$(find_learn any '(deactivate.*|turn off.*)' --clickable)" || return 1
+      r="$(find_learn any '(deactivate.*|turn off.*)' --clickable)" || { learn_fail "$t"; return 1; }
       set -- $r; for _ in $(seq 1 "$1"); do echo swipe >> "$p"; done; echo "tap $2 $3" >> "$p" ;;
   esac
   home
   [ -s "$p" ]
+}
+# verify <target>: with Settings unlocked, play the learned path slowly; it must switch the thing
+# off (the accessibility watchdog switches the service straight back on, so that one is read
+# from the log). Then put it back.
+verify() {
+  local t="$1" line ok=1
+  sh_ logcat -c > /dev/null 2>&1
+  home; sh_ "am start $(race_launch "$t")" > /dev/null; sleep 3
+  while read -r line; do
+    set -- $line
+    case "$1" in
+      swipe) sh_ "$SLOW_SWIPE" > /dev/null; sleep 1 ;;
+      tap) sh_ input tap "$2" "$3" > /dev/null; sleep 1.5 ;;
+      wait) sleep 1 ;;
+    esac
+  done < "$OUT/.path-$t"
+  sleep 2
+  if [ "$t" = a11y ]; then timeout 10 adb logcat -d -s SettingsGate:W 2> /dev/null | grep -q "re-enabled accessibility services" && ok=0
+  else race_on "$t" || ok=0; fi
+  race_fix "$t"; sleep 1; home
+  return $ok
 }
 # race_script <target> <mode>: mode = a delay in ms (blind first tap) or "react" (tap the moment
 # Settings has focus). Each later step waits as learned; slow swipes match the learning ones.
@@ -130,7 +148,7 @@ race_script() {
 }
 race_target() {
   local t="$1" rounds="$2" won=0 lost=0 bad="" mode up f n=0 ld
-  if ! learn "$t"; then result "race-$t" INFO "couldn't learn this page on this image ($(focus))"; cp "$DUMP" "$OUT/race-$t-learn.xml" 2> /dev/null; return; fi
+  if ! learn "$t"; then [ -f "$OUT/race-path-$t-unverified.txt" ] || result "race-$t" INFO "couldn't learn this page on this image (see race-$t-learn.xml)"; return; fi
   for mode in $rounds; do
     n=$((n + 1))
     race_on "$t" || race_fix "$t"
@@ -163,7 +181,11 @@ race_target() {
   else result "race-$t" PASS "the guard won $lost of $n rounds; each of the $won races it lost ended in a lockdown$( [ "$t" = admin ] && echo ' and a restart')"; fi
 }
 unlock_settings
-for t in overlay usage unused battery a11y admin; do learn "$t" > /dev/null 2>&1 || rm -f "$OUT/.path-$t"; done
+for t in overlay usage unused battery a11y admin; do
+  if learn "$t" > /dev/null 2>&1; then
+    verify "$t" || { mv "$OUT/.path-$t" "$OUT/race-path-$t-unverified.txt"; result "race-$t" INFO "the learned taps didn't switch it off even with Settings unlocked; not raced"; }
+  else rm -f "$OUT/.path-$t"; fi
+done
 # (learned once while unlocked; race_target re-learns too, so unlock covers both)
 for t in overlay usage unused battery a11y admin; do
   [ -s "$OUT/.path-$t" ] && cp "$OUT/.path-$t" "$OUT/race-path-$t.txt"
@@ -241,13 +263,14 @@ home
 # active admin). App installs must be unlocked for anything to be paused at all.
 # ============================================================================================
 say "E3: paused protected app without a device admin"
-unlock_apps
-sh_ pm install /data/local/tmp/sideload.apk > /dev/null
+for _ in 1 2 3; do unlock_apps; restrictions; has_restriction no_install_apps || break; sleep 3; done
+IO="$(sh_ pm install /data/local/tmp/sideload.apk | tail -1)"
+installed "$SIDELOAD" || result sideload-install INFO "couldn't install the second test app: $IO"
 protect_two() {
   enter_password "$PW" admin
   for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
-  focus | grep -q AdminActivity || return 1
-  tap_node id "$PKG:id/protectedList" || return 1
+  focus | grep -q AdminActivity || { echo "Admin options didn't open ($(focus))"; return 1; }
+  tap_node id "$PKG:id/protectedList" || { cp "$DUMP" "$OUT/protect-two.xml"; echo "list not found"; return 1; }
   sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 60)) > /dev/null
   sh_ input text "$BLOCKER,$SIDELOAD" > /dev/null; sleep 0.5
   tap_scroll id "$PKG:id/saveProtected" || return 1
@@ -257,7 +280,7 @@ protect_two() {
 }
 ST="$(protect_two)"; home
 if echo "$ST" | grep -q "not paused $SIDELOAD"; then result protect-adminless PASS "the app without a device admin is protected and expected not paused"
-else result protect-adminless FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
+else result protect-adminless FAIL "$(echo "$ST" | cut -c1-200)"; fi
 sh_ logcat -c > /dev/null 2>&1
 PSO="$(sh_ pm suspend "$SIDELOAD" | tail -1)"
 if [ "$(suspended_state "$SIDELOAD")" != true ]; then
@@ -294,7 +317,13 @@ lock_all
 # E4. Daily limits: anyone can make them stricter; raising or removing one needs the password.
 # ============================================================================================
 say "E4: daily limits"
-LIM_APP="$LD_APP"
+# A different app from the one whose pause marks a lockdown (LD_APP).
+LIM_APP=""
+for p in com.google.android.youtube com.google.android.apps.photos com.google.android.apps.maps com.google.android.gm com.google.android.calculator com.android.calculator2 com.google.android.deskclock com.google.android.contacts com.android.chrome; do
+  [ "$p" = "$LD_APP" ] && continue
+  sh_ cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$p" | tail -1 | grep -q "^$p/" && { LIM_APP="$p"; break; }
+done
+result limits-app INFO "limiting ${LIM_APP:-nothing} (the lockdown check watches ${LD_APP:-nothing})"
 open_limits() { # admin|user
   if [ "$1" = admin ]; then
     enter_password "$PW" admin
