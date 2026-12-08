@@ -125,7 +125,7 @@ public class RestoreActivity extends Activity {
         list.removeAllViews();
         for (String item : missing) {
             Button b = new Button(this);
-            b.setText("Switch on: " + item);
+            b.setText("Switch on: " + Gate.itemLabel(item) + " (" + Gate.itemPackage(item) + ")");
             b.setAllCaps(false);
             b.setOnClickListener(v -> open(intentFor(item)));
             list.addView(b);
@@ -185,6 +185,15 @@ public class RestoreActivity extends Activity {
         }
         if (item.startsWith("accessibility service ")) {
             return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        }
+        if (item.startsWith("exact alarms ") && Build.VERSION.SDK_INT >= 31) {
+            return new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + last));
+        }
+        if (item.startsWith("modify system settings ")) {
+            return new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + last));
+        }
+        if (item.startsWith("keeps permissions if unused ")) {
+            return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + last));
         }
         if (item.startsWith("unrestricted battery ")) {
             return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + last));
