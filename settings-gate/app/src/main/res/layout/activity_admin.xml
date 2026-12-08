@@ -86,7 +86,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="One package name per line. Defaults: Settings, the two Settings-search apps, and Samsung's Device care and Modes and Routines (ignored if not installed)." />
+            android:text="One package name per line. Defaults: Settings, the two Settings-search apps, Samsung's Device care and Modes and Routines, and Digital Wellbeing (Google's and Samsung's), which can pause apps. Apps that aren't installed are ignored." />
 
         <EditText
             android:id="@+id/packages"
@@ -155,6 +155,40 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
+
+        <!-- Reset protection -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Reset protection"
+            android:textAppearance="?android:attr/textAppearanceMedium" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="A reset from recovery mode is the one reset Settings Gate can't block. With reset protection on, the phone can only be set up again after such a reset by signing in to one of these Google accounts. Enter the password holder's Google account ID (a long number, see the guide), one per line. Leave it empty to switch reset protection off." />
+
+        <EditText
+            android:id="@+id/frpAccounts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="top"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textNoSuggestions"
+            android:minLines="1"
+            android:typeface="monospace" />
+
+        <TextView
+            android:id="@+id/frpStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/saveFrp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Save reset protection" />
 
         <!-- Password -->
         <TextView

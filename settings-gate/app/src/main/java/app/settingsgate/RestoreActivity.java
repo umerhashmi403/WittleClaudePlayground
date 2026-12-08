@@ -5,6 +5,7 @@ import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -127,7 +128,7 @@ public class RestoreActivity extends Activity {
             Button b = new Button(this);
             b.setText("Switch on: " + Gate.itemLabel(item) + " (" + Gate.itemPackage(item) + ")");
             b.setAllCaps(false);
-            b.setOnClickListener(v -> open(intentFor(item)));
+            b.setOnClickListener(v -> open(intentFor(this, item)));
             list.addView(b);
         }
     }
@@ -159,6 +160,18 @@ public class RestoreActivity extends Activity {
             } catch (RuntimeException ignored) {
             }
         }
+    }
+
+    /** Where an item is switched back on; a paused app is unpaused in Digital Wellbeing. */
+    static Intent intentFor(Context c, String item) {
+        if (item.startsWith("not paused ")) {
+            for (String w : Gate.WELLBEING) {
+                Intent i = c.getPackageManager().getLaunchIntentForPackage(w);
+                if (i != null) return i;
+            }
+            return new Intent(Settings.ACTION_SETTINGS); // Digital Wellbeing is listed there
+        }
+        return intentFor(item);
     }
 
     /** The Settings page where an item is switched back on. */

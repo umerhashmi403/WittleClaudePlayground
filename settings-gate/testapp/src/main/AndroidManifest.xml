@@ -32,5 +32,11 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+        <!-- Lets this app act as the installer of the other test app, so it can be archived. -->
+        <receiver android:name=".Unarchiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.UNARCHIVE_PACKAGE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

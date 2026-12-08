@@ -133,6 +133,43 @@ public class AdminActivity extends Activity {
         addRules(findViewById(R.id.appRules), Gate.APP_RULES);
         addRules(findViewById(R.id.settingsRules), Gate.SETTINGS_RULES);
 
+        // Reset protection
+        EditText frp = findViewById(R.id.frpAccounts);
+        frp.setText(String.join("\n", Gate.resetProtectionAccounts(this)));
+        showResetProtection();
+        findViewById(R.id.saveFrp).setOnClickListener(v -> {
+            if (!Gate.resetProtectionSupported(this)) {
+                toast("This phone doesn't let apps set reset protection.");
+                return;
+            }
+            List<String> ids = new ArrayList<>();
+            for (String part : frp.getText().toString().split("[\\s,;]+")) {
+                if (part.isEmpty()) continue;
+                if (!Gate.ACCOUNT_ID.matcher(part).matches()) {
+                    toast("Not a Google account ID: " + part + ". It's a long number (see the guide).");
+                    return;
+                }
+                if (!ids.contains(part)) ids.add(part);
+            }
+            if (ids.isEmpty()) {
+                saveResetProtection(ids);
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Switch reset protection on?")
+                    .setMessage("After a recovery-mode reset, the phone can only be set up again "
+                            + "by signing in to one of these Google accounts. If they're lost, the "
+                            + "phone stays unusable until the manufacturer unlocks it.\n\n"
+                            + "Check first:\n"
+                            + "\u2022 OEM unlocking is off in Developer options (if it's on, reset "
+                            + "protection does nothing).\n"
+                            + "\u2022 The account ID is right. An account made in the last 3 days "
+                            + "may not count yet.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Switch on", (d, w) -> saveResetProtection(ids))
+                    .show();
+        });
+
         // Change password
         EditText pw1 = findViewById(R.id.newPw1);
         EditText pw2 = findViewById(R.id.newPw2);
@@ -189,6 +226,24 @@ public class AdminActivity extends Activity {
                             .show();
                 })
                 .show());
+    }
+
+    private void saveResetProtection(List<String> ids) {
+        String err = Gate.setResetProtection(this, ids);
+        if (err != null) toast(err);
+        else toast(ids.isEmpty() ? "Reset protection is off." : "Reset protection is on.");
+        ((EditText) findViewById(R.id.frpAccounts)).setText(String.join("\n", Gate.resetProtectionAccounts(this)));
+        showResetProtection();
+    }
+
+    private void showResetProtection() {
+        TextView st = findViewById(R.id.frpStatus);
+        if (!Gate.resetProtectionSupported(this)) {
+            st.setText("Not available on this phone.");
+            return;
+        }
+        int n = Gate.resetProtectionAccounts(this).size();
+        st.setText(n == 0 ? "Off." : "On for " + n + (n == 1 ? " account." : " accounts."));
     }
 
     private void addOption(LinearLayout box, String opt, String label) {

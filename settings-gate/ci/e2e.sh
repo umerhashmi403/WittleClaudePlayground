@@ -319,10 +319,10 @@ else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
 WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
 MISS=""
-for w in "accessibility service" "device admin" "display over other apps" "usage access" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
+for w in "accessibility service" "device admin" "display over other apps" "usage access" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
   echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
 done
-if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, unrestricted battery, keep permissions if unused, runtime permissions"
+if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
 else result watch-list FAIL "missing from the watched list: $MISS"; fi
 pick_ld_app
 
@@ -362,6 +362,24 @@ home
 for i in 1 2 3 4 5; do sh_ am start -a android.settings.SETTINGS > /dev/null; sleep 0.3; done
 sleep 2.5; F="$(focus)"
 if is_settingsish "$F"; then result rapid-reentry FAIL "Settings stayed open: $F"; else result rapid-reentry PASS "closed every time; now $F"; fi
+home
+
+# Digital Wellbeing (Focus mode, app timers) is guarded too: it can pause the blocker.
+DW_SEEN=0
+for DW in com.google.android.apps.wellbeing com.samsung.android.forest; do
+  installed "$DW" || continue
+  DW_SEEN=1; DW_OPENED=""
+  for A in $(sh_ dumpsys package "$DW" | grep -oE "$DW/[A-Za-z0-9_.\$]+" | sort -u | head -25); do
+    home
+    sh_ am start -W -n "$A" 2>&1 | grep -q "Status: ok" || continue
+    DW_OPENED="$A"; sleep 2.5; F="$(focus)"; shot "wellbeing"
+    if echo "$F" | grep -q "$DW/"; then result guard-wellbeing FAIL "Digital Wellbeing stayed open: $F"
+    else result guard-wellbeing PASS "$A closed ($F)"; fi
+    break
+  done
+  [ -z "$DW_OPENED" ] && result guard-wellbeing INFO "$DW is installed but none of its screens can be opened from adb"
+done
+[ "$DW_SEEN" = 0 ] && result guard-wellbeing INFO "no Digital Wellbeing on this image"
 home
 
 # ---- 2. quick panel ---------------------------------------------------------------------------
@@ -456,6 +474,22 @@ expect_lockdown() { # name what-to-undo what-to-redo
 }
 expect_lockdown expect-battery "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
 expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow" "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
+
+# The blocker paused: Digital Wellbeing's Focus mode and app timers, and the launcher's Pause app,
+# suspend an app the same way `pm suspend` does (it can't open its screens).
+PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
+LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
+if [ "$LD" = 1 ]; then
+  open_app; sleep 1; shot lockdown-paused
+  if dump && grep -qi "not paused" "$DUMP"; then result expect-not-paused PASS "pausing the blocker started the lockdown; the main screen names it"
+  else result expect-not-paused PASS "pausing the blocker started the lockdown (the label wasn't on screen)"; fi
+else
+  result expect-not-paused FAIL "no lockdown within 15 s of pausing the blocker (pm: $PSO; suspended=$(suspended_state "$BLOCKER"))"
+fi
+sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4
+release_lockdown
+if in_lockdown; then result expect-not-paused-release FAIL "still locked down after unpausing and releasing"
+else result expect-not-paused-release PASS "unpaused, then released with the password"; fi
 
 # Overlay permission revoked (as if someone won the race on that toggle) while a call is going on.
 call_state() { sh_ dumpsys telephony.registry | grep -m1 -oE 'mCallState=[0-9]' | cut -d= -f2; }
@@ -552,6 +586,62 @@ enter_password "$PW" unlockApps; sleep 3
 OUTU="$(sh_ pm uninstall "$SIDELOAD")"
 if installed "$SIDELOAD"; then result uninstall-while-apps-unlocked FAIL "$OUTU"; else result uninstall-while-apps-unlocked PASS "$OUTU"; fi
 open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+
+# ---- 4b. archiving (Android 15+) ---------------------------------------------------------------
+# Archiving removes an app's code but keeps its icon and data. Android only archives an app whose
+# installer can restore it, so each test app is made the other's installer.
+adb push "$BLOCKER_APK" /data/local/tmp/blocker.apk > /dev/null; sh_ chmod 644 /data/local/tmp/blocker.apk
+enter_password "$PW" unlockApps; sleep 3
+sh_ pm install /data/local/tmp/sideload.apk > /dev/null
+R1="$(sh_ pm install -t -r -i "$SIDELOAD" /data/local/tmp/blocker.apk | tail -1)"
+R2="$(sh_ pm install -r -i "$BLOCKER" /data/local/tmp/sideload.apk | tail -1)"
+sleep 4
+if in_lockdown; then result update-protected-app FAIL "updating the protected blocker started a lockdown ($R1)"; release_lockdown; enter_password "$PW" unlockApps; sleep 3
+else result update-protected-app PASS "the protected blocker updated without a lockdown ($R1)"; fi
+A1="$(sh_ pm archive "$SIDELOAD" | tail -1)"; sleep 3
+if installed "$SIDELOAD"; then CTRL=0; result archive-control INFO "an unprotected app didn't archive either, so archiving isn't testable here: $A1 (installers: $R1 / $R2)"
+else CTRL=1; result archive-control PASS "an unprotected app archived with uninstalls unlocked ($A1)"; fi
+A2="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
+if ! installed "$BLOCKER"; then
+  result archive-protected FAIL "the protected blocker was archived while uninstalls were unlocked: $A2"
+  sh_ pm install -t -r /data/local/tmp/blocker.apk > /dev/null; sleep 3
+elif [ "$CTRL" = 1 ]; then result archive-protected PASS "refused while uninstalls were unlocked: $A2"
+else result archive-protected INFO "not archived ($A2)"; fi
+sh_ pm uninstall "$SIDELOAD" > /dev/null
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+A3="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
+if installed "$BLOCKER"; then result archive-protected-locked PASS "refused with everything locked: $A3"
+else result archive-protected-locked FAIL "archived with everything locked: $A3"; fi
+if in_lockdown; then release_lockdown; fi
+
+# ---- 4c. reset protection ------------------------------------------------------------------------
+frp_status() { node_attr id "$PKG:id/frpStatus" | grep -o "text='[^']*'" | head -1; }
+enter_password "$PW" admin
+for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
+if focus | grep -q AdminActivity; then
+  tap_scroll id "$PKG:id/frpAccounts" > /dev/null
+  sh_ input text 123456789012345678901 > /dev/null; sleep 0.5
+  tap_scroll id "$PKG:id/saveFrp" > /dev/null; sleep 1.5
+  dump && cp "$DUMP" "$OUT/frp-dialog.xml"
+  tap_node any '(switch on)' --clickable > /dev/null; sleep 2
+  FS="$(frp_status)"; shot frp-on
+  FD="$(sh_ dumpsys device_policy | grep -iE -m2 'factoryresetprotection|frp' | tr -s ' ' | cut -c1-120 | paste -sd' ')"
+  case "$FS" in
+    *"On for 1"*) result reset-protection-on PASS "status $FS; policy dump: ${FD:-nothing}" ;;
+    *"Not available"*) result reset-protection-on INFO "this emulator can't keep reset protection: $FS" ;;
+    *) result reset-protection-on FAIL "status ${FS:-not found}; policy dump: ${FD:-nothing}" ;;
+  esac
+  case "$FS" in *"On for"*)
+    tap_scroll id "$PKG:id/frpAccounts" > /dev/null
+    sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 30)) > /dev/null
+    tap_scroll id "$PKG:id/saveFrp" > /dev/null; sleep 2
+    FS2="$(frp_status)"
+    if echo "$FS2" | grep -q "Off"; then result reset-protection-off PASS "switched off again: $FS2"; else result reset-protection-off FAIL "${FS2:-status not found}"; fi ;;
+  esac
+else
+  result reset-protection-on FAIL "Admin options didn't open ($(focus))"
+fi
+home
 
 # ---- 5. pinning Settings (enable pinning, pin Settings from recents) --------------------------
 sh_ settings put system lock_to_app_enabled 1 > /dev/null   # as if the App pinning switch had been reached
