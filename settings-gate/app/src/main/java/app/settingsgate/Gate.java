@@ -49,7 +49,7 @@ final class Gate {
 
     /**
      * Paused (where Android allows it) while SETTINGS is locked. Since 2.8 nothing closes them:
-     * Android 15 and later refuse to pause Settings and Settings search, so those stay usable.
+     * Android 15 and later refuse to pause Settings itself, so it stays usable.
      * Settings search is its own app on stock Android;
      * Samsung keeps battery/background limits in Device care and automations in Modes and
      * Routines; Digital Wellbeing (Google's and Samsung's) can pause apps with Focus mode and
@@ -672,15 +672,15 @@ final class Gate {
             ComponentName cn = ComponentName.unflattenFromString(s);
             if (cn != null && isInstalled(c, cn.getPackageName())) wanted.add(cn);
         }
-        // Watched services that are off right now (switched off, or the master switch is off).
+        // Watched services switched off right now. The master value (accessibility_enabled) doesn't
+        // count: Android itself writes 0 while services are still binding, as after every restart,
+        // and no screen lets a person change it. It's still put back to 1 below.
         Set<String> tampered = new LinkedHashSet<>();
         if (!isUnlocked(c, Scope.SETTINGS)) {
-            boolean masterOn = Settings.Secure.getInt(c.getContentResolver(),
-                    Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
             Set<String> req = required(c);
             for (ComponentName cn : wanted) {
                 String item = a11yItem(cn);
-                if (req.contains(item) && (!masterOn || !enabled.contains(cn))) tampered.add(item);
+                if (req.contains(item) && !enabled.contains(cn)) tampered.add(item);
             }
         }
         List<ComponentName> merged = new ArrayList<>(enabled);
@@ -885,12 +885,10 @@ final class Gate {
         List<String> prot = new ArrayList<>();
         for (String p : pkgs) if (isInstalled(c, p)) prot.add(p);
         ContentResolver cr = c.getContentResolver();
-        boolean a11yOn = Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
-        if (a11yOn) {
-            for (ComponentName cn : enabledAccessibility(c)) {
-                if (cn.equals(guardComponent(c)) || prot.contains(cn.getPackageName())) {
-                    out.add(a11yItem(cn));
-                }
+        // The enabled list only: Android sets the master value to 0 while services bind (see above).
+        for (ComponentName cn : enabledAccessibility(c)) {
+            if (cn.equals(guardComponent(c)) || prot.contains(cn.getPackageName())) {
+                out.add(a11yItem(cn));
             }
         }
         for (String a : activeAdminsOf(c, prot)) {

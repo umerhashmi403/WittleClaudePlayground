@@ -6,8 +6,9 @@ install approvals and punishes tampering with your blocker apps:
 - **Settings stays usable (2.8).** Settings Gate no longer closes Settings. Keeping Settings closed is
   left to your other blockers (StayFocused, AppLock); Settings Gate punishes what's done in it. While
   Settings is locked, switching off anything a protected app is expected to keep starts the lockdown
-  below. A short list of apps (Digital Wellbeing, Samsung's Device care and Modes and Routines) is
-  paused while locked where Android allows it; Android 15 and later refuse to pause Settings itself.
+  below. A short list of apps (Digital Wellbeing, Samsung's Device care and Modes and Routines, Settings
+  search where it's a separate app) is paused while locked where Android allows it; Android 15 and
+  later refuse to pause Settings itself.
 - **Watchdog.** Settings Gate's accessibility service checks the protected apps every 3 seconds and on
   every screen change, runs daily limits, and switches its own and your blockers' accessibility
   services straight back on if anyone turns them off. It starts during early boot, before the phone
@@ -125,9 +126,9 @@ Common `dpm` errors:
 - **Paused while Settings is locked** (paused where Android allows it, never closed). Default: `com.android.settings`,
   `com.android.settings.intelligence`, `com.google.android.settings.intelligence`,
   `com.samsung.android.lool`, `com.samsung.android.app.routines`, `com.google.android.apps.wellbeing`,
-  `com.samsung.android.forest`. Packages that aren't installed are ignored. Android 15 and later refuse
-  Settings and Settings search, so they stay usable; on Android 14 and older Settings is paused too
-  (remove it from the list to keep it usable). Updating from 2.5 adds the two Digital Wellbeing
+  `com.samsung.android.forest`. Packages that aren't installed are ignored. Android 15 and later refuse to
+  pause Settings itself, so it stays usable; on Android 14 and older it's paused too (remove it from
+  the list to keep it usable). Settings search is paused where it's a separate app. Updating from 2.5 adds the two Digital Wellbeing
   packages to a saved list once.
 - **Reset protection.** Google account IDs, one per line; empty switches it off. To find an ID, the
   password holder opens Google's [People API `people.get` page](https://developers.google.com/people/api/rest/v1/people/get),
