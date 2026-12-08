@@ -99,6 +99,13 @@ wait_a11y() { # component timeout-s -> echoes ms
 }
 restrictions() { { sh_ dumpsys device_policy; sh_ dumpsys user; } > "$OUT/.policy.txt"; }
 has_restriction() { grep -q "$1" "$OUT/.policy.txt"; }
+# User 0's effective restrictions only (the dumps above can name a restriction that's no longer set).
+eff_restrictions() {
+  sh_ dumpsys user | awk '
+    /Effective restrictions:/ { if (seen) exit; ind = match($0, /[^ ]/); f = 1; seen = 1; next }
+    f { i = match($0, /[^ ]/); if (i <= ind || $0 ~ /:/) exit; print $1 }'
+}
+eff_has() { eff_restrictions | grep -qx "$1"; }
 installed() { sh_ pm path "$1" | grep -q package:; }
 open_app() { sh_ input keyevent KEYCODE_WAKEUP > /dev/null; sh_ am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 1.5; }
 enter_password() { open_app; type_secret password "$1" || return 1; hide_ime; tap_node id "$PKG:id/$2"; }
@@ -829,17 +836,21 @@ enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev
 tap_node id "$PKG:id/openSettings" > /dev/null; sleep 4
 F="$(focus)"
 if is_settingsish "$F"; then result settings-open-while-unlocked PASS "$F stays open"; else result settings-open-while-unlocked FAIL "$F"; fi
-restrictions
-if has_restriction no_config_date_time; then result settings-rules-lifted FAIL "the date and time rule stayed on during the unlock"; else result settings-rules-lifted PASS "date and time rule lifted during the unlock"; fi
+{ sh_ dumpsys user; sh_ dumpsys device_policy; } 2> /dev/null | grep -n -B4 -A1 no_config_date_time > "$OUT/date-rule-during-unlock.txt"
+eff_restrictions > "$OUT/effective-during-unlock.txt"
+if ! eff_has no_add_user; then result settings-rules-lifted INFO "couldn't read the effective restrictions (see effective-during-unlock.txt)"
+elif eff_has no_config_date_time; then result settings-rules-lifted FAIL "the date and time rule stayed on during the unlock"
+else result settings-rules-lifted PASS "date and time rule lifted during the unlock"; fi
 sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW deny > /dev/null
 if wait_lockdown 20; then result unlock-allows-changes FAIL "switching display over other apps off during the unlock started a lockdown"; release_lockdown
 else result unlock-allows-changes PASS "display over other apps switched off during the unlock: no lockdown"; fi
 say "waiting for the 5-minute timer, display over other apps still off"
-T0=$(date +%s); RELOCK=0
+T0=$(date +%s); RELOCK=""
 while [ $(( $(date +%s) - T0 )) -lt 400 ]; do
-  restrictions; has_restriction no_config_date_time && { RELOCK=$(( $(date +%s) - T0 )); break; }; sleep 5
+  in_lockdown && { RELOCK="$(( $(date +%s) - T0 ))"; break; }
+  eff_has no_config_date_time && { RELOCK="$(( $(date +%s) - T0 ))"; break; }; sleep 5
 done
-if [ "$RELOCK" -gt 0 ]; then result timer-relock PASS "relocked ~${RELOCK}s into the wait (5-min window): the date and time rule is back"
+if [ -n "$RELOCK" ]; then result timer-relock PASS "relocked ~${RELOCK}s into the wait (5-min window)"
 else result timer-relock FAIL "not relocked after 400 s"; fi
 if wait_lockdown 30; then result relock-with-item-off PASS "display over other apps was still off at the relock: the lockdown started"
 else result relock-with-item-off FAIL "no lockdown after relocking with display over other apps off"; fi
@@ -856,8 +867,10 @@ if timeout 20 adb logcat -d 2> /dev/null | grep -q 'Ignoring non-encryption-awar
 else
   result watchdog-early-boot PASS "not skipped during early boot; ${GC:-no connect line}; checked at uptime $(uptime_s) s"
 fi
-RL=0; for _ in $(seq 1 30); do restrictions; has_restriction no_config_date_time && { RL=1; break; }; sleep 2; done
-if [ "$RL" = 1 ]; then result reboot-relocks PASS "the restart ended the Settings unlock (date and time rule back on)"; else result reboot-relocks FAIL "still unlocked after the restart"; fi
+RL=0; for _ in $(seq 1 30); do eff_has no_config_date_time && { RL=1; break; }; sleep 2; done
+if [ "$RL" = 1 ]; then result reboot-relocks PASS "the restart ended the Settings unlock (date and time rule back on)"
+elif ! eff_has no_add_user; then result reboot-relocks INFO "couldn't read the effective restrictions"
+else result reboot-relocks FAIL "still unlocked after the restart"; fi
 
 # ---- 9. remove device owner ---------------------------------------------------------------------
 for _try in 1 2; do

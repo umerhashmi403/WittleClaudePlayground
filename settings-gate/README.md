@@ -1,20 +1,20 @@
-# Settings Gate 2.7
+# Settings Gate 2.8
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
-install approvals and adds a password lock on Settings:
+install approvals and punishes tampering with your blocker apps:
 
-- **Settings guard.** An accessibility service closes Settings, Settings search, Samsung's Device
-  care and Modes and Routines, and Digital Wellbeing (2.6) the moment they open while locked. It looks
-  again a few seconds later in case a slow-starting screen survived. It starts during early boot, before
-  the phone is unlocked. Android 15 and later refuse to let a
-  device owner suspend Settings, so on those versions the guard is the lock. On Android 10–14
-  Settings is also suspended.
-- **Accessibility watchdog.** The guard and your blocker apps' accessibility services are switched
-  straight back on if anyone turns them off.
-- **Restart on pinning.** If anything is pinned while Settings is locked, if Settings shows up while
-  something is pinned, or if something is still pinned when an unlock ends, the phone restarts.
-  Pinning Settings is the usual way to beat accessibility-based blockers. Pinning is also switched
-  off at setup.
+- **Settings stays usable (2.8).** Settings Gate no longer closes Settings. Keeping Settings closed is
+  left to your other blockers (StayFocused, AppLock); Settings Gate punishes what's done in it. While
+  Settings is locked, switching off anything a protected app is expected to keep starts the lockdown
+  below. A short list of apps (Digital Wellbeing, Samsung's Device care and Modes and Routines) is
+  paused while locked where Android allows it; Android 15 and later refuse to pause Settings itself.
+- **Watchdog.** Settings Gate's accessibility service checks the protected apps every 3 seconds and on
+  every screen change, runs daily limits, and switches its own and your blockers' accessibility
+  services straight back on if anyone turns them off. It starts during early boot, before the phone
+  is unlocked.
+- **Restart on pinning.** If anything is pinned while Settings is locked, or something is still pinned
+  when an unlock ends, the phone restarts. Pinning Settings is the usual way to beat
+  accessibility-based blockers like StayFocused and AppLock. Pinning is also switched off at setup.
 - **Device-admin tripwire (2.1).** Android lets no app keep another app's device admin on, so if a
   protected app's admin is switched off while Settings is locked, Settings Gate notes it on its main
   screen and restarts the phone. Changes made during a Settings unlock are accepted.
@@ -24,13 +24,15 @@ install approvals and adds a password lock on Settings:
   service, device admin, notification access, display over other apps, usage access, alarms &
   reminders, modify system settings, *not paused* (2.6: Focus mode, app timers, Pause app),
   *Battery: Unrestricted*, *Pause app activity / remove permissions if unused: off*, and runtime
-  permissions (which Settings Gate grants and locks on itself).
+  permissions (which Settings Gate grants and locks on itself). See *What Settings Gate can watch*
+  below.
 - **Tamper lockdown (2.2).** If anything expected stays off for 8 seconds while Settings is locked
   (2.6: an app update briefly looks like tampering), every other app is
   paused, calls and texts are blocked (emergency calls still work), and a call in progress is ended,
   until it's back on. It survives restarts.
 - **Restore session (2.3).** During a lockdown, *Restore permissions* opens a session pinned by the
-  device owner where only Settings, the protected apps and Digital Wellbeing can be used. The moment everything expected
+  device owner where only Settings, the protected apps and Digital Wellbeing can be used. It's how a
+  lockdown ends without the password. The moment everything expected
   is back on, the lockdown ends and the phone restarts. No password needed; no time limit. Only they (and Android's own services) may switch on accessibility
   services while Settings is locked.
 - **Reset protection (2.6, optional).** After a recovery-mode reset, only the Google accounts you name
@@ -42,8 +44,8 @@ install approvals and adds a password lock on Settings:
   **Anyone can make limits stricter** (add one, or lower one) from the main screen; **raising or
   removing a limit needs the password**.
 
-The password unlocks **Settings** and **app installs and uninstalls** separately, each for 5–60
-minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
+The password unlocks **Settings** (the tamper checks, the date and default-apps rules and the paused
+list) and **app installs and uninstalls** separately, each for 5–60 minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
 Bluetooth, airplane mode, flashlight and so on) keep working while locked.
 
 ## Family Link: pick one
@@ -86,7 +88,7 @@ afterwards with a normal Google account is fine.
 5. **Sign back in** to Google, Samsung, etc., and make sure your blocker apps are installed with their
    accessibility services and device admin switched on.
 6. **Set the password.** Open Settings Gate and tap *Set password*. Hand the phone to the person who will
-   hold the password. Settings locks, the guard switches itself on and USB debugging turns off.
+   hold the password. Settings locks, the watchdog switches itself on and USB debugging turns off.
 7. **Protect your blockers.** Admin options › *Protected apps*: one package name per line (the part
    after `id=` in a Play Store link), then *Save protected apps*.
 
@@ -100,8 +102,10 @@ Common `dpm` errors:
 
 ## Daily use
 
-- **Settings:** open Settings Gate, enter the password, pick 5/15/30/60 minutes, tap *Unlock Settings*,
-  then *Open Settings*.
+- **Settings:** works while locked. To switch off something a protected app is expected to keep, or
+  to change the date, time or default apps, open Settings Gate, enter the password, pick 5/15/30/60
+  minutes and tap *Unlock Settings*. Anything expected that's still off when Settings relocks starts
+  the lockdown; to stop expecting it, untick it in Admin options.
 - **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
   uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
   and then.
@@ -110,8 +114,6 @@ Common `dpm` errors:
   only add a limit or lower one; anything else stays as it was. With the password, Admin options ›
   *Daily limits (any change)* can raise or remove them too.
 - A notification counts down and has a *Lock now* button, which locks both.
-- While locked, opening Settings (icon, shortcut, search, a quick-panel long-press or the gear, a link
-  from another app) shows it for a split second, then closes it with a short message.
 
 ## Admin options (password)
 
@@ -120,11 +122,13 @@ Common `dpm` errors:
   on now expected, plus not paused, unrestricted battery and keeping permissions when unused.
 - **Expected to stay on.** A tick box per item for each protected app, showing whether it's on now.
   Saving while Settings is locked with a ticked item off asks first, since that starts a lockdown.
-- **Closed while Settings is locked.** Default: `com.android.settings`,
+- **Paused while Settings is locked** (paused where Android allows it, never closed). Default: `com.android.settings`,
   `com.android.settings.intelligence`, `com.google.android.settings.intelligence`,
   `com.samsung.android.lool`, `com.samsung.android.app.routines`, `com.google.android.apps.wellbeing`,
-  `com.samsung.android.forest`. Packages that aren't installed are ignored. Updating from 2.5 adds the
-  two Digital Wellbeing packages to a saved list once.
+  `com.samsung.android.forest`. Packages that aren't installed are ignored. Android 15 and later refuse
+  Settings and Settings search, so they stay usable; on Android 14 and older Settings is paused too
+  (remove it from the list to keep it usable). Updating from 2.5 adds the two Digital Wellbeing
+  packages to a saved list once.
 - **Reset protection.** Google account IDs, one per line; empty switches it off. To find an ID, the
   password holder opens Google's [People API `people.get` page](https://developers.google.com/people/api/rest/v1/people/get),
   uses *Try this method* with `resourceName` = `people/me` and `personFields` = `names`, signs in, and
@@ -132,7 +136,7 @@ Common `dpm` errors:
   in Developer options is off: Google notes that reset protection does nothing while it's on. A new
   account can take up to 72 hours to count. If every named account is lost, a recovery-mode reset leaves
   the phone stuck at setup until the manufacturer unlocks it.
-- **Protections** (all on): Settings guard; restart on pinning; accessibility allow-list;
+- **Protections** (all on): watchdog; restart on pinning; accessibility allow-list;
   device-admin tripwire; tamper lockdown.
 - **Rules** (all on, each can be switched off):
 
@@ -155,6 +159,34 @@ Common `dpm` errors:
 - **Change password**, **Remove device owner**.
 
 Settings Gate also stops itself from being force-stopped, having its data cleared, or being uninstalled.
+
+## What Settings Gate can watch
+
+For each protected app, Admin options offers only what the app declares or asks for. If one goes off
+while Settings is locked, the lockdown starts (after 8 seconds).
+
+| Item | Offered when | Also |
+|---|---|---|
+| Accessibility service | the app has one | switched straight back on |
+| Device admin | the app has one | the phone restarts first; it can't be switched back on for the app |
+| Notification access | the app has a notification listener | |
+| Display over other apps | the app asks for it | |
+| Usage access | the app asks for it | |
+| Alarms & reminders | the app asks for it | |
+| Modify system settings | the app asks for it | |
+| Not paused (Focus mode, app timers, Pause app) | always | Android refuses to pause a protected app |
+| Battery: Unrestricted | always | the tests' Android greys the switch out |
+| Pause app activity / remove permissions if unused: off | always | greyed out in the tests too |
+| Each runtime permission it holds (notifications, location, …) | always | locked on: the switch is greyed out |
+
+Uninstalling, archiving, force stop, clearing data and disabling are refused outright.
+
+Not visible to Settings Gate, so not watched:
+
+- The app's notification settings and categories. Only the app itself can read them.
+- Samsung's *Sleeping apps* and *Deep sleeping apps* lists. They're in Device care, which is on the
+  paused list, so they can't be edited while locked if Android lets Settings Gate pause it.
+- Per-app mobile-data and background-data limits.
 
 ## How the password is stored
 
@@ -180,24 +212,24 @@ Settings Gate also stops itself from being force-stopped, having its data cleare
 - **Archiving** (Android 15+, removes an app's code but keeps its data) was refused for the protected
   blocker because *Pause app activity if unused* is off, which is already expected.
 - **Daily limits count screen time only.** Time counts while an app has a window on screen and the
-  phone is unlocked, sampled by the guard every 3 seconds (split screen, pop-up view and
+  phone is unlocked, sampled by the watchdog every 3 seconds (split screen, pop-up view and
   picture-in-picture count). Audio playing with the screen off doesn't count. The home screen app,
-  the phone app, protected apps and guarded apps can't be limited. Moving the clock or time zone back
-  doesn't start a new day early. An app Android won't pause is closed by the guard instead.
-- **Settings flashes before it closes.** Android draws it before the guard can act; in the tests it
-  closed 0.4–2.1 s after being drawn.
-- **Other apps' device admin can't be locked on** (Android removed that in 7.0). The guard closes the
-  screens that switch it off, Settings Gate blocks uninstalling, force-stopping and clearing
-  protected apps itself, and 2.1 restarts the phone if a protected admin goes off while locked. It
-  can't switch a blocker's admin back on.
+  the phone app, protected apps and apps on the paused list can't be limited. Moving the clock or
+  time zone back doesn't start a new day early. An app Android won't pause is closed by the watchdog
+  instead.
+- **Settings Gate doesn't keep Settings closed** (2.8). Something switched off in Settings stays off
+  until someone puts it back; Settings Gate answers with the lockdown, it doesn't undo the change
+  (accessibility services are the exception).
+- **Other apps' device admin can't be locked on** (Android removed that in 7.0). Settings Gate blocks
+  uninstalling, force-stopping and clearing protected apps itself, and restarts the phone if a
+  protected admin goes off while locked. It can't switch a blocker's admin back on.
 - **Pinning can't be forbidden outright**; Android gives device owners no switch for it. It's turned off
   at setup and answered with a restart.
 - **Special access** (display over other apps, usage access, notification access) is held in app-ops,
-  which a device owner can't reset. Those switches are only inside Settings, so the guard protects them.
-- **During a Settings unlock, Settings is fully open** and the guard stands aside. Protected apps'
-  accessibility services are still switched back on, and the always-on rules still apply.
+  which a device owner can't lock on, so switching it off starts the lockdown instead.
+- **During a Settings unlock nothing is punished.** Protected apps' accessibility services are still
+  switched back on, and the always-on rules still apply.
 - **Not tested on a physical Galaxy phone.** The tests ran on Google's Android 15, 16 and 17 emulators.
-  Samsung pop-up screens are closed with Back, which is unverified.
 
 ## Updating the app
 
@@ -209,8 +241,8 @@ password holder, or delete it** if you never plan to update.
 
 ## Removing it
 
-Admin options › **Remove device owner**. That unlocks everything, clears the rules, switches the guard
-off and gives up device ownership. Then uninstall Settings Gate like any other app.
+Admin options › **Remove device owner**. That unlocks everything, clears the rules, switches the
+watchdog off and gives up device ownership. Then uninstall Settings Gate like any other app.
 
 ## Building from source
 
@@ -224,7 +256,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.7) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.8) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
