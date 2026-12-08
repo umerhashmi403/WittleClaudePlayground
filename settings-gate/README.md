@@ -1,4 +1,4 @@
-# Settings Gate 2.0.1
+# Settings Gate 2.1
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
 install approvals and adds a password lock on Settings:
@@ -14,6 +14,9 @@ install approvals and adds a password lock on Settings:
   something is pinned, or if something is still pinned when an unlock ends, the phone restarts.
   Pinning Settings is the usual way to beat accessibility-based blockers. Pinning is also switched
   off at setup.
+- **Device-admin tripwire (2.1).** Android lets no app keep another app's device admin on, so if a
+  protected app's admin is switched off while Settings is locked, Settings Gate notes it on its main
+  screen and restarts the phone. Changes made during a Settings unlock are accepted.
 - **Protected apps.** Your blockers can't be uninstalled, force-stopped, have data cleared or have
   their permissions revoked. Only they (and Android's own services) may switch on accessibility
   services while Settings is locked.
@@ -89,12 +92,14 @@ Common `dpm` errors:
 
 ## Admin options (password)
 
-- **Protected apps.** Save while each app's accessibility service is on; those services are kept on.
+- **Protected apps.** Save while each app's accessibility service and device admin are on; those
+  services are kept on and those admins are watched.
 - **Closed while Settings is locked.** Default: `com.android.settings`,
   `com.android.settings.intelligence`, `com.google.android.settings.intelligence`,
   `com.samsung.android.lool`, `com.samsung.android.app.routines`. Packages that aren't installed are
   ignored.
-- **Protections** (all on): Settings guard; restart on pinning; accessibility allow-list.
+- **Protections** (all on): Settings guard; restart on pinning; accessibility allow-list;
+  device-admin tripwire.
 - **Rules** (all on, each can be switched off):
 
 | Rule | Lifted while |
@@ -136,8 +141,9 @@ Settings Gate also stops itself from being force-stopped, having its data cleare
 - **Settings flashes before it closes.** Android draws it before the guard can act; in the tests it
   closed 0.4–2.1 s after being drawn.
 - **Other apps' device admin can't be locked on** (Android removed that in 7.0). The guard closes the
-  screens that switch it off, and Settings Gate blocks uninstalling, force-stopping and clearing
-  protected apps itself, but it can't switch a blocker's admin back on.
+  screens that switch it off, Settings Gate blocks uninstalling, force-stopping and clearing
+  protected apps itself, and 2.1 restarts the phone if a protected admin goes off while locked. It
+  can't switch a blocker's admin back on.
 - **Pinning can't be forbidden outright**; Android gives device owners no switch for it. It's turned off
   at setup and answered with a restart.
 - **Special access** (display over other apps, usage access, notification access) is held in app-ops,
@@ -172,7 +178,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.0.1) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.1) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
@@ -182,7 +188,9 @@ runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand
 accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
 user would.
 
-Results for 2.0.1 (December 7–8, 2026):
+Results for 2.0.1 (December 7–8, 2026). 2.1 adds only the device-admin tripwire; its test
+(`admin-tripwire` in `ci/e2e.sh`, using a test-only admin in the stand-in blocker) is ready but hasn't
+run, because pushes to this repository are currently blocked by a ruleset.
 
 | Area | Android 15 | Android 16 | Android 17 |
 |---|---|---|---|
