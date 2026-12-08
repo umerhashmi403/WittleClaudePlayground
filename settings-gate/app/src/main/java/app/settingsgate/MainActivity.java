@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private View ownerSection;
     private EditText password;
     private RadioGroup duration;
-    private Button unlockSettings, unlockApps, openSettings, lockNow, admin, releaseLockdown;
+    private Button unlockSettings, unlockApps, openSettings, lockNow, admin, releaseLockdown, restore;
     private ProgressBar progress;
     private boolean busy;
 
@@ -79,6 +79,12 @@ public class MainActivity extends Activity {
         lockNow = findViewById(R.id.lockNow);
         admin = findViewById(R.id.admin);
         releaseLockdown = findViewById(R.id.releaseLockdown);
+        restore = findViewById(R.id.restore);
+        restore.setOnClickListener(v -> {
+            if (Gate.startRestoreSession(this)) {
+                startActivity(new Intent(this, RestoreActivity.class));
+            }
+        });
         progress = findViewById(R.id.progress);
 
         duration.check(R.id.d15);
@@ -180,8 +186,8 @@ public class MainActivity extends Activity {
             d.append("Lockdown since ").append(f.format(new Date(Gate.lockdownSince(this))))
                     .append(". Switched off while Settings was locked:\n");
             for (String i : Gate.lockdownItems(this)) d.append("  ").append(i).append('\n');
-            d.append("The password holder unlocks Settings, switches these back on, then taps "
-                    + "Release lockdown.\n");
+            d.append("To end it: tap Restore permissions and switch these back on (the phone "
+                    + "restarts when done), or the password holder taps Release lockdown.\n");
         }
         if (!Gate.isGuardEnabled(this)) {
             d.append("! Settings guard is switched off").append(Gate.canWriteSecureSettings(this)
@@ -225,6 +231,7 @@ public class MainActivity extends Activity {
 
         boolean lockdown = Gate.inLockdown(this);
         releaseLockdown.setVisibility(lockdown ? View.VISIBLE : View.GONE);
+        restore.setVisibility(lockdown ? View.VISIBLE : View.GONE);
         releaseLockdown.setEnabled(!busy && lockout == 0);
         unlockSettings.setText(sOpen ? "Extend Settings unlock" : "Unlock Settings");
         unlockApps.setText(aOpen ? "Extend app installs" : "Allow app installs and uninstalls");

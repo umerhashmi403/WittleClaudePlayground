@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.app.ActivityManager;
+import android.content.Context;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
@@ -38,8 +39,12 @@ public class GuardService extends AccessibilityService {
         @Override
         public void run() {
             adminChecks.execute(() -> {
-                Gate.checkWatch(getApplicationContext());
-                Gate.checkAdmins(getApplicationContext());
+                Context app = getApplicationContext();
+                if (Gate.checkRestoreComplete(app)) return;
+                Gate.expireRestoreSession(app);
+                Gate.checkWatch(app);
+                Gate.checkAdmins(app);
+                if (Gate.inLockdown(app)) Gate.endCalls(app);
             });
             handler.postDelayed(this, 3000);
         }
@@ -84,8 +89,10 @@ public class GuardService extends AccessibilityService {
             // are when to look (off the main thread: it's a system call).
             lastAdminCheck = now;
             adminChecks.execute(() -> {
-                Gate.checkWatch(getApplicationContext());
-                Gate.checkAdmins(getApplicationContext());
+                Context app = getApplicationContext();
+                if (Gate.checkRestoreComplete(app)) return;
+                Gate.checkWatch(app);
+                Gate.checkAdmins(app);
             });
         }
         CharSequence pkg = event.getPackageName();

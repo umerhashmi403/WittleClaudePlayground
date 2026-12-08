@@ -428,20 +428,63 @@ else
   result tamper-lockdown-a11y FAIL "switching accessibility services off didn't start the lockdown"
 fi
 
-# Overlay permission revoked (as if someone won the race on that toggle): lockdown, then the
-# password holder restores it and releases.
+# Overlay permission revoked (as if someone won the race on that toggle) while a call is going on.
+call_state() { sh_ dumpsys telephony.registry | grep -m1 -oE 'mCallState=[0-9]' | cut -d= -f2; }
+CALL_UP=0; CALL_KIND=""
+adb emu gsm call 5551234 > /dev/null 2>&1; sleep 3
+sh_ input keyevent KEYCODE_CALL > /dev/null; sleep 3          # answer it
+CS="$(call_state)"; case "$CS" in 2) CALL_UP=1; CALL_KIND="call in progress" ;; 1) CALL_UP=1; CALL_KIND="ringing call (not answered on this image)" ;; esac
 sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW deny > /dev/null
 LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
 if [ "$LD" = 1 ]; then result tamper-lockdown-overlay PASS "revoking the blocker's display-over-apps started the lockdown"
 else result tamper-lockdown-overlay FAIL "no lockdown 15 s after revoking display over other apps"; fi
-enter_password "$PW" d5 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3
-sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null; sleep 4   # the holder switches it back on
-enter_password "$PW" releaseLockdown; sleep 3
-if dump && find_node any '(still switched off)' > /dev/null; then
-  result lockdown-release-after-restore FAIL "release still listed missing permissions"; tap_node any '(release anyway)' --clickable > /dev/null; sleep 2
-elif in_lockdown; then result lockdown-release-after-restore FAIL "still locked down"
-else result lockdown-release-after-restore PASS "restored, then released without a warning"; fi
-open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 2; home
+if [ "$CALL_UP" = 1 ]; then
+  ENDED=0; for _ in $(seq 1 10); do [ "$(call_state)" = 0 ] && { ENDED=1; break; }; sleep 1; done
+  if [ "$ENDED" = 1 ]; then result lockdown-ends-call PASS "the $CALL_KIND was ended"; else result lockdown-ends-call FAIL "call state $(call_state)"; fi
+else
+  result lockdown-ends-call INFO "couldn't put a call through on this image (state $(call_state))"
+fi
+adb emu gsm cancel 5551234 > /dev/null 2>&1
+adb emu gsm call 5559876 > /dev/null 2>&1
+REJ=0; for _ in $(seq 1 10); do sleep 1; [ "$(call_state)" = 0 ] && { REJ=1; break; }; done
+adb emu gsm cancel 5559876 > /dev/null 2>&1
+if [ "$REJ" = 1 ]; then result lockdown-rejects-incoming PASS "an incoming call was rejected during the lockdown"; else result lockdown-rejects-incoming FAIL "call state $(call_state)"; fi
+
+# Recovery without the password: pinned restore session, switch it back on, automatic restart.
+open_app
+if tap_node id "$PKG:id/restore"; then
+  sleep 3; shot restore-session
+  LTS="$(sh_ dumpsys activity activities | grep -m1 -oE 'mLockTaskModeState=[A-Z_]+')"
+  if echo "$LTS" | grep -q LOCKED; then result restore-session-pinned PASS "$LTS; $(focus)"; else result restore-session-pinned FAIL "$LTS; $(focus)"; fi
+  sh_ input keyevent KEYCODE_HOME > /dev/null; sleep 1.5
+  [ -n "$LD_APP" ] && sh_ monkey -p "$LD_APP" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 2
+  F="$(focus)"
+  if echo "$F" | grep -q "$PKG/"; then result restore-session-contained PASS "Home and other apps stayed blocked ($F)"; else result restore-session-contained FAIL "left the session: $F"; fi
+  UPR="$(uptime_s)"; ENGAGED=""
+  if tap_scroll any '(switch on: display over other apps.*)' --clickable; then
+    sleep 3; F="$(focus)"; shot restore-settings
+    if is_settingsish "$F"; then result restore-settings-reachable PASS "Settings stayed open in the session: $F"; else result restore-settings-reachable FAIL "$F"; fi
+    if tap_node any '(allow display over other apps|permit drawing over other apps|allow display over apps)' --up; then HOW="the Settings switch"
+    else sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null; HOW="appops (switch not found on this image)"; fi
+    wait_restart "$UPR"
+    if [ "$REBOOTED" = 1 ]; then
+      wait_boot
+      if in_lockdown; then result restore-complete-restart FAIL "restarted but still locked down"
+      else result restore-complete-restart PASS "switched back on via $HOW; lockdown ended and the phone restarted"; fi
+      GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-restore -a android.settings.SETTINGS
+    else
+      result restore-complete-restart FAIL "no restart after switching it back on via $HOW"
+      tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown
+    fi
+  else
+    result restore-settings-reachable FAIL "no Switch on button for display over other apps"
+    tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown
+  fi
+else
+  result restore-session-pinned FAIL "Restore permissions button not found"; release_lockdown
+fi
+sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null
+home
 
 # ---- 4. app protection, installs, uninstalls -------------------------------------------------
 sh_ am start -a android.intent.action.DELETE -d "package:$BLOCKER" > /dev/null; sleep 2.5; shot uninstall-blocker-dialog

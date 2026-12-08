@@ -4,6 +4,10 @@
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Self-granted as device owner: end calls during a lockdown and before a forced restart
+         (Android refuses a device-owner restart while a call is going on). -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Exact relock timing. USE_EXACT_ALARM is granted at install on Android 13+;
          SCHEDULE_EXACT_ALARM covers Android 12. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -40,6 +44,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Lockdown recovery without the password: runs pinned (device-owner lock task) with
+             only Settings and the protected apps reachable. -->
+        <activity
+            android:name=".RestoreActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:lockTaskMode="if_whitelisted" />
+
+        <receiver
+            android:name=".CallReceiver"
+            android:exported="true"
+            android:permission="android.permission.READ_PHONE_STATE">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".SetupActivity"

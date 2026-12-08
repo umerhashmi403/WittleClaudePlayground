@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.AppOpsManager;
+import android.telecom.TelecomManager;
+import android.telephony.TelephonyManager;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
@@ -78,6 +80,9 @@ final class Gate {
     private static final String K_WATCH = "watch";                  // watched permissions, one per line
     private static final String K_LOCKDOWN = "lockdown";            // "time" then what went missing
     private static final String K_LOCKDOWN_SUSPENDED = "lockdown_suspended";
+    private static final String K_RESTORE_ELAPSED = "restore_elapsed";  // no-password restore session end
+    private static final String K_RESTORE_BOOT = "restore_boot";
+    static final long RESTORE_MINUTES = 10;
     static final String[] LOCKDOWN_RULES = {
             UserManager.DISALLOW_OUTGOING_CALLS, // emergency calls still work
             UserManager.DISALLOW_SMS,
@@ -466,7 +471,7 @@ final class Gate {
 
     private static Set<String> computeGuarded(Context c) {
         if (!isDeviceOwner(c) || !hasPassword(c) || !isOptOn(c, OPT_GUARD)
-                || isUnlocked(c, Scope.SETTINGS)) {
+                || isUnlocked(c, Scope.SETTINGS) || restoreSessionActive(c)) {
             return Collections.emptySet();
         }
         return new LinkedHashSet<>(guardedPackages(c));
@@ -550,19 +555,72 @@ final class Gate {
     static void onPinned(Context c, String pkg) {
         if (!isDeviceOwner(c) || !hasPassword(c) || !isOptOn(c, OPT_PIN_REBOOT)) return;
         if (isUnlocked(c, Scope.SETTINGS) || c.getPackageName().equals(pkg)) return;
+        if (restoreSessionActive(c)) return; // our own pinned recovery session
         synchronized (Gate.class) {
             SharedPreferences p = prefs(c);
             p.edit().putInt(K_PIN_EVENTS, p.getInt(K_PIN_EVENTS, 0) + 1)
                     .putString(K_LAST_PIN, System.currentTimeMillis() + " " + pkg).commit();
         }
         Log.w(TAG, "pinned while locked: " + pkg + " - restarting");
+        forceRestart(c);
+    }
+
+    // ---- calls and forced restarts -----------------------------------------------------------
+
+    /** Ends a ringing or ongoing call (not an emergency call: Android refuses). */
+    static boolean endCalls(Context c) {
         try {
-            dpm(c).reboot(admin(c));
+            TelecomManager tm = c.getSystemService(TelecomManager.class);
+            if (tm != null && tm.isInCall()) {
+                boolean ended = tm.endCall();
+                Log.w(TAG, "ended a call: " + ended);
+                return ended;
+            }
         } catch (RuntimeException e) {
-            // e.g. during a phone call; at least lock the screen.
-            Log.e(TAG, "reboot refused", e);
-            step("lock screen", () -> dpm(c).lockNow());
+            Log.w(TAG, "can't end calls", e);
         }
+        return false;
+    }
+
+    private static boolean callIdle(Context c) {
+        try {
+            TelephonyManager t = c.getSystemService(TelephonyManager.class);
+            return t == null || t.getCallState() == TelephonyManager.CALL_STATE_IDLE;
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean restarting =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * Restarts the phone. Android won't restart a phone during a call, so any call is ended
+     * first; an emergency call can't be ended, so then the restart waits for it to finish.
+     */
+    static void forceRestart(Context c) {
+        if (!restarting.compareAndSet(false, true)) return;
+        Context app = c.getApplicationContext();
+        new Thread(() -> {
+            long until = SystemClock.elapsedRealtime() + 60 * 60_000L;
+            boolean screenLocked = false;
+            while (SystemClock.elapsedRealtime() < until) {
+                endCalls(app);
+                for (int i = 0; i < 16 && !callIdle(app); i++) SystemClock.sleep(500);
+                try {
+                    dpm(app).reboot(admin(app));
+                    return;
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "restart refused, retrying", e);
+                    if (!screenLocked && callIdle(app)) {
+                        screenLocked = true;
+                        step("lock screen", () -> dpm(app).lockNow());
+                    }
+                }
+                SystemClock.sleep(5000);
+            }
+            restarting.set(false);
+        }, "forced-restart").start();
     }
 
     static synchronized String lastPinEvent(Context c) {
@@ -619,12 +677,7 @@ final class Gate {
         }
         if (missing.isEmpty() || !isOptOn(c, OPT_ADMIN_TRIP)) return;
         Log.w(TAG, "device admin switched off while locked: " + missing + " - restarting");
-        try {
-            dpm(c).reboot(admin(c));
-        } catch (RuntimeException e) {
-            Log.e(TAG, "reboot refused", e);
-            step("lock screen", () -> dpm(c).lockNow());
-        }
+        forceRestart(c);
     }
 
     static synchronized String lastAdminOffEvent(Context c) {
@@ -768,7 +821,80 @@ final class Gate {
             prefs(c).edit().putString(K_LOCKDOWN, String.join("\n", ld)).commit();
         }
         step("lockdown", () -> applyLockdown(c, true));
+        step("end calls", () -> endCalls(c));
         step("lockdown notice", () -> Notifier.showLockdown(c, lockdownItems(c)));
+    }
+
+    // ---- restore session: lockdown recovery without the password ------------------------------
+
+    static synchronized boolean restoreSessionActive(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains(K_RESTORE_ELAPSED)) return false;
+        return p.getInt(K_RESTORE_BOOT, Integer.MIN_VALUE) == bootCount(c)
+                && SystemClock.elapsedRealtime() < p.getLong(K_RESTORE_ELAPSED, 0);
+    }
+
+    static synchronized long restoreSessionRemainingMs(Context c) {
+        return Math.max(0, prefs(c).getLong(K_RESTORE_ELAPSED, 0) - SystemClock.elapsedRealtime());
+    }
+
+    /** Packages reachable during a restore session. */
+    static String[] restorePackages(Context c) {
+        Set<String> s = new LinkedHashSet<>();
+        s.add(c.getPackageName());
+        s.add("com.android.settings");
+        for (String p : protectedPackages(c)) if (isInstalled(c, p)) s.add(p);
+        return s.toArray(new String[0]);
+    }
+
+    /**
+     * Opens a time-limited session, pinned by the device owner, in which only Settings and the
+     * protected apps can be used, so the missing permissions can be switched back on without
+     * the password. Settings search and every other app stay out of reach.
+     */
+    static boolean startRestoreSession(Context c) {
+        if (!inLockdown(c)) return false;
+        synchronized (Gate.class) {
+            prefs(c).edit()
+                    .putLong(K_RESTORE_ELAPSED, SystemClock.elapsedRealtime() + RESTORE_MINUTES * 60_000L)
+                    .putInt(K_RESTORE_BOOT, bootCount(c)).commit();
+            guardedNow = computeGuarded(c);
+        }
+        DevicePolicyManager dpm = dpm(c);
+        step("lock task packages", () -> dpm.setLockTaskPackages(admin(c), restorePackages(c)));
+        step("lock task features", () -> dpm.setLockTaskFeatures(admin(c),
+                DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS));
+        return true;
+    }
+
+    static void endRestoreSession(Context c) {
+        synchronized (Gate.class) {
+            prefs(c).edit().remove(K_RESTORE_ELAPSED).remove(K_RESTORE_BOOT).commit();
+            guardedNow = computeGuarded(c);
+        }
+        // Emptying the list ends the pinned session.
+        step("clear lock task packages", () -> dpm(c).setLockTaskPackages(admin(c), new String[0]));
+        GuardService.requestCheck();
+    }
+
+    /** Ends a restore session whose time is up (the pinned Settings session closes). */
+    static void expireRestoreSession(Context c) {
+        boolean stale;
+        synchronized (Gate.class) {
+            stale = prefs(c).contains(K_RESTORE_ELAPSED) && !restoreSessionActive(c);
+        }
+        if (stale) endRestoreSession(c);
+    }
+
+    /** All switched back on during a restore session: end the lockdown and restart. */
+    static boolean checkRestoreComplete(Context c) {
+        if (!restoreSessionActive(c) || !inLockdown(c)) return false;
+        if (!lockdownStillMissing(c).isEmpty()) return false;
+        Log.w(TAG, "everything restored - ending the lockdown and restarting");
+        releaseLockdown(c);
+        endRestoreSession(c);
+        forceRestart(c);
+        return true;
     }
 
     static synchronized boolean inLockdown(Context c) {
@@ -920,7 +1046,8 @@ final class Gate {
                 if (!GuardService.requestCheck() && !MainActivity.isInForeground()) goHome(c);
             });
         }
-        if (!settingsOpen) {
+        if (!settingsOpen && !restoreSessionActive(c)) {
+            if (prefs(c).contains(K_RESTORE_ELAPSED)) step("restore session over", () -> endRestoreSession(c));
             // Something pinned during an unlock stays pinned after it ends and can't be left.
             step("pinned check", () -> {
                 ActivityManager am = c.getSystemService(ActivityManager.class);
@@ -937,7 +1064,10 @@ final class Gate {
         step("watch", () -> checkWatch(c));
         step("admin tripwire", () -> checkAdmins(c));
         step("lockdown", () -> {
-            if (inLockdown(c)) applyLockdown(c, true);
+            if (inLockdown(c)) {
+                applyLockdown(c, true);
+                endCalls(c);
+            }
         });
         step("timers", () -> {
             scheduleRelock(c);
@@ -989,6 +1119,11 @@ final class Gate {
             step("notification grant", () -> dpm.setPermissionGrantState(admin, c.getPackageName(),
                     Manifest.permission.POST_NOTIFICATIONS,
                     DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
+        }
+        for (String perm : new String[] {Manifest.permission.ANSWER_PHONE_CALLS,
+                Manifest.permission.READ_PHONE_STATE}) {
+            step("grant " + perm, () -> dpm.setPermissionGrantState(admin, c.getPackageName(),
+                    perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
         }
         if (isOptOn(c, OPT_PERMIT_A11Y) && !isUnlocked(c, Scope.SETTINGS)) {
             // Only these apps (plus Android's own) may have accessibility services switched on.
@@ -1089,6 +1224,7 @@ final class Gate {
         for (Scope s : Scope.values()) clearWindow(c, s);
         step("unsuspend", () -> applySuspension(c, false));
         step("end lockdown", () -> applyLockdown(c, false));
+        step("end restore session", () -> dpm.setLockTaskPackages(admin, new String[0]));
         step("lockdown notice", () -> Notifier.cancelLockdown(c));
         List<String> all = new ArrayList<>();
         Collections.addAll(all, HARDENING);
