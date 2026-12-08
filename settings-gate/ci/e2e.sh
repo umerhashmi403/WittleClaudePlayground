@@ -208,25 +208,43 @@ if echo "$DO_OUT" | grep -q "Success: Device owner set"; then result set-device-
 sh_ pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS
 if sh_ dumpsys package "$PKG" | grep -q "android.permission.WRITE_SECURE_SETTINGS: granted=true"; then result grant-secure-settings PASS "pm grant accepted"; else result grant-secure-settings FAIL "not granted"; fi
 
+field_len() { # characters in a field (password fields show one bullet per character)
+  local t; t="$(node_attr id "$PKG:id/$1" | grep -o "text='[^']*'" | sed "s/^text='//; s/'$//")"
+  printf '%s' "$t" | wc -m | tr -d ' '
+}
+type_secret() { # field value: type, then check the length took; retype if the device dropped keys
+  local n
+  for _ in 1 2 3; do
+    tap_node id "$PKG:id/$1" || return 1
+    sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 30)) > /dev/null
+    sh_ input text "$2" > /dev/null; sleep 0.8
+    n="$(field_len "$1")"
+    [ "$n" = "${#2}" ] || [ "$n" = 0 ] && break   # 0: this image hides password text entirely
+    say "field $1 has $n of ${#2} characters; retyping"
+  done
+}
 set_password() {
   open_app; shot app-first-run
   tap_node id "$PKG:id/unlockSettings" || return 1
   for _ in $(seq 1 10); do focus | grep -q SetupActivity && break; sleep 0.5; done
   shot setup-screen
-  type_into pw1 "$PW"; type_into pw2 "$PW"
-  tap_node id "$PKG:id/save"
+  type_secret pw1 "$PW"; type_secret pw2 "$PW"; hide_ime
+  tap_scroll id "$PKG:id/save"
 }
-set_password || true
 A11Y_TRACE="$A11Y_TRACE | after device owner: $(a11y)"
-if [ "$SCENARIO" != "adb-lock" ]; then
-  for _ in $(seq 1 20); do has_a11y "$GUARD" && break; sleep 0.5; done
-  if ! has_a11y "$GUARD"; then say "password didn't take (focus $(focus)); retrying"; home; set_password || true; fi
-fi
+adb_alive() { timeout 5 adb shell true > /dev/null 2>&1; }
+pw_took() { # true once the guard is on, or adb is gone (the default rules cut it when the password is set)
+  for _ in $(seq 1 60); do adb_alive || return 0; has_a11y "$GUARD" && return 0; sleep 0.5; done
+  dump && cp "$DUMP" "$OUT/setup-not-saved.xml"
+  return 1
+}
+set_password || true; T_PW=$(date +%s)
+if ! pw_took; then say "password didn't take (focus $(focus)); retrying"; home; set_password || true; T_PW=$(date +%s); fi
 
 if [ "$SCENARIO" = "adb-lock" ]; then
   LOST=0
   for i in $(seq 1 40); do
-    if ! timeout 5 adb shell echo alive > /dev/null 2>&1; then LOST=$i; break; fi
+    if ! timeout 5 adb shell echo alive > /dev/null 2>&1; then LOST=$(( $(date +%s) - T_PW )); [ "$LOST" -lt 1 ] && LOST=1; break; fi
     sleep 1
   done
   if [ "$LOST" -gt 0 ]; then result default-hardening-cuts-adb PASS "adb lost about ${LOST}s after the password was set"
