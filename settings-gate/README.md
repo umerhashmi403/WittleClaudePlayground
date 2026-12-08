@@ -234,22 +234,24 @@ runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand
 accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
 user would.
 
-Results for 2.7 (December 8, 2026). The tests ran as three full runs on Android 15, 16 and 17. Each run
+Results for 2.7 (December 8, 2026). The tests ran as four full runs on Android 15, 16 and 17. Each run
 did the main suite twice per version, plus the extended and upgrade tests.
 
-**Main suite (91 or 92 checks, six times per version):**
+**Main suite (91 or 92 checks, eight times per version):**
 
 - Android 15: 91 of 91 every time.
 - Android 16: 91 of 91 every time.
-- Android 17: every check passed except two.
+- Android 17:
   - The stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off, failed every time.
-  - In 3 of the 6 runs, one check right after a restart failed. Each time the overloaded emulator's
-    System UI took 20 s to start, and its "isn't responding" dialog sat over Settings. The guard
-    couldn't see Settings behind it.
+  - In 4 of the 8 runs, one check right after a restart failed. In each one inspected, the overloaded
+    emulator's System UI took 20 s to start, and its "isn't responding" dialog sat over Settings.
+  - In 1 run, releasing a lockdown and then opening Admin options failed. Both need the password typed.
+    The likely cause is this emulator dropping keystrokes after a restart, which has been seen before,
+    but that isn't confirmed.
 - The adb cut-off scenario passed on 17.
 
 **Upgrade from 2.5 to 2.7, in place on a set-up phone:** passed all 31 checks on 15, 16 and 17 in all
-three runs. The password, device owner, rules and expectations were kept; *not paused* was added for
+four runs. The password, device owner, rules and expectations were kept; *not paused* was added for
 the protected blocker; Digital Wellbeing was added to the saved guard list; the guard and the
 lockdown still worked.
 
@@ -258,7 +260,7 @@ lockdown still worked.
 | Area | Result |
 |---|---|
 | Daily limits (last two runs; an earlier one picked an app whose first-run permission prompt covered it) | A 0-minute limit set without the password paused the app at once. Raising or removing it without the password was refused. With the password both worked. A 1-minute limit paused the app 61–64 s after it opened, and it couldn't be reopened. A lockdown release didn't unpause it. |
-| Race attacks: usage-access page (a single tap) | Taps came at fixed delays of 200 ms to 1.1 s, and the instant Settings had focus. Settings Gate won 77 of 80 rounds, and all 3 races it lost ended in a lockdown. In one earlier run, before each round started from a fresh Settings, Settings stayed open more than 5 s in 3 rounds; that didn't happen in the 56 rounds after. |
+| Race attacks: usage-access page (a single tap) | Taps came at fixed delays of 200 ms to 1.1 s, and the instant Settings had focus. Settings Gate won 77 of 80 rounds (three runs), and all 3 races it lost ended in a lockdown. In one earlier run, before each round started from a fresh Settings, Settings stayed open more than 5 s in 3 rounds; that didn't happen in the 56 rounds after. |
 | Race attacks: battery and "Manage app if unused" | Nothing to race: Android greys both switches out for an app the device owner protects. |
 | Race attacks: display over other apps, accessibility, device admin | Not raced. The learned taps didn't switch these off even with Settings unlocked, or the page couldn't be opened from adb. |
 | Restore session buttons | Each *Switch on* button opened its page inside the pinned session and the page stayed open. Overlay and usage access were switched back on there by tapping. Once everything was on, the lockdown ended and the phone restarted. |
