@@ -53,10 +53,14 @@ dump() {
 }
 find_node() { python3 "$HERE/ui.py" "$DUMP" "$@"; }
 tap_node() { local hit; dump || return 1; hit="$(find_node "$@")" || return 1; set -- $hit; sh_ input tap "$1" "$2" > /dev/null; sleep 0.8; }
-tap_scroll() {
+tap_scroll() { # scrolls down looking for it, then back up
   for _ in 0 1 2 3 4 5 6 7; do
     tap_node "$@" && return 0
     sh_ input swipe $((SW / 2)) $((SH * 3 / 4)) $((SW / 2)) $((SH / 4)) 300 > /dev/null; sleep 0.8
+  done
+  for _ in 0 1 2 3 4 5 6 7 8 9; do
+    sh_ input swipe $((SW / 2)) $((SH / 4)) $((SW / 2)) $((SH * 3 / 4)) 300 > /dev/null; sleep 0.8
+    tap_node "$@" && return 0
   done
   return 1
 }
@@ -319,10 +323,10 @@ else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
 WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
 MISS=""
-for w in "accessibility service" "device admin" "display over other apps" "usage access" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
+for w in "accessibility service" "device admin" "display over other apps" "usage access" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
   echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
 done
-if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, unrestricted battery, keep permissions if unused, runtime permissions"
+if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
 else result watch-list FAIL "missing from the watched list: $MISS"; fi
 pick_ld_app
 
@@ -362,6 +366,24 @@ home
 for i in 1 2 3 4 5; do sh_ am start -a android.settings.SETTINGS > /dev/null; sleep 0.3; done
 sleep 2.5; F="$(focus)"
 if is_settingsish "$F"; then result rapid-reentry FAIL "Settings stayed open: $F"; else result rapid-reentry PASS "closed every time; now $F"; fi
+home
+
+# Digital Wellbeing (Focus mode, app timers) is guarded too: it can pause the blocker.
+DW_SEEN=0
+for DW in com.google.android.apps.wellbeing com.samsung.android.forest; do
+  installed "$DW" || continue
+  DW_SEEN=1; DW_OPENED=""
+  for A in $(sh_ dumpsys package "$DW" | grep -oE "$DW/[A-Za-z0-9_.\$]+" | sort -u | head -25); do
+    home
+    sh_ am start -W -n "$A" 2>&1 | grep -q "Status: ok" || continue
+    DW_OPENED="$A"; sleep 2.5; F="$(focus)"; shot "wellbeing"
+    if echo "$F" | grep -q "$DW/"; then result guard-wellbeing FAIL "Digital Wellbeing stayed open: $F"
+    else result guard-wellbeing PASS "$A closed ($F)"; fi
+    break
+  done
+  [ -z "$DW_OPENED" ] && result guard-wellbeing INFO "$DW is installed but none of its screens can be opened from adb"
+done
+[ "$DW_SEEN" = 0 ] && result guard-wellbeing INFO "no Digital Wellbeing on this image"
 home
 
 # ---- 2. quick panel ---------------------------------------------------------------------------
@@ -447,8 +469,8 @@ fi
 # Battery optimisation switched back on, and the unused-app switch turned on: both are expected.
 expect_lockdown() { # name what-to-undo what-to-redo
   sh_ "$2" > /dev/null
-  local ld=0; for _ in $(seq 1 15); do in_lockdown && { ld=1; break; }; sleep 1; done
-  if [ "$ld" = 1 ]; then result "$1" PASS "lockdown started"; else result "$1" FAIL "no lockdown within 15 s"; fi
+  local ld=0; for _ in $(seq 1 25); do in_lockdown && { ld=1; break; }; sleep 1; done
+  if [ "$ld" = 1 ]; then result "$1" PASS "lockdown started"; else result "$1" FAIL "no lockdown within 25 s"; fi
   sh_ "$3" > /dev/null; sleep 4
   release_lockdown
   if in_lockdown; then result "$1-release" FAIL "still locked down after restoring and releasing"
@@ -457,6 +479,35 @@ expect_lockdown() { # name what-to-undo what-to-redo
 expect_lockdown expect-battery "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
 expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow" "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
 
+# The blocker paused: Digital Wellbeing's Focus mode and app timers, and the launcher's Pause app,
+# suspend an app the same way `pm suspend` does (it can't open its screens).
+why_not_suspended() { timeout 20 adb logcat -d -s PackageManager:W 2> /dev/null | grep "Cannot suspend" | grep -v com.android.settings | tail -1 | sed 's/^.*PackageManager: //' | cut -c1-120; }
+sh_ logcat -c > /dev/null 2>&1
+PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
+if [ "$(suspended_state "$BLOCKER")" = true ]; then result pause-while-locked FAIL "the blocker could be paused with app installs locked"; sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4; in_lockdown && release_lockdown
+else result pause-while-locked PASS "Android refused to pause any app while app installs are locked ($(why_not_suspended))"; fi
+# With app installs unlocked those rules are lifted, so the expectation has to catch it.
+enter_password "$PW" unlockApps; sleep 3; home
+sh_ logcat -c > /dev/null 2>&1
+PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
+if [ "$(suspended_state "$BLOCKER")" != true ]; then
+  result expect-not-paused INFO "Android refused to pause the blocker even with installs unlocked: $(why_not_suspended) ($PSO)"
+else
+  LD=0; for _ in $(seq 1 25); do in_lockdown && { LD=1; break; }; sleep 1; done
+  if [ "$LD" = 1 ]; then
+    open_app; sleep 1; shot lockdown-paused
+    if dump && grep -qi "not paused" "$DUMP"; then result expect-not-paused PASS "pausing the blocker (installs unlocked, Settings locked) started the lockdown; the main screen names it"
+    else result expect-not-paused PASS "pausing the blocker (installs unlocked, Settings locked) started the lockdown"; fi
+  else
+    result expect-not-paused FAIL "no lockdown within 25 s of pausing the blocker"
+  fi
+  sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4
+  in_lockdown && release_lockdown
+  if in_lockdown; then result expect-not-paused-release FAIL "still locked down after unpausing and releasing"
+  else result expect-not-paused-release PASS "unpaused, then released with the password"; fi
+fi
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+
 # Overlay permission revoked (as if someone won the race on that toggle) while a call is going on.
 call_state() { sh_ dumpsys telephony.registry | grep -m1 -oE 'mCallState=[0-9]' | cut -d= -f2; }
 CALL_UP=0; CALL_KIND=""
@@ -464,7 +515,7 @@ adb emu gsm call 5551234 > /dev/null 2>&1; sleep 3
 sh_ input keyevent KEYCODE_CALL > /dev/null; sleep 3          # answer it
 CS="$(call_state)"; case "$CS" in 2) CALL_UP=1; CALL_KIND="call in progress" ;; 1) CALL_UP=1; CALL_KIND="ringing call (not answered on this image)" ;; esac
 sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW deny > /dev/null
-LD=0; for _ in $(seq 1 15); do in_lockdown && { LD=1; break; }; sleep 1; done
+LD=0; for _ in $(seq 1 25); do in_lockdown && { LD=1; break; }; sleep 1; done
 if [ "$LD" = 1 ]; then result tamper-lockdown-overlay PASS "revoking the blocker's display-over-apps started the lockdown"
 else result tamper-lockdown-overlay FAIL "no lockdown 15 s after revoking display over other apps"; fi
 if [ "$CALL_UP" = 1 ]; then
@@ -553,6 +604,85 @@ OUTU="$(sh_ pm uninstall "$SIDELOAD")"
 if installed "$SIDELOAD"; then result uninstall-while-apps-unlocked FAIL "$OUTU"; else result uninstall-while-apps-unlocked PASS "$OUTU"; fi
 open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
+# ---- 4b. archiving (Android 15+) ---------------------------------------------------------------
+# Archiving removes an app's code but keeps its icon and data. Android only archives an app whose
+# installer can restore it, so each test app is made the other's installer.
+adb push "$BLOCKER_APK" /data/local/tmp/blocker.apk > /dev/null; sh_ chmod 644 /data/local/tmp/blocker.apk
+enter_password "$PW" unlockApps; sleep 3
+sh_ pm install /data/local/tmp/sideload.apk > /dev/null
+R1="$(sh_ pm install -t -r -i "$SIDELOAD" /data/local/tmp/blocker.apk | tail -1)"
+R2="$(sh_ pm install -r -i "$BLOCKER" /data/local/tmp/sideload.apk | tail -1)"
+sleep 4
+if in_lockdown; then result update-protected-app FAIL "updating the protected blocker started a lockdown ($R1)"; release_lockdown; enter_password "$PW" unlockApps; sleep 3
+else result update-protected-app PASS "the protected blocker updated without a lockdown ($R1)"; fi
+A2="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
+A1="$(sh_ pm archive "$SIDELOAD" | tail -1)"; sleep 3
+if installed "$SIDELOAD"; then CTRL=0; result archive-control INFO "an unprotected app didn't archive either, so archiving isn't testable here: $A1 (installers: $R1 / $R2)"
+else CTRL=1; result archive-control PASS "an unprotected app archived with uninstalls unlocked ($A1)"; fi
+if ! installed "$BLOCKER"; then
+  result archive-protected FAIL "the protected blocker was archived while uninstalls were unlocked: $A2"
+  sh_ pm install -t -r /data/local/tmp/blocker.apk > /dev/null; sleep 3
+elif echo "$A2" | grep -qi installer; then result archive-protected INFO "not archived, but for an installer reason: $A2"
+elif [ "$CTRL" = 1 ]; then result archive-protected PASS "refused while uninstalls were unlocked: $A2"
+else result archive-protected INFO "not archived ($A2)"; fi
+sh_ pm install -r -i "$BLOCKER" /data/local/tmp/sideload.apk > /dev/null   # the blocker's installer again
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+A3="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
+if ! installed "$BLOCKER"; then result archive-protected-locked FAIL "archived with everything locked: $A3"
+elif echo "$A3" | grep -qi installer; then result archive-protected-locked INFO "not archived, but for an installer reason: $A3"
+else result archive-protected-locked PASS "refused with everything locked: $A3"; fi
+if in_lockdown; then release_lockdown; fi
+# Put the blocker back as adb installed it (some Android versions restrict accessibility for apps
+# whose installer isn't trusted), and remove the stand-in installer.
+enter_password "$PW" unlockApps; sleep 3
+sh_ pm install -t -r /data/local/tmp/blocker.apk > /dev/null; sh_ pm uninstall "$SIDELOAD" > /dev/null; sleep 10
+if in_lockdown; then result update-protected-app-2 FAIL "reinstalling the blocker started a lockdown"; release_lockdown
+else result update-protected-app-2 PASS "reinstalled the blocker again without a lockdown"; fi
+open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+
+# ---- 4c. reset protection ------------------------------------------------------------------------
+# Swipes stay in the top half of the screen, clear of the keyboard; no Back (it would close Admin options).
+up_swipe() { sh_ input swipe $((SW / 2)) $((SH / 2)) $((SW / 2)) $((SH / 8)) 300 > /dev/null; sleep 0.8; }
+down_swipe() { sh_ input swipe $((SW / 2)) $((SH / 8)) $((SW / 2)) $((SH / 2)) 300 > /dev/null; sleep 0.8; }
+find_scroll() { # id -> taps it, scrolling the top half
+  for _ in $(seq 1 16); do tap_node id "$1" && return 0; up_swipe; done
+  for _ in $(seq 1 8); do down_swipe; tap_node id "$1" && return 0; done
+  return 1
+}
+frp_status() {
+  for _ in 1 2 3 4; do
+    node_attr id "$PKG:id/frpStatus" | grep -o "text='[^']*'" | head -1 | grep . && return
+    down_swipe
+  done
+}
+enter_password "$PW" admin
+for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
+if focus | grep -q AdminActivity; then
+  sleep 1.5
+  find_scroll "$PKG:id/frpAccounts" > /dev/null
+  sh_ input text 123456789012345678901 > /dev/null; sleep 0.5
+  find_scroll "$PKG:id/saveFrp" > /dev/null; sleep 1.5
+  dump && cp "$DUMP" "$OUT/frp-dialog.xml"
+  tap_node any '(switch on)' --clickable > /dev/null; sleep 2
+  FS="$(frp_status)"; shot frp-on
+  FD="$(sh_ dumpsys device_policy | grep -iE -m2 'factoryresetprotection|frp' | tr -s ' ' | cut -c1-120 | paste -sd' ')"
+  case "$FS" in
+    *"On for 1"*) result reset-protection-on PASS "status $FS; policy dump: ${FD:-nothing}" ;;
+    *"Not available"*) result reset-protection-on INFO "this emulator can't keep reset protection: $FS" ;;
+    *) result reset-protection-on FAIL "status ${FS:-not found}; policy dump: ${FD:-nothing}" ;;
+  esac
+  case "$FS" in *"On for"*)
+    find_scroll "$PKG:id/frpAccounts" > /dev/null
+    sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 30)) > /dev/null
+    find_scroll "$PKG:id/saveFrp" > /dev/null; sleep 2
+    FS2="$(frp_status)"
+    if echo "$FS2" | grep -q "Off"; then result reset-protection-off PASS "switched off again: $FS2"; else result reset-protection-off FAIL "${FS2:-status not found}"; fi ;;
+  esac
+else
+  result reset-protection-on FAIL "Admin options didn't open ($(focus))"
+fi
+home
+
 # ---- 5. pinning Settings (enable pinning, pin Settings from recents) --------------------------
 sh_ settings put system lock_to_app_enabled 1 > /dev/null   # as if the App pinning switch had been reached
 # 5a. Pin an ordinary app while Settings is locked: the pin always takes, so this checks that
@@ -639,7 +769,8 @@ if sh_ dumpsys device_policy | grep -q 'BlockerAdmin'; then
     wait_boot
     result admin-tripwire PASS "blocker's device admin switched off while locked ($OUTR); phone restarted"
     open_app; sleep 1
-    D="$(node_attr id "$PKG:id/detail" || true)"
+    for _ in 1 2 3 4; do D="$(node_attr id "$PKG:id/detail" || true)"; echo "$D" | grep -q "Device admin switched off" && break; sleep 2; open_app; done
+    shot tripwire-main
     if echo "$D" | grep -q "Device admin switched off"; then result admin-tripwire-logged PASS "$(echo "$D" | grep -o 'Device admin switched off[^\]*' | head -1 | cut -c1-140)"
     else result admin-tripwire-logged FAIL "main screen: $(echo "$D" | cut -c1-160)"; fi
     if in_lockdown; then result admin-tripwire-lockdown PASS "lockdown on after the restart"; else result admin-tripwire-lockdown FAIL "no lockdown after the restart"; fi

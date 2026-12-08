@@ -49,13 +49,21 @@ final class Gate {
     /**
      * Opened only while SETTINGS is unlocked. Settings search is its own app on stock Android;
      * Samsung keeps battery/background limits in Device care and automations in Modes and
-     * Routines. Packages that aren't installed are simply ignored.
+     * Routines; Digital Wellbeing (Google's and Samsung's) can pause apps with Focus mode and
+     * app timers. Packages that aren't installed are simply ignored.
      */
+    static final String[] WELLBEING = {"com.google.android.apps.wellbeing", "com.samsung.android.forest"};
     static final String DEFAULT_GUARDED = "com.android.settings\n"
             + "com.android.settings.intelligence\n"
             + "com.google.android.settings.intelligence\n"
             + "com.samsung.android.lool\n"
-            + "com.samsung.android.app.routines";
+            + "com.samsung.android.app.routines\n"
+            + WELLBEING[0] + "\n"
+            + WELLBEING[1];
+
+    /** Tells Google Play services that the reset-protection accounts changed. */
+    static final String ACTION_FRP_CONFIG_CHANGED = "com.google.android.gms.auth.FRP_CONFIG_CHANGED";
+    static final String GMS = "com.google.android.gms";
 
     private static final String PREFS = "gate";
     private static final String K_SALT = "pw_salt";
@@ -90,6 +98,7 @@ final class Gate {
             UserManager.DISALLOW_SMS,
     };
     private static final String K_KEEP_ADMINS = "keep_admins";       // protected apps' device admins
+    private static final String K_MIGRATED = "migrated";             // last version whose upgrade ran
     private static final String K_LAST_ADMIN_OFF = "last_admin_off";
     private static final String K_ADMIN_REPORTED = "admin_reported";
 
@@ -438,6 +447,7 @@ final class Gate {
         if (requested.contains(Manifest.permission.PACKAGE_USAGE_STATS)) out.add("usage access " + pkg);
         if (requested.contains(Manifest.permission.SCHEDULE_EXACT_ALARM)) out.add("exact alarms " + pkg);
         if (requested.contains(Manifest.permission.WRITE_SETTINGS)) out.add("modify system settings " + pkg);
+        out.add("not paused " + pkg);
         out.add("unrestricted battery " + pkg);
         out.add("keeps permissions if unused " + pkg);
         for (String perm : requested) {
@@ -469,18 +479,23 @@ final class Gate {
         String s = item.replace(" " + pkg + "/", " ").replace(" " + pkg, "");
         if (s.startsWith("permission ")) s = "Permission " + s.substring(11).replace("android.permission.", "");
         else if (s.startsWith("unrestricted battery")) s = "Battery: Unrestricted";
+        else if (s.startsWith("not paused")) s = "Not paused (Focus mode, app timers, Pause app)";
         else if (s.startsWith("keeps permissions if unused")) s = "Pause app activity / remove permissions if unused: off";
         else if (s.startsWith("exact alarms")) s = "Alarms & reminders";
         else if (!s.isEmpty()) s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
         return s;
     }
 
-    /** What a newly protected app is expected to keep: what's on now, battery and unused-app. */
+    /**
+     * What a newly protected app is expected to keep: what's on now, not being paused,
+     * unrestricted battery and keeping its permissions when unused.
+     */
     static Set<String> defaultExpectations(Context c, String pkg) {
         Set<String> cur = currentWatch(c, Collections.singletonList(pkg));
         Set<String> out = new LinkedHashSet<>();
         for (String cand : candidates(c, pkg)) {
-            if (cur.contains(cand) || cand.startsWith("unrestricted battery ")
+            if (cur.contains(cand) || cand.startsWith("not paused ")
+                    || cand.startsWith("unrestricted battery ")
                     || cand.startsWith("keeps permissions if unused ")) {
                 out.add(cand);
             }
@@ -654,6 +669,20 @@ final class Gate {
      * that was switched off. Needs WRITE_SECURE_SETTINGS, granted once over adb at setup.
      * Returns true if it had to change something.
      */
+    private static final java.util.Map<String, List<Long>> reAdds = new java.util.HashMap<>();
+
+    private static boolean mayReAdd(String cn, long now) {
+        List<Long> times = reAdds.computeIfAbsent(cn, k -> new ArrayList<>());
+        times.removeIf(t -> now - t > 60_000);
+        if (times.size() >= 3) {
+            if (times.size() == 3) Log.w(TAG, "Android keeps switching off " + cn + "; not putting it back for now");
+            times.add(now); // logged once per minute
+            return false;
+        }
+        times.add(now);
+        return true;
+    }
+
     static synchronized boolean restoreAccessibility(Context c) {
         if (!isDeviceOwner(c) || !hasPassword(c) || !canWriteSecureSettings(c)) return false;
         List<ComponentName> enabled = enabledAccessibility(c);
@@ -676,8 +705,13 @@ final class Gate {
         }
         List<ComponentName> merged = new ArrayList<>(enabled);
         boolean changed = false;
+        long now = SystemClock.elapsedRealtime();
         for (ComponentName cn : wanted) {
             if (!merged.contains(cn)) {
+                // If Android itself keeps removing a blocker's service (it can refuse apps from
+                // unknown sources), putting it back in a loop would keep rebinding the guard too.
+                // After three tries in a minute, leave it to the lockdown.
+                if (!cn.equals(guardComponent(c)) && !mayReAdd(cn.flattenToString(), now)) continue;
                 merged.add(cn);
                 changed = true;
             }
@@ -897,8 +931,18 @@ final class Gate {
         PackageManager pm = c.getPackageManager();
         AppOpsManager ops = c.getSystemService(AppOpsManager.class);
         PowerManager power = c.getSystemService(PowerManager.class);
+        // Apps Settings Gate pauses itself (lockdown, guard) don't count as paused by someone else.
+        Set<String> ours = getSet(c, K_LOCKDOWN_SUSPENDED);
+        ours.addAll(guardedPackages(c));
         for (String p : prot) {
             try {
+                // Digital Wellbeing's Focus mode and app timers, and the launcher's Pause app,
+                // suspend the app: it can't open its screens and its notifications are hidden.
+                try {
+                    if (ours.contains(p) || !pm.isPackageSuspended(p)) out.add("not paused " + p);
+                } catch (PackageManager.NameNotFoundException e) {
+                    Log.w(TAG, "can't read whether " + p + " is paused", e);
+                }
                 PackageInfo pi = pm.getPackageInfo(p, PackageManager.GET_PERMISSIONS
                         | PackageManager.MATCH_DIRECT_BOOT_AWARE
                         | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
@@ -954,10 +998,31 @@ final class Gate {
      * switched on). While Settings is unlocked nothing is enforced.
      */
     static void checkWatch(Context c) {
-        if (!isDeviceOwner(c) || !hasPassword(c) || isUnlocked(c, Scope.SETTINGS)) return;
+        if (!isDeviceOwner(c) || !hasPassword(c) || isUnlocked(c, Scope.SETTINGS)) {
+            synchronized (Gate.class) {
+                offSince.clear();
+            }
+            return;
+        }
         List<String> missing = unmetExpectations(c);
-        if (!missing.isEmpty()) onTamper(c, new LinkedHashSet<>(missing));
+        // Only what stays off for a few seconds counts: while an app is being updated Android
+        // briefly reports it as missing, which must not start a lockdown.
+        Set<String> confirmed = new LinkedHashSet<>();
+        long now = SystemClock.elapsedRealtime();
+        synchronized (Gate.class) {
+            offSince.keySet().retainAll(missing);
+            for (String m : missing) {
+                Long since = offSince.get(m);
+                if (since == null) offSince.put(m, now);
+                else if (now - since >= WATCH_CONFIRM_MS) confirmed.add(m);
+            }
+        }
+        if (!confirmed.isEmpty()) onTamper(c, confirmed);
     }
+
+    /** How long something expected must stay off before the lockdown starts. */
+    static final long WATCH_CONFIRM_MS = 8000;
+    private static final java.util.Map<String, Long> offSince = new java.util.HashMap<>();
 
     /** Something watched went missing while Settings was locked. */
     static void onTamper(Context c, Set<String> missing) {
@@ -992,6 +1057,8 @@ final class Gate {
         s.add(c.getPackageName());
         s.add("com.android.settings");
         for (String p : protectedPackages(c)) if (isInstalled(c, p)) s.add(p);
+        // Where a paused app is unpaused (Focus mode off, app timer deleted).
+        for (String p : WELLBEING) if (isInstalled(c, p)) s.add(p);
         return s.toArray(new String[0]);
     }
 
@@ -1179,6 +1246,7 @@ final class Gate {
             guardedNow = Collections.emptySet();
             return;
         }
+        step("upgrade", () -> migrate(c));
         boolean hadSettingsWindow = prefs(c).contains(k(Scope.SETTINGS, "elapsed"));
         boolean settingsOpen = isUnlocked(c, Scope.SETTINGS);
         boolean appsOpen = isUnlocked(c, Scope.APPS);
@@ -1228,6 +1296,84 @@ final class Gate {
             }
         });
         step("backup job", () -> EnforceJob.schedule(c));
+    }
+
+    /**
+     * One-time upgrade steps. 2.6: Digital Wellbeing joins a saved guard list, and protected
+     * apps that aren't paused right now are expected to stay that way.
+     */
+    private static void migrate(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getInt(K_MIGRATED, 0) >= 26) return;
+        SharedPreferences.Editor e = p.edit();
+        if (p.contains(K_PACKAGES)) {
+            List<String> g = guardedPackages(c);
+            for (String w : WELLBEING) if (!g.contains(w)) g.add(w);
+            e.putString(K_PACKAGES, String.join("\n", g));
+        }
+        e.putInt(K_MIGRATED, 26).commit();
+        List<String> prot = protectedPackages(c);
+        if (prot.isEmpty()) return;
+        Set<String> cur = currentWatch(c, prot);
+        Set<String> exp = new LinkedHashSet<>(expected(c));
+        for (String pkg : prot) if (cur.contains("not paused " + pkg)) exp.add("not paused " + pkg);
+        setExpectedInternal(c, exp);
+    }
+
+    // ---- reset protection (enterprise factory reset protection) ------------------------------
+
+    static boolean resetProtectionSupported(Context c) {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        try {
+            // Throws UnsupportedOperationException where the phone has no reset-protection storage.
+            dpm(c).getFactoryResetProtectionPolicy(admin(c));
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The Google account IDs that can set the phone up after a recovery-mode reset. */
+    static List<String> resetProtectionAccounts(Context c) {
+        if (!resetProtectionSupported(c)) return new ArrayList<>();
+        try {
+            android.app.admin.FactoryResetProtectionPolicy p =
+                    dpm(c).getFactoryResetProtectionPolicy(admin(c));
+            if (p == null || !p.isFactoryResetProtectionEnabled()) return new ArrayList<>();
+            return new ArrayList<>(p.getFactoryResetProtectionAccounts());
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't read reset protection", e);
+            return new ArrayList<>();
+        }
+    }
+
+    static final java.util.regex.Pattern ACCOUNT_ID = java.util.regex.Pattern.compile("[0-9]{6,32}");
+
+    /**
+     * Sets the accounts (an empty list switches reset protection off). Returns an error message,
+     * or null when Android accepted it.
+     */
+    static String setResetProtection(Context c, List<String> ids) {
+        if (!resetProtectionSupported(c)) {
+            return "This phone doesn't let apps set reset protection.";
+        }
+        for (String id : ids) {
+            if (!ACCOUNT_ID.matcher(id).matches()) {
+                return "Not a Google account ID: " + id + ". It's a long number (see the guide).";
+            }
+        }
+        try {
+            dpm(c).setFactoryResetProtectionPolicy(admin(c), ids.isEmpty() ? null
+                    : new android.app.admin.FactoryResetProtectionPolicy.Builder()
+                            .setFactoryResetProtectionAccounts(ids)
+                            .setFactoryResetProtectionEnabled(true)
+                            .build());
+        } catch (RuntimeException e) {
+            return "Android refused: " + e.getMessage();
+        }
+        // Google Play services keeps the list the setup wizard checks after a reset.
+        step("tell Play services", () -> c.sendBroadcast(new Intent(ACTION_FRP_CONFIG_CHANGED).setPackage(GMS)));
+        return null;
     }
 
     private static void applyRules(Context c, String[] rules, boolean lockedNow) {
@@ -1389,6 +1535,9 @@ final class Gate {
                     dpm.setUserControlDisabledPackages(admin, Collections.emptyList()));
         }
         step("permit accessibility", () -> dpm.setPermittedAccessibilityServices(admin, null));
+        if (resetProtectionSupported(c) && !resetProtectionAccounts(c).isEmpty()) {
+            step("reset protection off", () -> setResetProtection(c, Collections.emptyList()));
+        }
         step("support message", () -> dpm.setShortSupportMessage(admin, null));
         step("cancel alarm", () -> c.getSystemService(AlarmManager.class).cancel(relockIntent(c)));
         step("cancel notification", () -> Notifier.cancel(c));
