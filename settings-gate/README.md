@@ -1,10 +1,11 @@
-# Settings Gate 2.5
+# Settings Gate 2.6
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
 install approvals and adds a password lock on Settings:
 
-- **Settings guard.** An accessibility service closes Settings, Settings search and Samsung's Device
-  care and Modes and Routines the moment they open while locked. It starts during early boot, before
+- **Settings guard.** An accessibility service closes Settings, Settings search, Samsung's Device
+  care and Modes and Routines, and Digital Wellbeing (2.6) the moment they open while locked. It looks
+  again a few seconds later in case a slow-starting screen survived. It starts during early boot, before
   the phone is unlocked. Android 15 and later refuse to let a
   device owner suspend Settings, so on those versions the guard is the lock. On Android 10–14
   Settings is also suspended.
@@ -21,15 +22,19 @@ install approvals and adds a password lock on Settings:
   their permissions revoked.
 - **Expected permissions (2.5).** For each protected app you tick what must stay on: accessibility
   service, device admin, notification access, display over other apps, usage access, alarms &
-  reminders, modify system settings, *Battery: Unrestricted*, *Pause app activity / remove
-  permissions if unused: off*, and runtime permissions (which Settings Gate grants and locks on itself).
-- **Tamper lockdown (2.2).** If anything expected is off while Settings is locked, every other app is
+  reminders, modify system settings, *not paused* (2.6: Focus mode, app timers, Pause app),
+  *Battery: Unrestricted*, *Pause app activity / remove permissions if unused: off*, and runtime
+  permissions (which Settings Gate grants and locks on itself).
+- **Tamper lockdown (2.2).** If anything expected stays off for 8 seconds while Settings is locked
+  (2.6: an app update briefly looks like tampering), every other app is
   paused, calls and texts are blocked (emergency calls still work), and a call in progress is ended,
   until it's back on. It survives restarts.
 - **Restore session (2.3).** During a lockdown, *Restore permissions* opens a session pinned by the
-  device owner where only Settings and the protected apps can be used. The moment everything expected
+  device owner where only Settings, the protected apps and Digital Wellbeing can be used. The moment everything expected
   is back on, the lockdown ends and the phone restarts. No password needed; no time limit. Only they (and Android's own services) may switch on accessibility
   services while Settings is locked.
+- **Reset protection (2.6, optional).** After a recovery-mode reset, only the Google accounts you name
+  can set the phone up again.
 - **App installs behind the password.** No installs or updates (Play Store included), sideloading,
   uninstalls or force stops until app installs are unlocked.
 
@@ -103,13 +108,21 @@ Common `dpm` errors:
 ## Admin options (password)
 
 - **Protected apps.** One package name per line. A newly protected app starts with everything it has
-  on now expected, plus unrestricted battery and keeping permissions when unused.
+  on now expected, plus not paused, unrestricted battery and keeping permissions when unused.
 - **Expected to stay on.** A tick box per item for each protected app, showing whether it's on now.
   Saving while Settings is locked with a ticked item off asks first, since that starts a lockdown.
 - **Closed while Settings is locked.** Default: `com.android.settings`,
   `com.android.settings.intelligence`, `com.google.android.settings.intelligence`,
-  `com.samsung.android.lool`, `com.samsung.android.app.routines`. Packages that aren't installed are
-  ignored.
+  `com.samsung.android.lool`, `com.samsung.android.app.routines`, `com.google.android.apps.wellbeing`,
+  `com.samsung.android.forest`. Packages that aren't installed are ignored. Updating from 2.5 adds the
+  two Digital Wellbeing packages to a saved list once.
+- **Reset protection.** Google account IDs, one per line; empty switches it off. To find an ID, the
+  password holder opens Google's [People API `people.get` page](https://developers.google.com/people/api/rest/v1/people/get),
+  uses *Try this method* with `resourceName` = `people/me` and `personFields` = `names`, signs in, and
+  copies the digits after `people/` in the answer. Before switching it on, make sure **OEM unlocking**
+  in Developer options is off: Google notes that reset protection does nothing while it's on. A new
+  account can take up to 72 hours to count. If every named account is lost, a recovery-mode reset leaves
+  the phone stuck at setup until the manufacturer unlocks it.
 - **Protections** (all on): Settings guard; restart on pinning; accessibility allow-list;
   device-admin tripwire; tamper lockdown.
 - **Rules** (all on, each can be switched off):
@@ -149,7 +162,15 @@ Settings Gate also stops itself from being force-stopped, having its data cleare
 ## Limits
 
 - **Recovery-mode factory reset** (power + volume keys at boot) can't be blocked by any app. It wipes
-  the phone, which removes Settings Gate.
+  the phone, which removes Settings Gate. With reset protection on, the wiped phone can only be set up
+  again with a named account. That part is untested: the emulators have no reset-protection storage.
+- **Pausing apps.** In the tests Android refused to pause any app while app installs were locked (the
+  app rules forbid it), and refused to pause a blocker with an active device admin at all. So Digital
+  Wellbeing's Focus mode and app timers likely can't pause anything while app installs are locked. The
+  *not paused* check matters for blockers without a device admin, during an app-installs unlock; the
+  test blocker has an admin, so that check is untested.
+- **Archiving** (Android 15+, removes an app's code but keeps its data) was refused for the protected
+  blocker because *Pause app activity if unused* is off, which is already expected.
 - **Settings flashes before it closes.** Android draws it before the guard can act; in the tests it
   closed 0.4–2.1 s after being drawn.
 - **Other apps' device admin can't be locked on** (Android removed that in 7.0). The guard closes the
@@ -190,27 +211,35 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.5) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.6) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
-GitHub Actions (`.github/workflows/settings-gate.yml`, on the `settings-gate` branch only) builds the
+GitHub Actions (`.github/workflows/settings-gate.yml`, on `main` and the `settings-gate` branch) builds the
 release APK with a throwaway CI signing key, runs the unit tests (PBKDF2 against RFC 7914 vectors), then
 runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand-ins: a "blocker" with an
 accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
 user would.
 
-Results for 2.5 (December 8, 2026): **Android 15: 84 of 84 checks passed. Android 16: 84 of 84.
-Android 17: 84 of 85**; the one miss is the stock Android 17 Wi-Fi tile, which disconnects instead of
-switching Wi-Fi off (Bluetooth and airplane mode toggled fine). The adb cut-off scenario passed on 17.
+Results for 2.6 (December 8, 2026): **Android 15: 91 of 91 checks passed. Android 16: 91 of 91.
+Android 17: 90 of 92.** One miss is the stock Android 17 Wi-Fi tile, which disconnects instead of
+switching Wi-Fi off. The other is one check after a restart. A "Pixel Launcher isn't responding" dialog
+from the overloaded emulator sat over Settings, so the guard couldn't see Settings behind it. The same
+check passed on 15 and 16 and in two other places on 17. The adb cut-off scenario passed on 17.
 
 | Area | Result on 15, 16 and 17 |
 |---|---|
 | 16 ways into Settings while locked, fast repeated launches, quick-panel long-press | closed |
-| Settings after a restart | closed 0.06–2.1 s after it was drawn |
+| Digital Wellbeing (on these images) | closed |
+| Settings after a restart | closed 0.06–2 s after it was drawn (17: see above) |
 | Pinning another app, or Settings itself racing the guard | phone restarted |
 | Guard / blocker accessibility switched off, master switch off | back on; lockdown started |
 | Battery optimisation back on; unused-app switch on; display over other apps revoked | lockdown started |
+| Pausing any app with app installs locked | Android refused |
+| Pausing the blocker with app installs unlocked | Android refused (the blocker has an active device admin), so the *not paused* check itself wasn't reached |
+| Updating the protected blocker | no lockdown |
+| Archiving the protected blocker, with uninstalls unlocked and locked | refused ("opted out of archiving", because *Pause app activity if unused* is off); an unprotected app archived as a control |
+| Reset protection | "Not available on this phone" on all three emulators, which have no reset-protection storage |
 | During a lockdown | other apps paused; incoming call rejected; call in progress ended (17; 15 and 16 couldn't place one) |
 | Restore session | pinned; Home and other apps blocked; Settings usable; restart and release once restored |
 | Password release after restoring | released, apps and calls back |
@@ -218,7 +247,7 @@ switching Wi-Fi off (Bluetooth and airplane mode toggled fine). The adb cut-off 
 | Installs, sideloading, uninstalls while locked / with app installs unlocked | refused / worked |
 | Wrong-password lockout, Admin options gating, timer relock, restart ends an unlock, removal | pass |
 
-Not covered: Samsung's One UI (the tests use Google's Android), and the recents screen's own Pin button
-(the script makes the same two system calls it makes).
+Not covered: Samsung's One UI (the tests use Google's Android), the recents screen's own Pin button
+(the script makes the same two system calls it makes), and reset protection on a real phone.
 
 Results are force-pushed to the `settings-gate-ci-results` branch.
