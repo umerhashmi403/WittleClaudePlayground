@@ -102,7 +102,7 @@ guard_attempt() {
   local name="$1" out t0 seen="" seen_at=0 gone_at=0 f i
   shift
   home
-  [ -n "$GA_LOG" ] && sh_ logcat -c > /dev/null 2>&1
+  [ -n "${GA_LOG:-}" ] && sh_ logcat -c > /dev/null 2>&1
   t0=$(now_ms)
   out="$(sh_ am start "$@")"
   for i in $(seq 1 "${GA_TRIES:-14}"); do
@@ -113,7 +113,7 @@ guard_attempt() {
     sleep 0.2
   done
   local drawn="" closed="" lag=""
-  if [ -n "$GA_LOG" ]; then
+  if [ -n "${GA_LOG:-}" ]; then
     timeout 20 adb logcat -d -v epoch > "$OUT/.ga.log" 2> /dev/null
     drawn="$(grep -m1 -E 'Displayed (com.android.settings|com.google.android.settings)' "$OUT/.ga.log" | awk '{print $1}')"
     [ -n "$drawn" ] && closed="$(awk -v d="$drawn" '$1 >= d && /guard closed a locked window/ {print $1; exit}' "$OUT/.ga.log")"
@@ -168,9 +168,14 @@ adb install -r "$BLOCKER_APK" | tail -1
 adb push "$SIDELOAD_APK" /data/local/tmp/sideload.apk > /dev/null
 sh_ chmod 644 /data/local/tmp/sideload.apk
 
-# The user's existing blocker: accessibility service on, device admin active.
-sh_ settings put secure enabled_accessibility_services "$BLOCKER_A11Y" > /dev/null
-sh_ settings put secure accessibility_enabled 1 > /dev/null
+# The user's existing blocker: accessibility service on, device admin active. Android can overwrite
+# the list while it is still registering the newly installed app, so write it until it sticks.
+sleep 5
+for _ in $(seq 1 10); do
+  sh_ settings put secure enabled_accessibility_services "$BLOCKER_A11Y" > /dev/null
+  sh_ settings put secure accessibility_enabled 1 > /dev/null
+  sleep 3; has_a11y "$BLOCKER_A11Y" && break
+done
 sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null
 sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
@@ -313,13 +318,13 @@ tile_toggle() { # name regex key [dialog-toggle-id]
   qs_open; shot "qs-$1"
   if ! tile_tap "$2"; then cp "$DUMP" "$OUT/fail-qs-$1.xml" 2> /dev/null; result "quick-panel-$1" INFO "tile not found on this image"; qs_close; home; return; fi
   sleep 4; after="$(state_of "$3")"; how="tile"
-  if [ "$before" = "$after" ] && [ -n "$4" ] && tap_node id "$4"; then  # the tile opened a dialog
+  if [ "$before" = "$after" ] && [ -n "${4:-}" ] && tap_node id "$4"; then  # the tile opened a dialog
     shot "qs-$1-dialog"; how="tile's dialog"; sleep 4; after="$(state_of "$3")"
   fi
   if [ "$before" != "$after" ]; then
     result "quick-panel-$1" PASS "$3 $before -> $after via the $how while Settings is locked"
     if [ "$how" = "tile" ]; then qs_open; tile_tap "$2" > /dev/null; sleep 3
-    else tap_node id "$4" > /dev/null; sleep 3; back; fi
+    else tap_node id "${4:-}" > /dev/null; sleep 3; back; fi
   else
     shot "qs-$1-after"; result "quick-panel-$1" FAIL "$3 stayed $before (focus $(focus))"
   fi
