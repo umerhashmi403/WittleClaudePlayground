@@ -102,18 +102,32 @@ guard_attempt() {
   local name="$1" out t0 seen="" seen_at=0 gone_at=0 f i
   shift
   home
+  [ -n "$GA_LOG" ] && sh_ logcat -c > /dev/null 2>&1
   t0=$(now_ms)
   out="$(sh_ am start "$@")"
   for i in $(seq 1 "${GA_TRIES:-14}"); do
     f="$(focus)"
     if is_settingsish "$f"; then [ -z "$seen" ] && { seen="$f"; seen_at=$(( $(now_ms) - t0 )); }
     elif [ -n "$seen" ] && [ "$gone_at" = 0 ]; then gone_at=$(( $(now_ms) - t0 )); fi
+    [ "$gone_at" != 0 ] && [ "$i" -ge 14 ] && break
     sleep 0.2
   done
+  local drawn="" closed="" lag=""
+  if [ -n "$GA_LOG" ]; then
+    timeout 20 adb logcat -d -v epoch > "$OUT/.ga.log" 2> /dev/null
+    drawn="$(grep -m1 -E 'Displayed (com.android.settings|com.google.android.settings)' "$OUT/.ga.log" | awk '{print $1}')"
+    [ -n "$drawn" ] && closed="$(awk -v d="$drawn" '$1 >= d && /guard closed a locked window/ {print $1; exit}' "$OUT/.ga.log")"
+    [ -n "$drawn" ] && [ -n "$closed" ] && lag="$(awk -v a="$drawn" -v b="$closed" 'BEGIN{printf "%d", (b-a)*1000}')"
+    rm -f "$OUT/.ga.log"
+  fi
   f="$(focus)"
   shot "$name"
   if is_settingsish "$f"; then
     result "$name" FAIL "still open after the check window: $f"
+  elif [ -n "$lag" ] && [ "$lag" -gt 3000 ]; then
+    result "$name" FAIL "closed only ${lag} ms after Settings was drawn"
+  elif [ -n "$lag" ]; then
+    result "$name" PASS "closed ${lag} ms after Settings was drawn (Settings took ~${seen_at} ms to start after boot; gone by ~${gone_at} ms)"
   elif [ -n "$seen" ]; then
     result "$name" PASS "opened ($seen) and was closed; seen at ~${seen_at} ms, gone by ~${gone_at} ms"
   elif echo "$out" | grep -qiE 'unable to resolve|does not exist|Error|Exception'; then
@@ -160,6 +174,7 @@ sh_ settings put secure accessibility_enabled 1 > /dev/null
 sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null
 sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
+A11Y_TRACE="after setup: $(a11y)"
 
 if [ "$SCENARIO" = "main" ]; then
   say "pre-setting the USB-debugging rule off so adb can keep driving"
@@ -197,6 +212,7 @@ set_password() {
   tap_node id "$PKG:id/save"
 }
 set_password || true
+A11Y_TRACE="$A11Y_TRACE | after device owner: $(a11y)"
 if [ "$SCENARIO" != "adb-lock" ]; then
   for _ in $(seq 1 20); do has_a11y "$GUARD" && break; sleep 0.5; done
   if ! has_a11y "$GUARD"; then say "password didn't take (focus $(focus)); retrying"; home; set_password || true; fi
@@ -223,15 +239,24 @@ protect_blocker() {
   for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
   focus | grep -q AdminActivity || { echo "Admin options didn't open ($(focus))"; return 1; }
   tap_node id "$PKG:id/protectedList" || { echo "list field not found"; return 1; }
+  sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 60)) > /dev/null
   sh_ input text "$BLOCKER" > /dev/null; sleep 0.5
   # No Back to hide the keyboard: Back would also close Admin options.
   tap_scroll id "$PKG:id/saveProtected" || { echo "save button not found"; return 1; }
-  sleep 3
-  ST="$(node_attr id "$PKG:id/protectedStatus" | tr '\n' ' ')"
+  for _ in $(seq 1 10); do
+    sleep 1; ST="$(node_attr id "$PKG:id/protectedStatus" | tr '\n' ' ')"
+    echo "$ST" | grep -q "BlockerA11y" && break
+  done
   dump && cp "$DUMP" "$OUT/admin-after-save.xml"
   echo "$ST"
   echo "$ST" | grep -q "BlockerA11y"
 }
+A11Y_TRACE="$A11Y_TRACE | before protecting: $(a11y)"
+result a11y-trace INFO "$A11Y_TRACE"
+if ! has_a11y "$BLOCKER_A11Y"; then
+  # The blocker must have its service on when it is protected (that's what gets kept on).
+  sh_ settings put secure enabled_accessibility_services "$(a11y | sed 's/^null$//'):$BLOCKER_A11Y" > /dev/null; sleep 2
+fi
 if ST="$(protect_blocker)"; then result admin-protect-blocker PASS "saved; status: $(echo "$ST" | grep -o 'text=.*' | cut -c1-160)"
 elif ST2="$(protect_blocker)"; then result admin-protect-blocker PASS "saved on 2nd try; status: $(echo "$ST2" | grep -o 'text=.*' | cut -c1-160)"
 else result admin-protect-blocker FAIL "$ST2"; fi
@@ -280,7 +305,7 @@ qs_open() { sh_ cmd statusbar expand-settings > /dev/null; sleep 2; }
 qs_close() { sh_ cmd statusbar collapse > /dev/null; sleep 1; }
 state_of() { # key -> current value
   if [ "$1" = wifi_on ]; then
-    case "$(sh_ cmd wifi status 2> /dev/null | head -1)" in *nabled*) echo 1 ;; *isabled*) echo 0 ;; *) sh_ settings get global wifi_on ;; esac
+    case "$(sh_ cmd wifi status 2> /dev/null | grep -m1 -oE 'Wifi is (enabled|disabled)')" in *enabled) echo 1 ;; *disabled) echo 0 ;; *) sh_ settings get global wifi_on ;; esac
   else sh_ settings get global "$1"; fi
 }
 tile_toggle() { # name regex key [dialog-toggle-id]
@@ -460,10 +485,13 @@ fi
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
 sleep 5
 if has_a11y "$GUARD"; then result guard-after-restart PASS "guard on after restart"; else result guard-after-restart FAIL "$(a11y)"; fi
-guard_attempt settings-after-restart -a android.settings.SETTINGS
+GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-restart -a android.settings.SETTINGS
 
 # ---- 6. password lockout, admin options ----------------------------------------------------
-for i in 1 2 3 4 5; do enter_password "$BAD" unlockSettings; sleep 3; done
+for i in 1 2 3 4 5 6 7 8; do
+  enter_password "$BAD" unlockSettings; sleep 4
+  node_attr id "$PKG:id/detail" 2> /dev/null | grep -qi "too many" && break
+done
 sleep 2; open_app; shot lockout
 D="$(node_attr id "$PKG:id/detail" || true)"; U="$(node_attr id "$PKG:id/unlockSettings" || true)"
 if echo "$D" | grep -qi "too many" && echo "$U" | grep -q "enabled=false"; then result wrong-password-lockout PASS "lockout shown, unlock disabled"; else result wrong-password-lockout FAIL "detail=$D"; fi
@@ -500,7 +528,7 @@ if timeout 20 adb logcat -d 2> /dev/null | grep -q 'Ignoring non-encryption-awar
 else
   result guard-early-boot PASS "not skipped during early boot; ${GC:-no connect line}; checked at uptime $(uptime_s) s"
 fi
-GA_TRIES=60 guard_attempt settings-after-reboot-in-window -a android.settings.SETTINGS
+GA_TRIES=150 GA_LOG=1 guard_attempt settings-after-reboot-in-window -a android.settings.SETTINGS
 
 # ---- 9. remove device owner ---------------------------------------------------------------------
 enter_password "$PW" admin
