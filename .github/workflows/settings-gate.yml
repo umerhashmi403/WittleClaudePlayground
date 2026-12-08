@@ -3,7 +3,7 @@ name: settings-gate
 # Lives only on the settings-gate branch; touches nothing else in the repo.
 on:
   push:
-    branches: [settings-gate]
+    branches: [main, settings-gate]
     paths:
       - 'settings-gate/**'
       - '.github/workflows/settings-gate.yml'
@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: settings-gate
+  group: settings-gate-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

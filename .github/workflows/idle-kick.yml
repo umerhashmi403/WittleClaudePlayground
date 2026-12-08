@@ -1,0 +1,121 @@
+name: idle-kick
+
+on:
+  push:
+    paths:
+      - 'idle-kick/**'
+      - '.github/workflows/idle-kick.yml'
+  workflow_dispatch:
+    inputs:
+      api_levels:
+        description: 'Emulator API levels (JSON list)'
+        default: '[35, 36]'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: idle-kick-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Emulator API levels for push-triggered runs: Android 15 and 16, the versions that matter.
+  PUSH_API_LEVELS: '[35, 36]'
+
+jobs:
+  # Fast checks: compile, Robolectric unit tests, lint, script parsing.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: idle-kick
+    outputs:
+      api_levels: ${{ steps.levels.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: SDK packages (runner's preinstalled SDK)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" | tail -2
+
+      - name: Build, unit tests, lint
+        run: >
+          ./gradlew --no-daemon --stacktrace
+          :app:assembleDebug :app:assembleRelease
+          :testapps:assembleTargetDebug :testapps:assembleOtherDebug
+          :app:testDebugUnitTest :app:lintRelease
+
+      - name: Check the emulator script's parsing (offline)
+        run: bash ci/test_e2e_parsing.sh
+
+      - name: Collect APKs
+        run: |
+          mkdir -p apks
+          cp app/build/outputs/apk/debug/app-debug.apk apks/
+          cp app/build/outputs/apk/release/app-release.apk apks/app-release-debugsigned.apk
+          cp testapps/build/outputs/apk/target/debug/testapps-target-debug.apk apks/testtarget.apk
+          cp testapps/build/outputs/apk/other/debug/testapps-other-debug.apk apks/testother.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idle-kick-apks
+          path: idle-kick/apks/
+
+      - name: Unit test summary
+        if: always()
+        run: python3 ci/junit_summary.py app/build/test-results/testDebugUnitTest >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idle-kick-unit-and-lint
+          path: |
+            idle-kick/app/build/reports/
+            idle-kick/app/build/test-results/
+
+      - id: levels
+        run: echo "list=${{ github.event.inputs.api_levels || env.PUSH_API_LEVELS }}" >> "$GITHUB_OUTPUT"
+
+  # End-to-end on real Android emulators.
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(needs.build.outputs.api_levels) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: idle-kick-apks
+          path: idle-kick/apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator end-to-end tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          E2E_OUT: e2e-out/api-${{ matrix.api }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          working-directory: idle-kick
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash ci/e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idle-kick-e2e-api-${{ matrix.api }}
+          path: idle-kick/e2e-out/

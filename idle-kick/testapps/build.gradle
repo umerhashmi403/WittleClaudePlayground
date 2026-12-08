@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Two throwaway apps for the emulator tests:
+//   target → app.idlekick.testtarget (the app the rules lock)
+//   other  → app.idlekick.testother  (a second app; can open itself in picture-in-picture)
+android {
+    namespace 'app.idlekick.testapp'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 29
+        targetSdk 34
+        versionCode 1
+        versionName '1'
+    }
+
+    flavorDimensions = ['role']
+    productFlavors {
+        target {
+            dimension 'role'
+            applicationId 'app.idlekick.testtarget'
+            resValue 'string', 'app_name', 'IK Target'
+        }
+        other {
+            dimension 'role'
+            applicationId 'app.idlekick.testother'
+            resValue 'string', 'app_name', 'IK Other'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

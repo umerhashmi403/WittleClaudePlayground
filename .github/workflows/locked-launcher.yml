@@ -1,0 +1,82 @@
+name: locked-launcher
+
+on:
+  push:
+    paths:
+      - 'no-uninstall-launcher/**'
+      - '.github/workflows/locked-launcher.yml'
+  workflow_dispatch:
+    inputs:
+      apis:
+        description: 'Emulator API levels, as a JSON list'
+        default: '[30, 35, 36]'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: locked-launcher-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: no-uninstall-launcher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: SDK packages (runner's preinstalled SDK)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0" | tail -2
+      - name: Build APK
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: locked-launcher-apk
+          path: no-uninstall-launcher/app/build/outputs/apk/debug/app-debug.apk
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(github.event.inputs.apis || '[30, 35, 36]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: locked-launcher-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Boot touch lock end-to-end test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash no-uninstall-launcher/ci/e2e.sh apk/app-debug.apk results/api-${{ matrix.api }}
+      - name: Results
+        if: always()
+        run: |
+          cat results/api-${{ matrix.api }}/results.txt || true
+          { echo '```'; cat results/api-${{ matrix.api }}/results.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-results-api-${{ matrix.api }}
+          path: results/

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stopwatch: ring, crown, and a hand pointing at "time's up". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:pathData="M54,36 A20,20 0 1,1 53.99,36 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M49,27 L59,27 L59,32 L49,32 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,33 L56,33 L56,37 L52,37 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFB547"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M54,56 L54,44" />
+    <path
+        android:fillColor="#FFB547"
+        android:pathData="M54,56 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>

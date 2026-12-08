@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Idle Kick</string>
+    <string name="new_rule">New rule</string>
+    <string name="service_label">Idle Kick enforcer</string>
+    <string name="service_desc">While one of your Idle Kick rules is running, this watches which app is in front and whether the screen is being touched. If a locked app stays in front past its idle limit with no touch, you\'re sent to the home screen. It only looks at which app owns each window; it doesn\'t read or store any text on screen.</string>
+    <string name="admin_desc">Keeps Idle Kick from being force-stopped or cleared while rules are running.</string>
+</resources>

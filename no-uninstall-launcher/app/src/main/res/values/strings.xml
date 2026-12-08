@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Locked Launcher</string>
+    <string name="search_hint">Search apps</string>
+    <string name="admin_label">Locked Launcher uninstall protection</string>
+    <string name="admin_description">Stops Locked Launcher from being uninstalled until this is turned off.</string>
+    <string name="admin_explanation">Turning this on means Locked Launcher can\'t be uninstalled until you turn device admin off again in Settings.</string>
+    <string name="admin_banner">Uninstall protection is off. Tap to turn it on.</string>
+    <string name="admin_disable_warning">Turning this off lets Locked Launcher be uninstalled.</string>
+    <string name="guard_label">Locked Launcher uninstall blocker</string>
+    <string name="guard_description">Covers the system uninstall confirmation with a screen that blocks touches, and backs out of it, so apps can\'t be uninstalled. Also blocks the screen for 60 seconds after a reboot so Tasker can finish starting up.</string>
+    <string name="boot_lock_message">Starting up\u2026\n\nApps unlock in %1$d s</string>
+    <string name="boot_lock_toast">Starting up. Apps unlock in %1$d s.</string>
+    <string name="guard_blocked">Uninstalling apps is blocked</string>
+    <string name="guard_banner">Uninstall blocker is off. Tap to open Accessibility settings and turn on \"Locked Launcher uninstall blocker\".</string>
+</resources>
