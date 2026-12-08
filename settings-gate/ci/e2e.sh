@@ -769,7 +769,8 @@ if sh_ dumpsys device_policy | grep -q 'BlockerAdmin'; then
     wait_boot
     result admin-tripwire PASS "blocker's device admin switched off while locked ($OUTR); phone restarted"
     open_app; sleep 1
-    for _ in 1 2 3 4; do D="$(node_attr id "$PKG:id/detail" || true)"; echo "$D" | grep -q "Device admin switched off" && break; sleep 2; done
+    for _ in 1 2 3 4; do D="$(node_attr id "$PKG:id/detail" || true)"; echo "$D" | grep -q "Device admin switched off" && break; sleep 2; open_app; done
+    shot tripwire-main
     if echo "$D" | grep -q "Device admin switched off"; then result admin-tripwire-logged PASS "$(echo "$D" | grep -o 'Device admin switched off[^\]*' | head -1 | cut -c1-140)"
     else result admin-tripwire-logged FAIL "main screen: $(echo "$D" | cut -c1-160)"; fi
     if in_lockdown; then result admin-tripwire-lockdown PASS "lockdown on after the restart"; else result admin-tripwire-lockdown FAIL "no lockdown after the restart"; fi

@@ -101,7 +101,12 @@ public class GuardService extends AccessibilityService {
             });
         }
         CharSequence pkg = event.getPackageName();
-        if (pkg != null && isGuarded(pkg.toString())) {
+        int type = event.getEventType();
+        // A guarded app's notifications and announcements aren't screens (Digital Wellbeing
+        // posts them); only window events count.
+        if (pkg != null && isGuarded(pkg.toString())
+                && type != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+                && type != AccessibilityEvent.TYPE_ANNOUNCEMENT) {
             kick(pkg.toString());
             return;
         }
@@ -128,22 +133,34 @@ public class GuardService extends AccessibilityService {
 
     private void checkActiveWindow() {
         String p = activePackage();
-        if (p != null && isGuarded(p)) kick(p);
+        if (p != null && isGuarded(p)) {
+            kick(p);
+            return;
+        }
+        // A guarded screen can also sit under another window, such as a system dialog.
+        String under = guardedWindowPackage();
+        if (under != null) kick(under);
     }
 
     /** True if any window on screen (split screen, pop-up view included) is a guarded app's. */
     private boolean guardedWindowShown() {
+        return guardedWindowPackage() != null;
+    }
+
+    private String guardedWindowPackage() {
         try {
             for (AccessibilityWindowInfo w : getWindows()) {
+                // App screens only, so an app's own floating overlay can't cause a loop of Backs.
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
                 AccessibilityNodeInfo r = w.getRoot();
                 if (r != null && r.getPackageName() != null
                         && isGuarded(r.getPackageName().toString())) {
-                    return true;
+                    return r.getPackageName().toString();
                 }
             }
         } catch (RuntimeException ignored) {
         }
-        return false;
+        return null;
     }
 
     private boolean anythingPinned() {
