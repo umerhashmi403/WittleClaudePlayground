@@ -9,6 +9,7 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Build;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -132,6 +133,13 @@ public class AdminActivity extends Activity {
         addRules(findViewById(R.id.hardening), Gate.HARDENING);
         addRules(findViewById(R.id.appRules), Gate.APP_RULES);
         addRules(findViewById(R.id.settingsRules), Gate.SETTINGS_RULES);
+
+        // Daily limits with the password: raising and removing limits too.
+        findViewById(R.id.adminLimits).setOnClickListener(v -> {
+            Gate.markAdminAuthorized();
+            startActivity(new Intent(this, LimitsActivity.class)
+                    .putExtra(LimitsActivity.EXTRA_ADMIN, true));
+        });
 
         // Reset protection
         EditText frp = findViewById(R.id.frpAccounts);

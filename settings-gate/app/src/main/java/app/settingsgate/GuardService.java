@@ -4,6 +4,10 @@ import android.accessibilityservice.AccessibilityService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
+import android.os.PowerManager;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.Context;
 import android.database.ContentObserver;
 import android.net.Uri;
@@ -38,8 +42,12 @@ public class GuardService extends AccessibilityService {
     private final Runnable adminPoll = new Runnable() {
         @Override
         public void run() {
+            // Daily limits: what's on screen now (read here, on the main thread).
+            final List<String> onScreen = appWindowPackages();
+            final boolean screenOn = isScreenOn();
             adminChecks.execute(() -> {
                 Context app = getApplicationContext();
+                Limits.sample(app, onScreen, screenOn);
                 if (Gate.checkRestoreComplete(app)) return;
                 Gate.expireRestoreSession(app);
                 Gate.checkWatch(app);
@@ -115,9 +123,34 @@ public class GuardService extends AccessibilityService {
         }
     }
 
+    /** Closed on sight: guarded apps while Settings is locked, and apps out of time today. */
     private boolean isGuarded(String pkg) {
         Set<String> g = Gate.guardedNow(this);
-        return !g.isEmpty() && g.contains(pkg);
+        return (!g.isEmpty() && g.contains(pkg)) || Limits.isBlocked(pkg);
+    }
+
+    /** Packages with an app window on screen (split screen, pop-up view and PiP included). */
+    private List<String> appWindowPackages() {
+        List<String> out = new ArrayList<>();
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && r.getPackageName() != null) out.add(r.getPackageName().toString());
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
+
+    private boolean isScreenOn() {
+        try {
+            PowerManager pm = getSystemService(PowerManager.class);
+            KeyguardManager km = getSystemService(KeyguardManager.class);
+            return pm != null && pm.isInteractive() && (km == null || !km.isKeyguardLocked());
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private String activePackage() {
@@ -201,7 +234,13 @@ public class GuardService extends AccessibilityService {
         }, 120);
         if (now - lastToast > 4000) {
             lastToast = now;
-            Toast.makeText(this, R.string.support_message, Toast.LENGTH_SHORT).show();
+            Set<String> g = Gate.guardedNow(this);
+            if (Limits.isBlocked(pkg) && !g.contains(pkg)) {
+                Toast.makeText(this, Limits.label(this, pkg) + ": time's up for today",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, R.string.support_message, Toast.LENGTH_SHORT).show();
+            }
         }
         // Look again shortly: a screen that was still starting may only appear after the Back.
         for (long d : RECHECK_MS) handler.postDelayed(recheck, d);

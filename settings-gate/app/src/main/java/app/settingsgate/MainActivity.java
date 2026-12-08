@@ -97,6 +97,8 @@ public class MainActivity extends Activity {
         });
         unlockApps.setOnClickListener(v -> checkPassword(Action.APPS));
         admin.setOnClickListener(v -> checkPassword(Action.ADMIN));
+        findViewById(R.id.limits).setOnClickListener(v ->
+                startActivity(new Intent(this, LimitsActivity.class)));
         releaseLockdown.setOnClickListener(v -> checkPassword(Action.RELEASE));
         lockNow.setOnClickListener(v -> {
             Gate.lockNow(this);

@@ -59,7 +59,7 @@ public class RestoreActivity extends Activity {
         root.addView(title);
 
         TextView help = new TextView(this);
-        help.setText("Switch each item below back on. Only Settings and your protected apps can be "
+        help.setText("Switch each item below back on. Only Settings, your protected apps and Digital Wellbeing can be "
                 + "opened until you're done. The moment everything is back on, the lockdown ends "
                 + "and the phone restarts.");
         help.setPadding(0, pad / 2, 0, pad / 2);

@@ -62,6 +62,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- Daily limits: anyone can make them stricter; Admin options opens it for any change. -->
+        <activity
+            android:name=".LimitsActivity"
+            android:exported="false"
+            android:label="Daily limits" />
+
         <activity
             android:name=".SetupActivity"
             android:exported="false"

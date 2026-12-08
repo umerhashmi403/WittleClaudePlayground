@@ -2,4 +2,6 @@
 <resources>
     <item name="restoreStatus" type="id" />
     <item name="restoreLeave" type="id" />
+    <item name="limitsMode" type="id" />
+    <item name="limitsSave" type="id" />
 </resources>

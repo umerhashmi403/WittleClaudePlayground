@@ -208,7 +208,7 @@ final class Gate {
     }
 
     /** Device-protected storage: readable right after a reboot, before the phone is unlocked. */
-    private static SharedPreferences prefs(Context c) {
+    static SharedPreferences prefs(Context c) {
         Context de = c.getApplicationContext().createDeviceProtectedStorageContext();
         return de.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -933,6 +933,7 @@ final class Gate {
         PowerManager power = c.getSystemService(PowerManager.class);
         // Apps Settings Gate pauses itself (lockdown, guard) don't count as paused by someone else.
         Set<String> ours = getSet(c, K_LOCKDOWN_SUSPENDED);
+        ours.addAll(getSet(c, Limits.K_SUSPENDED));
         ours.addAll(guardedPackages(c));
         for (String p : prot) {
             try {
@@ -1077,6 +1078,12 @@ final class Gate {
         step("lock task packages", () -> dpm.setLockTaskPackages(admin(c), restorePackages(c)));
         step("lock task features", () -> dpm.setLockTaskFeatures(admin(c),
                 DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS));
+        // Unpause guarded apps such as Digital Wellbeing (Android 14 and earlier also Settings).
+        step("unpause guarded apps", () -> {
+            synchronized (Gate.class) {
+                applySuspension(c, false);
+            }
+        });
         return true;
     }
 
@@ -1087,6 +1094,11 @@ final class Gate {
         }
         // Emptying the list ends the pinned session.
         step("clear lock task packages", () -> dpm(c).setLockTaskPackages(admin(c), new String[0]));
+        step("pause guarded apps", () -> {
+            synchronized (Gate.class) {
+                if (!isUnlocked(c, Scope.SETTINGS)) applySuspension(c, true);
+            }
+        });
         GuardService.requestCheck();
     }
 
@@ -1189,7 +1201,10 @@ final class Gate {
                     for (String p : fresh) if (!f.contains(p)) ours.add(p);
                 }
             } else if (!ours.isEmpty()) {
-                String[] stuck = dpm.setPackagesSuspended(admin, ours.toArray(new String[0]), false);
+                Set<String> release = new LinkedHashSet<>(ours);
+                release.removeAll(heldByOthers(c, K_LOCKDOWN_SUSPENDED)); // e.g. out of time today
+                String[] stuck = release.isEmpty() ? null
+                        : dpm.setPackagesSuspended(admin, release.toArray(new String[0]), false);
                 ours.clear();
                 if (stuck != null) Collections.addAll(ours, stuck);
             }
@@ -1199,12 +1214,24 @@ final class Gate {
 
     // ---- suspension (works on Android 14 and earlier) ----------------------------------------
 
-    private static Set<String> getSet(Context c, String key) {
+    static Set<String> getSet(Context c, String key) {
         return new LinkedHashSet<>(parsePackages(prefs(c).getString(key, "")));
     }
 
-    private static void putSet(Context c, String key, Set<String> set) {
+    static void putSet(Context c, String key, Set<String> set) {
         prefs(c).edit().putString(key, String.join("\n", set)).commit();
+    }
+
+    /**
+     * Apps Settings Gate pauses for other reasons than {@code key} (the guard on Android 14 and
+     * earlier, the lockdown, daily limits), which must stay paused when {@code key}'s are released.
+     */
+    static Set<String> heldByOthers(Context c, String key) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String k : new String[] {K_SUSPENDED, K_LOCKDOWN_SUSPENDED, Limits.K_SUSPENDED}) {
+            if (!k.equals(key)) out.addAll(getSet(c, k));
+        }
+        return out;
     }
 
     private static void applySuspension(Context c, boolean lock) {
@@ -1216,9 +1243,10 @@ final class Gate {
         Set<String> release = new LinkedHashSet<>(ours);
         if (lock) release.removeAll(wanted);
         if (!lock) release.addAll(wanted);
+        ours.removeAll(release);
+        release.removeAll(heldByOthers(c, K_SUSPENDED));
         if (!release.isEmpty()) {
             String[] stuck = dpm.setPackagesSuspended(admin, release.toArray(new String[0]), false);
-            ours.removeAll(release);
             if (stuck != null) Collections.addAll(ours, stuck);
         }
         Set<String> failed = new LinkedHashSet<>();
@@ -1247,6 +1275,7 @@ final class Gate {
             return;
         }
         step("upgrade", () -> migrate(c));
+        step("daily limits", () -> Limits.enforce(c));
         boolean hadSettingsWindow = prefs(c).contains(k(Scope.SETTINGS, "elapsed"));
         boolean settingsOpen = isUnlocked(c, Scope.SETTINGS);
         boolean appsOpen = isUnlocked(c, Scope.APPS);
@@ -1254,7 +1283,9 @@ final class Gate {
         if (!appsOpen) clearWindow(c, Scope.APPS);
 
         guardedNow = computeGuarded(c);
-        step("suspension", () -> applySuspension(c, !settingsOpen));
+        // Not during a restore session: Digital Wellbeing (guarded) must open to unpause an app.
+        boolean restoring = restoreSessionActive(c);
+        step("suspension", () -> applySuspension(c, !settingsOpen && !restoring));
         if (hadSettingsWindow && !settingsOpen) {
             // An already-open Settings screen sends no new event: have the guard look now, or
             // (guard not running) leave to the home screen.
@@ -1519,6 +1550,7 @@ final class Gate {
         for (Scope s : Scope.values()) clearWindow(c, s);
         step("unsuspend", () -> applySuspension(c, false));
         step("end lockdown", () -> applyLockdown(c, false));
+        step("daily limits", () -> Limits.releaseAll(c));
         step("end restore session", () -> dpm.setLockTaskPackages(admin, new String[0]));
         step("lockdown notice", () -> Notifier.cancelLockdown(c));
         List<String> all = new ArrayList<>();

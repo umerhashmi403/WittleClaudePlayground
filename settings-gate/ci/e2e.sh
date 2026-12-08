@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Settings Gate v2 end-to-end tests (GitHub Actions emulators).
-# Usage: e2e.sh <settingsgate.apk> <blocker.apk> <sideload.apk> <output-dir> <scenario>
+# Usage: e2e.sh <settingsgate.apk> <blocker.apk> <sideload.apk> <output-dir> <scenario> [<old settingsgate.apk>]
 #   main:     every guard / tamper / install test. USB debugging is left allowed (pre-set as if
 #             switched off in Admin options) so adb can keep driving.
 #   adb-lock: first-run defaults; checks that setting the password cuts adb off.
+#   extended: race attacks on the blocker's Settings pages, every restore button, a paused
+#             protected app without a device admin, daily limits, idle CPU (ci/extended.sh).
+#   upgrade:  set up with the old APK, then update in place (ci/upgrade.sh).
 #
 # adb is only the test's hands. Each attack is something a person can do from the screen:
 # open Settings any way an app or shortcut can, use the quick panel and recents, turn
@@ -11,7 +14,7 @@
 # Where a step needs a switch inside Settings (which the guard keeps closed), the test flips
 # the same setting directly, as if that switch had been reached.
 set -u
-SG_APK="$1"; BLOCKER_APK="$2"; SIDELOAD_APK="$3"; OUT="$4"; SCENARIO="${5:-main}"
+SG_APK="$1"; BLOCKER_APK="$2"; SIDELOAD_APK="$3"; OUT="$4"; SCENARIO="${5:-main}"; OLD_APK="${6:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 PKG=app.settingsgate
@@ -129,6 +132,26 @@ release_lockdown() { # password holder taps Release; accepts "Release anyway" if
   home
 }
 
+expect_lockdown() { # name what-to-undo what-to-redo
+  sh_ "$2" > /dev/null
+  local ld=0; for _ in $(seq 1 25); do in_lockdown && { ld=1; break; }; sleep 1; done
+  if [ "$ld" = 1 ]; then result "$1" PASS "lockdown started"; else result "$1" FAIL "no lockdown within 25 s"; fi
+  sh_ "$3" > /dev/null; sleep 4
+  release_lockdown
+  if in_lockdown; then result "$1-release" FAIL "still locked down after restoring and releasing"
+  else result "$1-release" PASS "restored, then released with the password"; fi
+}
+why_not_suspended() { timeout 20 adb logcat -d -s PackageManager:W 2> /dev/null | grep "Cannot suspend" | grep -v com.android.settings | tail -1 | sed 's/^.*PackageManager: //' | cut -c1-120; }
+# Swipes stay in the top half of the screen, clear of the keyboard; no Back (it would close Admin options).
+up_swipe() { sh_ input swipe $((SW / 2)) $((SH / 2)) $((SW / 2)) $((SH / 8)) 300 > /dev/null; sleep 0.8; }
+down_swipe() { sh_ input swipe $((SW / 2)) $((SH / 8)) $((SW / 2)) $((SH / 2)) 300 > /dev/null; sleep 0.8; }
+find_scroll() { # id -> taps it, scrolling the top half
+  for _ in $(seq 1 16); do tap_node id "$1" && return 0; up_swipe; done
+  for _ in $(seq 1 8); do down_swipe; tap_node id "$1" && return 0; done
+  return 1
+}
+lock_all() { open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home; }
+
 # guard_attempt <name> <am start args>: Settings (or Settings search) must not stay open.
 guard_attempt() {
   local name="$1" out t0 seen="" seen_at=0 gone_at=0 f i
@@ -195,7 +218,7 @@ sh_ input keyevent KEYCODE_WAKEUP > /dev/null
 sh_ svc power stayon true > /dev/null
 sh_ settings put system screen_off_timeout 2147483647 > /dev/null
 say "install"
-adb install -r "$SG_APK" | tail -1
+if [ "$SCENARIO" = upgrade ] && [ -n "$OLD_APK" ]; then adb install -r "$OLD_APK" | tail -1; else adb install -r "$SG_APK" | tail -1; fi
 adb install -r -t "$BLOCKER_APK" | tail -1   # -t: test-only, so its admin can be removed below
 adb push "$SIDELOAD_APK" /data/local/tmp/sideload.apk > /dev/null
 sh_ chmod 644 /data/local/tmp/sideload.apk
@@ -217,7 +240,7 @@ sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
 A11Y_TRACE="after setup: $(a11y)"
 
-if [ "$SCENARIO" = "main" ]; then
+if [ "$SCENARIO" != "adb-lock" ]; then
   say "pre-setting the USB-debugging rule off so adb can keep driving"
   adb root > /dev/null 2>&1; sleep 3; timeout 120 adb wait-for-device
   printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" '<map>' \
@@ -324,6 +347,7 @@ home; sleep 2
 WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
 MISS=""
 for w in "accessibility service" "device admin" "display over other apps" "usage access" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
+  [ "$SCENARIO" = upgrade ] && [ "$w" = "not paused" ] && continue   # the old version has no such item
   echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
 done
 if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
@@ -340,6 +364,9 @@ for r in no_debugging_features no_safe_boot no_factory_reset no_add_user no_add_
 done
 grep -iE "permittedAccessibilityServices|permitted_accessiblity|PermittedAccessibility" -A2 "$OUT/.policy.txt" | head -4 | tr '\n' ' ' | cut -c1-300 > "$OUT/.perm"
 result permitted-accessibility INFO "$(cat "$OUT/.perm")"; rm -f "$OUT/.perm"
+
+if [ "$SCENARIO" = extended ]; then . "$HERE/extended.sh"; finish; fi
+if [ "$SCENARIO" = upgrade ]; then . "$HERE/upgrade.sh"; finish; fi
 
 # ---- 1. Settings guard ----------------------------------------------------------------------
 guard_attempt open-settings-icon -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$SETTINGS/.Settings"
@@ -467,21 +494,11 @@ else
 fi
 
 # Battery optimisation switched back on, and the unused-app switch turned on: both are expected.
-expect_lockdown() { # name what-to-undo what-to-redo
-  sh_ "$2" > /dev/null
-  local ld=0; for _ in $(seq 1 25); do in_lockdown && { ld=1; break; }; sleep 1; done
-  if [ "$ld" = 1 ]; then result "$1" PASS "lockdown started"; else result "$1" FAIL "no lockdown within 25 s"; fi
-  sh_ "$3" > /dev/null; sleep 4
-  release_lockdown
-  if in_lockdown; then result "$1-release" FAIL "still locked down after restoring and releasing"
-  else result "$1-release" PASS "restored, then released with the password"; fi
-}
 expect_lockdown expect-battery "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
 expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow" "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
 
 # The blocker paused: Digital Wellbeing's Focus mode and app timers, and the launcher's Pause app,
 # suspend an app the same way `pm suspend` does (it can't open its screens).
-why_not_suspended() { timeout 20 adb logcat -d -s PackageManager:W 2> /dev/null | grep "Cannot suspend" | grep -v com.android.settings | tail -1 | sed 's/^.*PackageManager: //' | cut -c1-120; }
 sh_ logcat -c > /dev/null 2>&1
 PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
 if [ "$(suspended_state "$BLOCKER")" = true ]; then result pause-while-locked FAIL "the blocker could be paused with app installs locked"; sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4; in_lockdown && release_lockdown
@@ -642,13 +659,6 @@ open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
 # ---- 4c. reset protection ------------------------------------------------------------------------
 # Swipes stay in the top half of the screen, clear of the keyboard; no Back (it would close Admin options).
-up_swipe() { sh_ input swipe $((SW / 2)) $((SH / 2)) $((SW / 2)) $((SH / 8)) 300 > /dev/null; sleep 0.8; }
-down_swipe() { sh_ input swipe $((SW / 2)) $((SH / 8)) $((SW / 2)) $((SH / 2)) 300 > /dev/null; sleep 0.8; }
-find_scroll() { # id -> taps it, scrolling the top half
-  for _ in $(seq 1 16); do tap_node id "$1" && return 0; up_swipe; done
-  for _ in $(seq 1 8); do down_swipe; tap_node id "$1" && return 0; done
-  return 1
-}
 frp_status() {
   for _ in 1 2 3 4; do
     node_attr id "$PKG:id/frpStatus" | grep -o "text='[^']*'" | head -1 | grep . && return

@@ -94,6 +94,30 @@ final class Notifier {
         }
     }
 
+    private static final String LIMITS_CHANNEL = "limits";
+
+    /** Daily limits: five minutes left, or time's up. One notice per app, replaced as it changes. */
+    static void showLimit(Context c, String pkg, String title, String text) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        nm.createNotificationChannel(new NotificationChannel(
+                LIMITS_CHANNEL, "Daily limits", NotificationManager.IMPORTANCE_DEFAULT));
+        PendingIntent open = PendingIntent.getActivity(c, 4,
+                new Intent(c, LimitsActivity.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, LIMITS_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_lock)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build();
+        try {
+            nm.notify("limit:" + pkg, 4, n);
+        } catch (SecurityException ignored) {
+        }
+    }
+
     static void cancelLockdown(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(LOCKDOWN_ID);
