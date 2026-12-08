@@ -338,8 +338,12 @@ else
       echo "saved"
     }
     PT="$(protect_two)"; home
-    PT="$PT; paused=$(suspended_state "$SIDELOAD")"
-    if wait_lockdown 30; then
+    PAUSED_AFTER="$(suspended_state "$SIDELOAD")"
+    PT="$PT; paused=$PAUSED_AFTER"
+    if [ "$PAUSED_AFTER" != true ] && echo "$PT" | grep -q saved; then
+      # Protecting it lifted the pause, so a protected app can't be left paused this way either.
+      result expect-not-paused-protected PASS "protecting the paused app unpaused it, so a protected app can't stay paused"
+    elif wait_lockdown 30; then
       result expect-not-paused-protected PASS "protecting an app while it was paused (expecting it anyway) started the lockdown ($PT)"
       open_app
       if tap_scroll id "$PKG:id/restore"; then
