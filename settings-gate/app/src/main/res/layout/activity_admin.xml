@@ -51,6 +51,30 @@
             android:layout_height="wrap_content"
             android:text="Save protected apps" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:text="Expected to stay on"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="If anything ticked here is off while Settings is locked, the phone locks down until it's back on. Expected runtime permissions are granted by Settings Gate itself." />
+
+        <LinearLayout
+            android:id="@+id/expectedList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <Button
+            android:id="@+id/saveExpected"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Save expected permissions" />
+
         <!-- Guarded apps -->
         <TextView
             android:layout_width="wrap_content"

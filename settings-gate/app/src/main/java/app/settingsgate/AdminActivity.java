@@ -1,6 +1,10 @@
 package app.settingsgate;
 
 import android.app.Activity;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import android.widget.CheckBox;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
@@ -56,10 +60,44 @@ public class AdminActivity extends Activity {
                 toast(problem);
                 return;
             }
-            Gate.setProtectedPackages(this, list);
-            prot.setText(String.join("\n", list));
-            showProtectedStatus();
-            toast("Saved.");
+            List<String> unmet = Gate.unmetDefaults(this, list);
+            if (unmet.isEmpty() || Gate.isUnlocked(this, Gate.Scope.SETTINGS)) {
+                saveProtected(prot, list, false);
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Off right now")
+                    .setMessage(labels(unmet) + "\nSettings is locked, so expecting these starts a "
+                            + "lockdown at once. Unlock Settings and switch them on first, or "
+                            + "leave them unexpected for now.")
+                    .setNegativeButton("Leave them unexpected", (d, w) -> saveProtected(prot, list, true))
+                    .setPositiveButton("Expect them anyway", (d, w) -> saveProtected(prot, list, false))
+                    .show();
+        });
+
+        // Expected permissions
+        buildExpected();
+        findViewById(R.id.saveExpected).setOnClickListener(v -> {
+            Set<String> chosen = new LinkedHashSet<>();
+            LinearLayout box = findViewById(R.id.expectedList);
+            for (int i = 0; i < box.getChildCount(); i++) {
+                View ch = box.getChildAt(i);
+                if (ch instanceof CheckBox && ((CheckBox) ch).isChecked()) chosen.add((String) ch.getTag());
+            }
+            Set<String> cur = Gate.currentWatch(this);
+            List<String> off = new ArrayList<>();
+            for (String e : chosen) if (!cur.contains(e)) off.add(e);
+            if (off.isEmpty() || Gate.isUnlocked(this, Gate.Scope.SETTINGS)) {
+                saveExpected(chosen);
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Off right now")
+                    .setMessage(labels(off) + "\nSettings is locked, so saving starts a lockdown "
+                            + "until these are on.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save anyway", (d, w) -> saveExpected(chosen))
+                    .show();
         });
 
         // Guarded apps
@@ -174,6 +212,52 @@ public class AdminActivity extends Activity {
         }
     }
 
+    private void saveProtected(EditText prot, List<String> list, boolean onlyMet) {
+        Gate.setProtectedPackages(this, list, onlyMet);
+        prot.setText(String.join("\n", list));
+        showProtectedStatus();
+        buildExpected();
+        toast("Saved.");
+    }
+
+    private void saveExpected(Set<String> chosen) {
+        Gate.setExpected(this, chosen);
+        showProtectedStatus();
+        buildExpected();
+        toast("Saved.");
+    }
+
+    private static String labels(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (String i : items) {
+            sb.append("\u2022 ").append(Gate.itemLabel(i)).append(" (").append(Gate.itemPackage(i)).append(")\n");
+        }
+        return sb.toString();
+    }
+
+    /** One tick box per thing each protected app could be expected to keep on. */
+    private void buildExpected() {
+        LinearLayout box = findViewById(R.id.expectedList);
+        box.removeAllViews();
+        Set<String> exp = new LinkedHashSet<>(Gate.expected(this));
+        Set<String> cur = Gate.currentWatch(this);
+        for (String p : Gate.protectedPackages(this)) {
+            if (!Gate.isInstalled(this, p)) continue;
+            TextView head = new TextView(this);
+            head.setText(p);
+            head.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            head.setPadding(0, 16, 0, 4);
+            box.addView(head);
+            for (String item : Gate.candidates(this, p)) {
+                CheckBox cb = new CheckBox(this);
+                cb.setTag(item);
+                cb.setText(Gate.itemLabel(item) + (cur.contains(item) ? "  (on now)" : "  (OFF now)"));
+                cb.setChecked(exp.contains(item));
+                box.addView(cb);
+            }
+        }
+    }
+
     private void showProtectedStatus() {
         StringBuilder sb = new StringBuilder();
         for (String p : Gate.protectedPackages(this)) {
@@ -195,10 +279,15 @@ public class AdminActivity extends Activity {
                 sb.append("  ").append(cn == null ? k : cn.flattenToShortString()).append('\n');
             }
         }
-        List<String> watched = Gate.watchedNow(this);
-        if (!watched.isEmpty()) {
-            sb.append("Watched while locked:\n");
-            for (String w : watched) sb.append("  ").append(w).append('\n');
+        List<String> exp = Gate.expected(this);
+        if (!exp.isEmpty()) {
+            sb.append("Expected to stay on:\n");
+            for (String w : exp) sb.append("  ").append(w).append('\n');
+        }
+        List<String> unmet = Gate.unmetExpectations(this);
+        if (!unmet.isEmpty()) {
+            sb.append("Off right now:\n");
+            for (String w : unmet) sb.append("  ").append(w).append('\n');
         }
         protectedStatus.setText(sb.toString().trim());
     }

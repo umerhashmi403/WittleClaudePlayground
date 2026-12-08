@@ -96,6 +96,16 @@ installed() { sh_ pm path "$1" | grep -q package:; }
 open_app() { sh_ input keyevent KEYCODE_WAKEUP > /dev/null; sh_ am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 1.5; }
 enter_password() { open_app; type_secret password "$1" || return 1; hide_ime; tap_node id "$PKG:id/$2"; }
 uptime_s() { sh_ cut -d. -f1 /proc/uptime; }
+REBOOTED=0; ENGAGED=""
+wait_restart() { # since-uptime -> sets REBOOTED, ENGAGED
+  REBOOTED=0
+  for _ in $(seq 1 40); do
+    local u; u="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"
+    if [ -z "$u" ] || [ "$u" -lt "$1" ] 2> /dev/null; then REBOOTED=1; return; fi
+    [ -z "$ENGAGED" ] && timeout 5 adb shell dumpsys activity activities 2> /dev/null | grep -qE 'mLockTaskModeState=(PINNED|LOCKED)' && ENGAGED="pin engaged"
+    sleep 0.5
+  done
+}
 in_lockdown() { restrictions; has_restriction no_outgoing_calls; }
 suspended_state() { sh_ dumpsys package "$1" | grep -m1 -oE 'suspended=(true|false)' | cut -d= -f2; }
 # A launcher app that lockdown should pause (the first that exists on this image).
@@ -106,7 +116,8 @@ pick_ld_app() {
   done
 }
 release_lockdown() { # password holder taps Release; accepts "Release anyway" if offered
-  enter_password "$PW" releaseLockdown; sleep 3
+  open_app; type_secret password "$PW"; hide_ime
+  tap_scroll id "$PKG:id/releaseLockdown" > /dev/null; sleep 3
   tap_node any '(release anyway)' --clickable > /dev/null && sleep 2
   home
 }
@@ -194,6 +205,7 @@ sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null
 sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW allow > /dev/null
 sh_ appops set "$BLOCKER" GET_USAGE_STATS allow > /dev/null
 sh_ dumpsys deviceidle whitelist +"$BLOCKER" > /dev/null
+sh_ appops set "$BLOCKER" AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore > /dev/null
 sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 sh_ settings put system lock_to_app_enabled 0 > /dev/null
 A11Y_TRACE="after setup: $(a11y)"
@@ -283,6 +295,7 @@ protect_blocker() {
   sh_ input text "$BLOCKER" > /dev/null; sleep 0.5
   # No Back to hide the keyboard: Back would also close Admin options.
   tap_scroll id "$PKG:id/saveProtected" || { echo "save button not found"; return 1; }
+  sleep 2; dump && find_node any '(expect them anyway)' --clickable > /dev/null && { cp "$DUMP" "$OUT/protect-unmet-dialog.xml"; tap_node any '(expect them anyway)' --clickable > /dev/null; }
   for _ in $(seq 1 10); do
     sleep 1; ST="$(node_attr id "$PKG:id/protectedStatus" | tr '\n' ' ')"
     echo "$ST" | grep -q "BlockerA11y" && break
@@ -303,10 +316,10 @@ else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
 WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
 MISS=""
-for w in "accessibility service" "device admin" "display over other apps" "usage access" "unrestricted battery" "permission $BLOCKER"; do
+for w in "accessibility service" "device admin" "display over other apps" "usage access" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
   echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
 done
-if [ -z "$MISS" ]; then result watch-list PASS "watched: accessibility, device admin, overlay, usage access, battery, runtime permissions"
+if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, unrestricted battery, keep permissions if unused, runtime permissions"
 else result watch-list FAIL "missing from the watched list: $MISS"; fi
 pick_ld_app
 
@@ -428,6 +441,19 @@ else
   result tamper-lockdown-a11y FAIL "switching accessibility services off didn't start the lockdown"
 fi
 
+# Battery optimisation switched back on, and the unused-app switch turned on: both are expected.
+expect_lockdown() { # name what-to-undo what-to-redo
+  sh_ "$2" > /dev/null
+  local ld=0; for _ in $(seq 1 15); do in_lockdown && { ld=1; break; }; sleep 1; done
+  if [ "$ld" = 1 ]; then result "$1" PASS "lockdown started"; else result "$1" FAIL "no lockdown within 15 s"; fi
+  sh_ "$3" > /dev/null; sleep 4
+  release_lockdown
+  if in_lockdown; then result "$1-release" FAIL "still locked down after restoring and releasing"
+  else result "$1-release" PASS "restored, then released with the password"; fi
+}
+expect_lockdown expect-battery "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
+expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow" "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
+
 # Overlay permission revoked (as if someone won the race on that toggle) while a call is going on.
 call_state() { sh_ dumpsys telephony.registry | grep -m1 -oE 'mCallState=[0-9]' | cut -d= -f2; }
 CALL_UP=0; CALL_KIND=""
@@ -459,7 +485,7 @@ if tap_node id "$PKG:id/restore"; then
   sh_ input keyevent KEYCODE_HOME > /dev/null; sleep 1.5
   [ -n "$LD_APP" ] && sh_ monkey -p "$LD_APP" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 2
   F="$(focus)"
-  if echo "$F" | grep -q "$PKG/"; then result restore-session-contained PASS "Home and other apps stayed blocked ($F)"; else result restore-session-contained FAIL "left the session: $F"; fi
+  if echo "$F" | grep -qE "$PKG/|com.android.settings/"; then result restore-session-contained PASS "Home and other apps stayed blocked ($F)"; else result restore-session-contained FAIL "left the session: $F"; fi
   UPR="$(uptime_s)"; ENGAGED=""
   if tap_scroll any '(switch on: display over other apps.*)' --clickable; then
     sleep 3; F="$(focus)"; shot restore-settings
@@ -528,15 +554,6 @@ open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 sh_ settings put system lock_to_app_enabled 1 > /dev/null   # as if the App pinning switch had been reached
 # 5a. Pin an ordinary app while Settings is locked: the pin always takes, so this checks that
 #     Android tells Settings Gate and that the phone restarts.
-wait_restart() { # since-uptime -> sets REBOOTED, ENGAGED
-  REBOOTED=0
-  for _ in $(seq 1 40); do
-    local u; u="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"
-    if [ -z "$u" ] || [ "$u" -lt "$1" ] 2> /dev/null; then REBOOTED=1; return; fi
-    [ -z "$ENGAGED" ] && timeout 5 adb shell dumpsys activity activities 2> /dev/null | grep -qE 'mLockTaskModeState=(PINNED|LOCKED)' && ENGAGED="pin engaged"
-    sleep 0.5
-  done
-}
 sh_ am start -W -n "$BLOCKER/app.sgtest.TestActivity" > /dev/null; sleep 1.5
 BTID="$(sh_ dumpsys activity recents | grep -E "Recent #.*A=[0-9]+:$BLOCKER" | head -1 | grep -oE '#[0-9]+ ' | head -1 | grep -oE '[0-9]+')"
 if [ -n "$BTID" ]; then

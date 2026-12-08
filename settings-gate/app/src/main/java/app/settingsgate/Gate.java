@@ -7,6 +7,7 @@ import android.app.AppOpsManager;
 import android.telecom.TelecomManager;
 import android.telephony.TelephonyManager;
 import android.app.PendingIntent;
+import android.app.admin.DeviceAdminReceiver;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -77,7 +78,10 @@ final class Gate {
     static final String OPT_PERMIT_A11Y = "permit_a11y";
     static final String OPT_ADMIN_TRIP = "admin_trip";
     static final String OPT_LOCKDOWN = "tamper_lockdown";
-    private static final String K_WATCH = "watch";                  // watched permissions, one per line
+    private static final String K_EXPECTED = "expected";            // permissions expected on, one per line
+    static final String OP_AUTO_REVOKE = "android:auto_revoke_permissions_if_unused";
+    static final String OP_EXACT_ALARM = "android:schedule_exact_alarm";
+    static final String OP_WRITE_SETTINGS = "android:write_settings";
     private static final String K_LOCKDOWN = "lockdown";            // "time" then what went missing
     private static final String K_LOCKDOWN_SUSPENDED = "lockdown_suspended";
     private static final String K_RESTORE_BOOT = "restore_boot";        // no-password restore session
@@ -87,6 +91,7 @@ final class Gate {
     };
     private static final String K_KEEP_ADMINS = "keep_admins";       // protected apps' device admins
     private static final String K_LAST_ADMIN_OFF = "last_admin_off";
+    private static final String K_ADMIN_REPORTED = "admin_reported";
 
     static final int MIN_PASSWORD_LENGTH = 8;
     private static final int FREE_ATTEMPTS = 5;
@@ -339,21 +344,21 @@ final class Gate {
     }
 
     /**
-     * Saves the protected-app list. The accessibility services those apps have switched on right
-     * now are remembered and kept on from then on.
+     * Saves the protected-app list. A newly protected app starts with its default expectations
+     * (what it has on now, plus unrestricted battery and keeping permissions when unused);
+     * apps that stay protected keep theirs; apps no longer protected lose theirs.
      */
-    static synchronized void setProtectedPackages(Context c, List<String> pkgs) {
+    static synchronized void setProtectedPackages(Context c, List<String> pkgs, boolean onlyMet) {
         List<String> old = protectedPackages(c);
-        Set<String> keep = new LinkedHashSet<>();
-        for (ComponentName cn : enabledAccessibility(c)) {
-            if (pkgs.contains(cn.getPackageName())) keep.add(cn.flattenToString());
+        prefs(c).edit().putString(K_PROTECTED, String.join("\n", pkgs)).commit();
+        Set<String> exp = new LinkedHashSet<>();
+        for (String e : expected(c)) if (pkgs.contains(itemPackage(e))) exp.add(e);
+        Set<String> cur = onlyMet ? currentWatch(c) : null;
+        for (String p : pkgs) {
+            if (old.contains(p)) continue;
+            for (String d : defaultExpectations(c, p)) if (cur == null || cur.contains(d)) exp.add(d);
         }
-        prefs(c).edit()
-                .putString(K_PROTECTED, String.join("\n", pkgs))
-                .putString(K_KEEP_A11Y, String.join("\n", keep))
-                .putString(K_KEEP_ADMINS, String.join("\n", activeAdminsOf(c, pkgs)))
-                .commit();
-        prefs(c).edit().putString(K_WATCH, String.join("\n", currentWatch(c))).commit();
+        setExpectedInternal(c, exp);
         DevicePolicyManager dpm = dpm(c);
         for (String p : old) {
             if (!pkgs.contains(p)) {
@@ -366,6 +371,157 @@ final class Gate {
 
     static synchronized List<String> keptAccessibility(Context c) {
         return parsePackages(prefs(c).getString(K_KEEP_A11Y, ""));
+    }
+
+    // ---- expectations: what each protected app must keep switched on ------------------------
+
+    static synchronized List<String> expected(Context c) {
+        return lines(prefs(c).getString(K_EXPECTED, ""));
+    }
+
+    /** The package an expectation line belongs to. */
+    static String itemPackage(String item) {
+        String last = item.substring(item.lastIndexOf(' ') + 1);
+        if (item.startsWith("permission ")) {
+            String[] parts = item.split(" ");
+            return parts.length > 1 ? parts[1] : last;
+        }
+        int slash = last.indexOf('/');
+        return slash > 0 ? last.substring(0, slash) : last;
+    }
+
+    /** Required right now: the expectations plus the guard itself (when it can be restored). */
+    static Set<String> required(Context c) {
+        Set<String> r = new LinkedHashSet<>();
+        if (isOptOn(c, OPT_GUARD) && canWriteSecureSettings(c)) r.add(a11yItem(guardComponent(c)));
+        for (String e : expected(c)) if (isInstalled(c, itemPackage(e))) r.add(e);
+        return r;
+    }
+
+    /** Expected items that are off right now. */
+    static List<String> unmetExpectations(Context c) {
+        Set<String> cur = currentWatch(c);
+        List<String> out = new ArrayList<>();
+        for (String r : required(c)) if (!cur.contains(r)) out.add(r);
+        return out;
+    }
+
+    /** Everything that can be expected of a package (what it declares or asks for). */
+    static List<String> candidates(Context c, String pkg) {
+        List<String> out = new ArrayList<>();
+        PackageManager pm = c.getPackageManager();
+        int flags = PackageManager.GET_META_DATA | PackageManager.MATCH_DIRECT_BOOT_AWARE
+                | PackageManager.MATCH_DIRECT_BOOT_UNAWARE | PackageManager.MATCH_DISABLED_COMPONENTS;
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentServices(
+                new Intent("android.accessibilityservice.AccessibilityService").setPackage(pkg), flags)) {
+            out.add(a11yItem(new ComponentName(pkg, ri.serviceInfo.name)));
+        }
+        for (android.content.pm.ResolveInfo ri : pm.queryBroadcastReceivers(
+                new Intent(DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED).setPackage(pkg), flags)) {
+            if (Manifest.permission.BIND_DEVICE_ADMIN.equals(ri.activityInfo.permission)) {
+                out.add("device admin " + new ComponentName(pkg, ri.activityInfo.name).flattenToShortString());
+            }
+        }
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentServices(
+                new Intent("android.service.notification.NotificationListenerService").setPackage(pkg), flags)) {
+            out.add("notification access " + new ComponentName(pkg, ri.serviceInfo.name).flattenToShortString());
+        }
+        Set<String> requested = new LinkedHashSet<>();
+        try {
+            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS
+                    | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+            if (pi.requestedPermissions != null) Collections.addAll(requested, pi.requestedPermissions);
+        } catch (PackageManager.NameNotFoundException e) {
+            return out;
+        }
+        if (requested.contains(Manifest.permission.SYSTEM_ALERT_WINDOW)) out.add("display over other apps " + pkg);
+        if (requested.contains(Manifest.permission.PACKAGE_USAGE_STATS)) out.add("usage access " + pkg);
+        if (requested.contains(Manifest.permission.SCHEDULE_EXACT_ALARM)) out.add("exact alarms " + pkg);
+        if (requested.contains(Manifest.permission.WRITE_SETTINGS)) out.add("modify system settings " + pkg);
+        out.add("unrestricted battery " + pkg);
+        out.add("keeps permissions if unused " + pkg);
+        for (String perm : requested) {
+            try {
+                if (pm.getPermissionInfo(perm, 0).getProtection() == PermissionInfo.PROTECTION_DANGEROUS) {
+                    out.add("permission " + pkg + " " + perm);
+                }
+            } catch (PackageManager.NameNotFoundException ignored) {
+            }
+        }
+        return out;
+    }
+
+    /** Default expectations of packages not yet protected that are off right now. */
+    static List<String> unmetDefaults(Context c, List<String> pkgs) {
+        List<String> old = protectedPackages(c);
+        Set<String> cur = currentWatch(c);
+        List<String> out = new ArrayList<>();
+        for (String p : pkgs) {
+            if (old.contains(p) || !isInstalled(c, p)) continue;
+            for (String d : defaultExpectations(c, p)) if (!cur.contains(d)) out.add(d);
+        }
+        return out;
+    }
+
+    /** A readable name for an expectation line, without the package. */
+    static String itemLabel(String item) {
+        String pkg = itemPackage(item);
+        String s = item.replace(" " + pkg + "/", " ").replace(" " + pkg, "");
+        if (s.startsWith("permission ")) s = "Permission " + s.substring(11).replace("android.permission.", "");
+        else if (s.startsWith("unrestricted battery")) s = "Battery: Unrestricted";
+        else if (s.startsWith("keeps permissions if unused")) s = "Pause app activity / remove permissions if unused: off";
+        else if (s.startsWith("exact alarms")) s = "Alarms & reminders";
+        else if (!s.isEmpty()) s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
+        return s;
+    }
+
+    /** What a newly protected app is expected to keep: what's on now, battery and unused-app. */
+    static Set<String> defaultExpectations(Context c, String pkg) {
+        Set<String> cur = currentWatch(c);
+        Set<String> out = new LinkedHashSet<>();
+        for (String cand : candidates(c, pkg)) {
+            if (cur.contains(cand) || cand.startsWith("unrestricted battery ")
+                    || cand.startsWith("keeps permissions if unused ")) {
+                out.add(cand);
+            }
+        }
+        return out;
+    }
+
+    /** Saves the expectations (from Admin options). */
+    static void setExpected(Context c, Set<String> exp) {
+        synchronized (Gate.class) {
+            setExpectedInternal(c, exp);
+        }
+        enforce(c);
+    }
+
+    private static void setExpectedInternal(Context c, Set<String> exp) {
+        Set<String> a11y = new LinkedHashSet<>(), admins = new LinkedHashSet<>();
+        for (String e : exp) {
+            String last = e.substring(e.lastIndexOf(' ') + 1);
+            ComponentName cn = ComponentName.unflattenFromString(last);
+            if (cn == null) continue;
+            if (e.startsWith("accessibility service ")) a11y.add(cn.flattenToString());
+            if (e.startsWith("device admin ")) admins.add(cn.flattenToString());
+        }
+        prefs(c).edit()
+                .putString(K_EXPECTED, String.join("\n", exp))
+                .putString(K_KEEP_A11Y, String.join("\n", a11y))   // the watchdog keeps these on
+                .putString(K_KEEP_ADMINS, String.join("\n", admins)) // the tripwire watches these
+                .commit();
+    }
+
+    /** Expected runtime permissions are granted by policy (and then can't be revoked). */
+    static void grantExpectedPermissions(Context c) {
+        DevicePolicyManager dpm = dpm(c);
+        for (String e : expected(c)) {
+            if (!e.startsWith("permission ")) continue;
+            String[] parts = e.split(" ");
+            if (parts.length < 3 || !isInstalled(c, parts[1])) continue;
+            step("grant " + e, () -> dpm.setPermissionGrantState(admin(c), parts[1], parts[2],
+                    DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
+        }
     }
 
     static boolean isInstalled(Context c, String pkg) {
@@ -512,10 +668,10 @@ final class Gate {
         if (!isUnlocked(c, Scope.SETTINGS)) {
             boolean masterOn = Settings.Secure.getInt(c.getContentResolver(),
                     Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
-            List<String> base = watchedNow(c);
+            Set<String> req = required(c);
             for (ComponentName cn : wanted) {
                 String item = a11yItem(cn);
-                if (base.contains(item) && (!masterOn || !enabled.contains(cn))) tampered.add(item);
+                if (req.contains(item) && (!masterOn || !enabled.contains(cn))) tampered.add(item);
             }
         }
         List<ComponentName> merged = new ArrayList<>(enabled);
@@ -650,31 +806,28 @@ final class Gate {
      */
     static void checkAdmins(Context c) {
         if (!isDeviceOwner(c) || !hasPassword(c)) return;
-        Set<String> missing = new LinkedHashSet<>();
+        Set<String> fresh = new LinkedHashSet<>();
         synchronized (Gate.class) {
             Set<String> active = activeAdminsOf(c, protectedPackages(c));
-            Set<String> kept = new LinkedHashSet<>(keptAdmins(c));
-            Set<String> next;
-            if (isUnlocked(c, Scope.SETTINGS)) {
-                next = active;
-            } else {
-                for (String k : kept) if (!active.contains(k)) missing.add(k);
-                next = new LinkedHashSet<>(kept);
-                next.removeAll(missing); // report each removal once
-                next.addAll(active);
+            Set<String> missing = new LinkedHashSet<>();
+            for (String k : keptAdmins(c)) {
+                ComponentName cn = ComponentName.unflattenFromString(k);
+                if (cn != null && isInstalled(c, cn.getPackageName()) && !active.contains(k)) missing.add(k);
             }
-            if (!next.equals(kept)) {
-                SharedPreferences.Editor e = prefs(c).edit()
-                        .putString(K_KEEP_ADMINS, String.join("\n", next));
-                if (!missing.isEmpty()) {
-                    e.putString(K_LAST_ADMIN_OFF, System.currentTimeMillis() + " "
-                            + String.join(", ", missing));
-                }
-                e.commit();
+            // Report each switch-off once; it's reported again only after it was back on.
+            Set<String> reported = new LinkedHashSet<>(lines(prefs(c).getString(K_ADMIN_REPORTED, "")));
+            if (!isUnlocked(c, Scope.SETTINGS)) {
+                for (String m : missing) if (!reported.contains(m)) fresh.add(m);
             }
+            SharedPreferences.Editor e = prefs(c).edit()
+                    .putString(K_ADMIN_REPORTED, String.join("\n", missing));
+            if (!fresh.isEmpty()) {
+                e.putString(K_LAST_ADMIN_OFF, System.currentTimeMillis() + " " + String.join(", ", fresh));
+            }
+            e.commit();
         }
-        if (missing.isEmpty() || !isOptOn(c, OPT_ADMIN_TRIP)) return;
-        Log.w(TAG, "device admin switched off while locked: " + missing + " - restarting");
+        if (fresh.isEmpty() || !isOptOn(c, OPT_ADMIN_TRIP)) return;
+        Log.w(TAG, "device admin switched off while locked: " + fresh + " - restarting");
         forceRestart(c);
     }
 
@@ -689,10 +842,6 @@ final class Gate {
         if (s == null) return out;
         for (String l : s.split("\n")) if (!l.trim().isEmpty()) out.add(l.trim());
         return out;
-    }
-
-    static synchronized List<String> watchedNow(Context c) {
-        return lines(prefs(c).getString(K_WATCH, ""));
     }
 
     private static boolean opAllowed(AppOpsManager ops, PackageManager pm, String op, int uid,
@@ -760,6 +909,20 @@ final class Gate {
                 if (power != null && power.isIgnoringBatteryOptimizations(p)) {
                     out.add("unrestricted battery " + p);
                 }
+                if (opAllowed(ops, pm, OP_EXACT_ALARM, uid, p, Manifest.permission.SCHEDULE_EXACT_ALARM)) {
+                    out.add("exact alarms " + p);
+                }
+                if (opAllowed(ops, pm, OP_WRITE_SETTINGS, uid, p, Manifest.permission.WRITE_SETTINGS)) {
+                    out.add("modify system settings " + p);
+                }
+                try {
+                    // "Remove permissions / pause app activity if unused" switched off = ignored.
+                    if (ops.unsafeCheckOpNoThrow(OP_AUTO_REVOKE, uid, p) == AppOpsManager.MODE_IGNORED) {
+                        out.add("keeps permissions if unused " + p);
+                    }
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "can't read the unused-app setting of " + p, e);
+                }
                 if (pi.requestedPermissions != null) {
                     for (int i = 0; i < pi.requestedPermissions.length; i++) {
                         String perm = pi.requestedPermissions[i];
@@ -782,40 +945,26 @@ final class Gate {
     }
 
     /**
-     * Compares what protected apps hold with the last known state. While Settings is unlocked any
-     * change is accepted. While it's locked, anything that went missing starts the tamper
-     * lockdown (if switched on); things that newly appear are simply added.
+     * While Settings is locked, any expected item that is off starts the tamper lockdown (if
+     * switched on). While Settings is unlocked nothing is enforced.
      */
     static void checkWatch(Context c) {
-        if (!isDeviceOwner(c) || !hasPassword(c)) return;
-        Set<String> missing = new LinkedHashSet<>();
-        synchronized (Gate.class) {
-            Set<String> cur = currentWatch(c);
-            Set<String> base = new LinkedHashSet<>(watchedNow(c));
-            Set<String> next;
-            if (isUnlocked(c, Scope.SETTINGS)) {
-                next = cur;
-            } else {
-                for (String b : base) if (!cur.contains(b)) missing.add(b);
-                next = new LinkedHashSet<>(base);
-                next.removeAll(missing);
-                next.addAll(cur);
-            }
-            if (!next.equals(base)) {
-                prefs(c).edit().putString(K_WATCH, String.join("\n", next)).commit();
-            }
-        }
-        if (!missing.isEmpty()) onTamper(c, missing);
+        if (!isDeviceOwner(c) || !hasPassword(c) || isUnlocked(c, Scope.SETTINGS)) return;
+        List<String> missing = unmetExpectations(c);
+        if (!missing.isEmpty()) onTamper(c, new LinkedHashSet<>(missing));
     }
 
     /** Something watched went missing while Settings was locked. */
     static void onTamper(Context c, Set<String> missing) {
-        Log.w(TAG, "switched off while locked: " + missing);
         if (!isOptOn(c, OPT_LOCKDOWN)) return;
         synchronized (Gate.class) {
             List<String> ld = lines(prefs(c).getString(K_LOCKDOWN, ""));
+            boolean was = !ld.isEmpty();
             if (ld.isEmpty()) ld.add(String.valueOf(System.currentTimeMillis()));
-            for (String m : missing) if (!ld.contains(m)) ld.add(m);
+            boolean added = false;
+            for (String m : missing) if (!ld.contains(m)) { ld.add(m); added = true; }
+            if (was && !added) return; // already locked down for these
+            Log.w(TAG, "off while locked: " + missing);
             prefs(c).edit().putString(K_LOCKDOWN, String.join("\n", ld)).commit();
         }
         step("lockdown", () -> applyLockdown(c, true));
@@ -908,19 +1057,21 @@ final class Gate {
         return ld.isEmpty() ? ld : new ArrayList<>(ld.subList(1, ld.size()));
     }
 
-    /** Of what started the lockdown, what is still off now. */
+    /** What still has to be switched on before the lockdown can end: every unmet expectation. */
     static List<String> lockdownStillMissing(Context c) {
-        Set<String> cur = currentWatch(c);
-        List<String> out = new ArrayList<>();
-        for (String i : lockdownItems(c)) if (!cur.contains(i)) out.add(i);
-        return out;
+        return unmetExpectations(c);
     }
 
-    /** Ends the lockdown (after the password). What's on now becomes the watched state. */
+    /**
+     * Ends the lockdown. If something expected is still off (the password holder chose
+     * Release anyway), it is no longer expected, or the lockdown would start again at once.
+     */
     static void releaseLockdown(Context c) {
         synchronized (Gate.class) {
-            prefs(c).edit().remove(K_LOCKDOWN)
-                    .putString(K_WATCH, String.join("\n", currentWatch(c))).commit();
+            Set<String> exp = new LinkedHashSet<>(expected(c));
+            exp.removeAll(unmetExpectations(c));
+            setExpectedInternal(c, exp);
+            prefs(c).edit().remove(K_LOCKDOWN).commit();
         }
         step("release lockdown", () -> applyLockdown(c, false));
         step("lockdown notice", () -> Notifier.cancelLockdown(c));
@@ -1053,6 +1204,7 @@ final class Gate {
         step("settings rules", () -> applyRules(c, SETTINGS_RULES, !settingsOpen));
         step("protected apps", () -> protectApps(c));
         step("accessibility", () -> restoreAccessibility(c));
+        step("expected permissions", () -> grantExpectedPermissions(c));
         step("watch", () -> checkWatch(c));
         step("admin tripwire", () -> checkAdmins(c));
         step("lockdown", () -> {

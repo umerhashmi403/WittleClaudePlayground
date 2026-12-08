@@ -188,6 +188,14 @@ public class MainActivity extends Activity {
             for (String i : Gate.lockdownItems(this)) d.append("  ").append(i).append('\n');
             d.append("To end it: tap Restore permissions and switch these back on (the phone "
                     + "restarts when done), or the password holder taps Release lockdown.\n");
+        } else if (Gate.isDeviceOwner(this) && Gate.hasPassword(this)) {
+            List<String> unmet = Gate.unmetExpectations(this);
+            if (!unmet.isEmpty()) {
+                d.append("Expected but off now (a lockdown starts while Settings is locked):\n");
+                for (String i : unmet) {
+                    d.append("  ").append(Gate.itemLabel(i)).append(" (").append(Gate.itemPackage(i)).append(")\n");
+                }
+            }
         }
         if (!Gate.isGuardEnabled(this)) {
             d.append("! Settings guard is switched off").append(Gate.canWriteSecureSettings(this)
@@ -312,7 +320,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Still switched off")
                 .setMessage(String.join("\n", still) + "\n\nRestore these first (unlock Settings), "
-                        + "or release anyway and accept the phone as it is now.")
+                        + "or release anyway: they will then no longer be expected.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Release anyway", (d, w) -> {
                     Gate.releaseLockdown(this);
