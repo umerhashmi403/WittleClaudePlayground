@@ -619,6 +619,35 @@ if installed "$SIDELOAD"; then result uninstall-while-locked PASS "uninstall ref
 enter_password "$PW" unlockApps; sleep 3
 OUTU="$(sh_ pm uninstall "$SIDELOAD")"
 if installed "$SIDELOAD"; then result uninstall-while-apps-unlocked FAIL "$OUTU"; else result uninstall-while-apps-unlocked PASS "$OUTU"; fi
+
+# Rules switched off in Admin options stay off with everything else locked: sideloading for good.
+set_rule() { # text-regex on|off -> 0 when the switch ends in that state
+  local want="$2" hit=""
+  enter_password "$PW" admin
+  for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
+  for _ in $(seq 1 16); do dump && hit="$(find_node text "$1")" && break; hit=""; up_swipe; done
+  [ -n "$hit" ] || { home; return 1; }
+  case "$hit" in *checked=true*) cur=on ;; *) cur=off ;; esac
+  if [ "$cur" != "$want" ]; then
+    set -- $hit; sh_ input tap "$1" "$2" > /dev/null; sleep 1.5
+    dump && hit="$(find_node text "$(echo "$hit" | grep -o "text='[^']*'" | sed "s/^text='//; s/'$//" | cut -c1-20).*")"
+  fi
+  home
+  case "$want" in on) echo "$hit" | grep -q checked=true ;; off) echo "$hit" | grep -q checked=false ;; esac
+}
+if set_rule '(no installing or updating apps.*)' off && set_rule '(no sideloading apks.*)' off; then
+  lock_all
+  OUTI="$(sh_ pm install /data/local/tmp/sideload.apk | tail -1)"; restrictions
+  if installed "$SIDELOAD" && ! has_restriction no_install_unknown_sources_globally; then result rules-switched-off-sideload PASS "with both install rules switched off in Admin options and everything locked, an APK installed ($OUTI)"
+  else result rules-switched-off-sideload FAIL "$OUTI"; fi
+  if has_restriction no_uninstall_apps && has_restriction no_control_apps; then result rules-others-kept PASS "the other app rules stayed on"; else result rules-others-kept FAIL "another app rule went off"; fi
+  set_rule '(no installing or updating apps.*)' on; set_rule '(no sideloading apks.*)' on; lock_all
+  OUTR="$(sh_ pm install -r /data/local/tmp/sideload.apk | tail -1)"
+  if echo "$OUTR" | grep -q Success; then result rules-switched-on-again FAIL "installs still worked after switching the rules back on: $OUTR"
+  else result rules-switched-on-again PASS "switched back on: installs refused again ($(echo "$OUTR" | cut -c1-100))"; fi
+else
+  result rules-switched-off-sideload FAIL "couldn't find or flip the install switches in Admin options"
+fi
 open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 
 # ---- 4b. archiving (Android 15+) ---------------------------------------------------------------

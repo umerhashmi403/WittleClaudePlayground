@@ -153,7 +153,8 @@ final class Gate {
             case UserManager.DISALLOW_INSTALL_APPS:
                 return "No installing or updating apps, Play Store included";
             case UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY:
-                return "No sideloading APKs";
+                return "No sideloading APKs (to sideload, also switch off the installing rule above; the app "
+                        + "you install from needs Install unknown apps in Settings)";
             case UserManager.DISALLOW_UNINSTALL_APPS:
                 return "No uninstalling apps";
             case UserManager.DISALLOW_APPS_CONTROL:
