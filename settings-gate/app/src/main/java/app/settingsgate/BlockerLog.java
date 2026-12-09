@@ -12,10 +12,14 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -33,8 +37,15 @@ final class BlockerLog {
     private static final long FGS_EVERY_MS = 30_000;
     private static final long DAY_MS = 24 * 60 * 60_000L;
 
+    /** More starts and stops than this in one look (30 s) makes a burst: one line, not one each. */
+    static final int BURST_EVENTS = 2;
+    /** A burst goes on until its service is quiet for this long. */
+    static final long BURST_GAP_MS = 10 * 60_000L;
+
     private static long lastFgsCheck;
     private static Set<String> lastRunning;   // running items last seen (null until the first look)
+    /** "pkg/class" -> {burst start wall-ms, starts so far, last event wall-ms}. */
+    private static final Map<String, long[]> bursts = new HashMap<>();
 
     private BlockerLog() {}
 
@@ -51,6 +62,39 @@ final class BlockerLog {
         while (lines.size() > MAX_LINES) lines.remove(0);
         p.edit().putString(K_LOG, String.join("\n", lines)).apply();
         Log.i(Gate.TAG, "log: " + text);
+    }
+
+    /**
+     * Replaces the line of an ongoing burst (one that starts with {@code prefix} and holds
+     * {@code mark}) with {@code text} at the end. Pure, for the tests.
+     */
+    static List<String> putBurstLine(List<String> lines, String prefix, String mark, long at, String text,
+            int max) {
+        List<String> out = new ArrayList<>(lines);
+        for (int i = out.size() - 1; i >= 0; i--) {
+            String l = out.get(i);
+            int sp = l.indexOf(' ');
+            String t = sp > 0 ? l.substring(sp + 1) : l;
+            if (t.startsWith(prefix) && t.contains(mark)) {
+                out.remove(i);
+                break;
+            }
+        }
+        out.add(at + " " + text.replace('\n', ' '));
+        while (out.size() > max) out.remove(0);
+        return out;
+    }
+
+    private static synchronized void putBurst(Context c, String prefix, String mark, long at, String text) {
+        SharedPreferences p = Gate.prefs(c);
+        List<String> lines = putBurstLine(split(p.getString(K_LOG, "")), prefix, mark, at, text, MAX_LINES);
+        p.edit().putString(K_LOG, String.join("\n", lines)).apply();
+    }
+
+    /** The burst line's words, e.g. "started 212 times since 14:41:31 (stopped now)". */
+    static String burstWords(long starts, String since, boolean runningNow) {
+        return "started " + starts + (starts == 1 ? " time" : " times") + " since " + since
+                + (runningNow ? " (running now)" : " (stopped now)");
     }
 
     /** Newest first: {wall-ms, text}. */
@@ -141,6 +185,8 @@ final class BlockerLog {
         long begin = p.getLong(K_FGS_QUERIED, end - DAY_MS);
         if (begin > end || end - begin > 7 * DAY_MS) begin = end - DAY_MS;
         Map<String, String> state = fgsState(c);
+        // This look's starts and stops per service, in order: {wall-ms, 1 start / 0 stop}.
+        Map<String, List<long[]>> seen = new LinkedHashMap<>();
         try {
             UsageStatsManager usm = c.getSystemService(UsageStatsManager.class);
             UsageEvents ev = usm.queryEvents(begin, end);
@@ -154,15 +200,55 @@ final class BlockerLog {
                         && type != UsageEvents.Event.FOREGROUND_SERVICE_STOP) continue;
                 boolean start = type == UsageEvents.Event.FOREGROUND_SERVICE_START;
                 String cls = e.getClassName() == null ? "?" : e.getClassName();
-                state.put(pkg + "/" + cls, (start ? "start " : "stop ") + e.getTimeStamp());
-                if (!first) {
-                    add(c, e.getTimeStamp(), Limits.label(c, pkg) + ": foreground service "
-                            + shortClass(cls) + (start ? " started" : " stopped"));
-                }
+                String key = pkg + "/" + cls;
+                state.put(key, (start ? "start " : "stop ") + e.getTimeStamp());
+                List<long[]> l = seen.get(key);
+                if (l == null) seen.put(key, l = new ArrayList<>());
+                l.add(new long[] {e.getTimeStamp(), start ? 1 : 0});
             }
         } catch (RuntimeException ex) {
             Log.w(Gate.TAG, "can't read usage events", ex);
             return;
+        }
+        if (!first) {
+            // A service that starts and stops over and over (Tasker does every second or so) gets
+            // one line per burst, updated in place, so it can't push everything else out of the log.
+            SimpleDateFormat hms = new SimpleDateFormat("HH:mm:ss", Locale.US);
+            for (Map.Entry<String, List<long[]>> en : seen.entrySet()) {
+                String key = en.getKey();
+                List<long[]> evs = en.getValue();
+                String pkg = key.substring(0, key.indexOf('/'));
+                String prefix = Limits.label(c, pkg) + ": foreground service "
+                        + shortClass(key.substring(key.indexOf('/') + 1)) + " ";
+                long firstAt = evs.get(0)[0];
+                long lastAt = evs.get(evs.size() - 1)[0];
+                boolean runningNow = evs.get(evs.size() - 1)[1] == 1;
+                long starts = 0;
+                for (long[] x : evs) starts += x[1];
+                long[] b;
+                synchronized (BlockerLog.class) {
+                    b = bursts.get(key);
+                    if (b != null && firstAt - b[2] >= BURST_GAP_MS) {
+                        bursts.remove(key);
+                        b = null;
+                    }
+                    if (b == null && evs.size() > BURST_EVENTS) {
+                        b = new long[] {firstAt, 0, 0};
+                        bursts.put(key, b);
+                    }
+                    if (b != null) {
+                        b[1] += starts;
+                        b[2] = lastAt;
+                    }
+                }
+                if (b == null) {
+                    for (long[] x : evs) add(c, x[0], prefix + (x[1] == 1 ? "started" : "stopped"));
+                } else {
+                    String since = hms.format(new Date(b[0]));
+                    putBurst(c, prefix + "started ", " since " + since,
+                            lastAt, prefix + burstWords(b[1], since, runningNow));
+                }
+            }
         }
         synchronized (BlockerLog.class) {
             List<String> out = new ArrayList<>();

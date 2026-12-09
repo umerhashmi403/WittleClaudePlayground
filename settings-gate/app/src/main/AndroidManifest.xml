@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Blocker status's button that asks Android to exempt Settings Gate from battery optimisation. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Self-granted as device owner: end calls during a lockdown and before a forced restart
          (Android refuses a device-owner restart while a call is going on). -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />

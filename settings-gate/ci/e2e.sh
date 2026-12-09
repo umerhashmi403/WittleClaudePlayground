@@ -517,7 +517,17 @@ fi
 
 # Battery optimisation switched back on, and the unused-app switch turned on: both are expected.
 expect_lockdown expect-battery "dumpsys deviceidle whitelist -$BLOCKER" "dumpsys deviceidle whitelist +$BLOCKER"
-expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow" "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
+# Since 2.9.2: on Android 13 and later a device-owner phone has "Remove permissions if unused" off
+# for every app whatever the app's own setting says, so changing that setting isn't tampering.
+if [ "$SDK" -ge 33 ]; then
+  sh_ appops set "$BLOCKER" AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow > /dev/null
+  UL=0; for _ in $(seq 1 15); do in_lockdown && { UL=1; break; }; sleep 1; done
+  sh_ appops set "$BLOCKER" AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore > /dev/null
+  if [ "$UL" = 0 ]; then result unused-setting-ignored PASS "the blocker's own unused-app setting switched on: no lockdown (Android keeps it off for every app on a device-owner phone)"
+  else result unused-setting-ignored FAIL "lockdown started"; sleep 4; release_lockdown; fi
+else
+  expect_lockdown expect-keep-if-unused "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow" "appops set $BLOCKER AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
+fi
 # Notification access, alarms & reminders, modify system settings.
 expect_lockdown expect-notification-access "cmd notification disallow_listener $BLOCKER_NL" "cmd notification allow_listener $BLOCKER_NL"
 expect_lockdown expect-exact-alarms "appops set $BLOCKER SCHEDULE_EXACT_ALARM deny" "appops set $BLOCKER SCHEDULE_EXACT_ALARM allow"

@@ -225,6 +225,20 @@ final class Gate {
         }
     }
 
+    /**
+     * On Android's battery-optimisation exemption list. Samsung's Device care can't put an exempt
+     * app to sleep. Settings can show "Unrestricted", greyed out, for an app with a device admin
+     * that isn't on the list, so the page itself isn't proof.
+     */
+    static boolean batteryExempt(Context c, String pkg) {
+        try {
+            PowerManager power = c.getSystemService(PowerManager.class);
+            return power != null && power.isIgnoringBatteryOptimizations(pkg);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     static boolean canWriteSecureSettings(Context c) {
         return c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
                 == PackageManager.PERMISSION_GRANTED;
@@ -485,9 +499,9 @@ final class Gate {
         if (item.startsWith("running ")) return "Running: accessibility service connected (not asleep or stopped)";
         String s = item.replace(" " + pkg + "/", " ").replace(" " + pkg, "");
         if (s.startsWith("permission ")) s = "Permission " + s.substring(11).replace("android.permission.", "");
-        else if (s.startsWith("unrestricted battery")) s = "Battery: Unrestricted";
+        else if (s.startsWith("unrestricted battery")) s = "Battery: exempt from optimisation (a greyed-out \"Unrestricted\" in App info may not be)";
         else if (s.startsWith("not paused")) s = "Not paused (Focus mode, app timers, Pause app)";
-        else if (s.startsWith("keeps permissions if unused")) s = "Pause app activity / remove permissions if unused: off";
+        else if (s.startsWith("keeps permissions if unused")) s = "Keeps its permissions when unused (\"Remove permissions if unused\" is off)";
         else if (s.startsWith("exact alarms")) s = "Alarms & reminders";
         else if (!s.isEmpty()) s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
         return s;
@@ -979,6 +993,10 @@ final class Gate {
         PackageManager pm = c.getPackageManager();
         AppOpsManager ops = c.getSystemService(AppOpsManager.class);
         PowerManager power = c.getSystemService(PowerManager.class);
+        // On Android 13 and later a phone with a device owner counts as company-owned, and Android
+        // switches "Remove permissions / pause app activity if unused" off for every app there. The
+        // per-app setting it then ignores can still say otherwise.
+        boolean unusedLockedOff = Build.VERSION.SDK_INT >= 33 && isDeviceOwner(c);
         // Apps Settings Gate pauses itself (lockdown, limits, its list) don't count as paused by someone else.
         Set<String> ours = getSet(c, K_LOCKDOWN_SUSPENDED);
         ours.addAll(getSet(c, Limits.K_SUSPENDED));
@@ -1015,7 +1033,8 @@ final class Gate {
                 }
                 try {
                     // "Remove permissions / pause app activity if unused" switched off = ignored.
-                    if (ops.unsafeCheckOpNoThrow(OP_AUTO_REVOKE, uid, p) == AppOpsManager.MODE_IGNORED) {
+                    if (unusedLockedOff
+                            || ops.unsafeCheckOpNoThrow(OP_AUTO_REVOKE, uid, p) == AppOpsManager.MODE_IGNORED) {
                         out.add("keeps permissions if unused " + p);
                     }
                 } catch (RuntimeException e) {

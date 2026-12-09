@@ -70,7 +70,8 @@ public class LimitsAndItemsTest {
     @Test
     public void itemLabels() {
         assertEquals("Not paused (Focus mode, app timers, Pause app)", Gate.itemLabel("not paused app.x"));
-        assertEquals("Battery: Unrestricted", Gate.itemLabel("unrestricted battery app.x"));
+        assertTrue(Gate.itemLabel("unrestricted battery app.x").startsWith("Battery: exempt from optimisation"));
+        assertTrue(Gate.itemLabel("keeps permissions if unused app.x").startsWith("Keeps its permissions when unused"));
         assertEquals("Permission CAMERA", Gate.itemLabel("permission app.x android.permission.CAMERA"));
         assertEquals("Display over other apps", Gate.itemLabel("display over other apps app.x"));
     }

@@ -24,6 +24,7 @@ public class StatusActivity extends Activity {
     private TextView summary;
     private TextView log;
     private Button usage;
+    private Button battery;
     private Button mode;
 
     private void showMode() {
@@ -62,6 +63,23 @@ public class StatusActivity extends Activity {
             }
         });
         root.addView(usage);
+
+        battery = new Button(this);
+        battery.setId(R.id.statusBattery);
+        battery.setAllCaps(false);
+        battery.setText("Exempt Settings Gate from battery optimisation");
+        battery.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException e) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (RuntimeException ignored) {
+                }
+            }
+        });
+        root.addView(battery);
 
         Button diag = new Button(this);
         diag.setId(R.id.statusDiagSave);
@@ -142,6 +160,12 @@ public class StatusActivity extends Activity {
         List<ComponentName> on = Gate.enabledAccessibility(this), running = Gate.boundAccessibility(this);
         Map<String, String> fgs = BlockerLog.fgsState(this);
         StringBuilder sb = new StringBuilder();
+        boolean selfExempt = Gate.batteryExempt(this, getPackageName());
+        battery.setVisibility(selfExempt ? android.view.View.GONE : android.view.View.VISIBLE);
+        sb.append(selfExempt ? "Settings Gate: exempt from battery optimisation\n"
+                : "Settings Gate: NOT exempt from battery optimisation, so Samsung's Device care can put "
+                        + "it to sleep. Use the button below.\n");
+        boolean anyNotExempt = false;
         if (prot.isEmpty()) sb.append("No protected apps yet (Admin options).\n");
         for (String pkg : prot) {
             sb.append(Limits.label(this, pkg)).append(" (").append(pkg).append(")\n");
@@ -157,6 +181,13 @@ public class StatusActivity extends Activity {
                         .append(": ").append(state).append('\n');
             }
             if (!any) sb.append("  No accessibility service\n");
+            if (Gate.batteryExempt(this, pkg)) {
+                sb.append("  Battery: exempt from optimisation\n");
+            } else {
+                anyNotExempt = true;
+                sb.append("  Battery: NOT exempt (Samsung can put it to sleep, even if App info shows "
+                        + "Unrestricted greyed out)\n");
+            }
             if (!access) {
                 sb.append("  Foreground services: needs usage access\n");
             } else {
@@ -173,6 +204,11 @@ public class StatusActivity extends Activity {
                 }
                 if (!seen) sb.append("  Foreground services: none seen in the last day\n");
             }
+        }
+        if (anyNotExempt) {
+            sb.append("\nTo exempt an app: during a Settings unlock, set App info › Battery to Unrestricted. "
+                    + "If that page is greyed out, the app itself has to ask Android, or it needs adb "
+                    + "before the password is set (see the README).\n");
         }
         summary.setText(sb.toString());
         StringBuilder lb = new StringBuilder();

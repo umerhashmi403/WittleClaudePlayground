@@ -193,7 +193,7 @@ sh_ appops set "$BLOCKER" GET_USAGE_STATS deny > /dev/null
 sh_ dumpsys deviceidle whitelist -"$BLOCKER" > /dev/null
 sh_ appops set "$BLOCKER" AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow > /dev/null
 if ! wait_lockdown 30; then
-  result restore-buttons FAIL "no lockdown with four items off"
+  result restore-buttons FAIL "no lockdown with those items off"
 else
   sh_ dumpsys accessibility > "$OUT/a11y-e2.txt" 2>&1
   open_app
@@ -218,14 +218,14 @@ else
           if tap_scroll any '(app battery usage|battery.*)' --up; then sleep 2
             { tap_node any '(unrestricted.*)' --up || tap_node class '.*' --checkable; } > /dev/null && { sleep 1.5; HOW=ui; }
           fi ;;
-        "Pause app"*)
+        "Pause app"*|"Keeps"*)
           if tap_scroll any '(.*pause app activity if unused.*|.*manage app if unused.*|.*remove permissions.*)' --up; then sleep 1.5; HOW=ui; fi ;;
       esac
       case "$LBL" in
         Display*) race_on overlay || { race_fix overlay; HOW="adb (ui didn't switch it)"; } ;;
         Usage*) race_on usage || { race_fix usage; HOW="adb (ui didn't switch it)"; } ;;
         "Battery"*) race_on battery || { race_fix battery; HOW="adb (ui didn't switch it)"; } ;;
-        "Pause app"*) race_on unused || { race_fix unused; HOW="adb (ui didn't switch it)"; } ;;
+        "Pause app"*|"Keeps"*) race_on unused || { race_fix unused; HOW="adb (ui didn't switch it)"; } ;;
         Running*) HOW="reconnected and opened the app" ;;
         *) race_fix overlay; race_fix usage; race_fix battery; race_fix unused; HOW="adb (unknown item)" ;;
       esac
@@ -611,7 +611,14 @@ sh_ am start-foreground-service -n "$BLOCKER/app.sgtest.BlockerFgs" > /dev/null 
 sh_ am stopservice -n "$BLOCKER/app.sgtest.BlockerFgs" > /dev/null 2>&1; sleep 45
 if open_status; then
   dump && cp "$DUMP" "$OUT/status-fgs.xml"; shot status-fgs
-  SL="$(node_attr id "$PKG:id/statusLog")"; SS="$(node_attr id "$PKG:id/statusSummary")"
+  SS="$(node_attr id "$PKG:id/statusSummary")"
+  SL=""; for _ in 1 2 3 4; do SL="$(node_attr id "$PKG:id/statusLog")" && break; up_swipe; dump > /dev/null; done
+  # 2.9.2: battery exemption shown for Settings Gate and each protected app (the setup exempts the blocker).
+  SGX=no; sh_ dumpsys deviceidle whitelist | grep -q "app.settingsgate" && SGX=yes
+  if echo "$SS" | grep -q "Battery: exempt from optimisation" \
+     && { { [ "$SGX" = yes ] && echo "$SS" | grep -q "Settings Gate: exempt"; } || { [ "$SGX" = no ] && echo "$SS" | grep -q "Settings Gate: NOT exempt" && node_attr id "$PKG:id/statusBattery" > /dev/null; }; }; then
+    result status-battery PASS "Blocker status shows the blocker exempt from battery optimisation and Settings Gate's own state (exempt: $SGX)"
+  else result status-battery FAIL "summary: $(echo "$SS" | grep -o "text='[^']*'" | cut -c1-240)"; fi
   if echo "$SL" | grep -q "foreground service BlockerFgs started" && echo "$SL" | grep -q "foreground service BlockerFgs stopped"; then
     result fgs-log PASS "Blocker status logged the blocker's foreground service starting and stopping; summary: $(echo "$SS" | grep -o 'Foreground service BlockerFgs[^&]*' | head -1 | cut -c1-80)"
   elif echo "$SS$SL" | grep -q "needs usage access"; then result fgs-log FAIL "no usage access"
@@ -622,6 +629,24 @@ fi
 home
 if in_lockdown; then result fgs-no-lockdown FAIL "a stopped foreground service started a lockdown"; release_lockdown
 else result fgs-no-lockdown PASS "information only: no lockdown"; fi
+
+# 2.9.2: a service that starts and stops over and over gets one line per burst, not one per event.
+for _ in $(seq 1 6); do
+  sh_ am start-foreground-service -n "$BLOCKER/app.sgtest.BlockerFgs" > /dev/null 2>&1; sleep 1
+  sh_ am stopservice -n "$BLOCKER/app.sgtest.BlockerFgs" > /dev/null 2>&1; sleep 1
+done
+sleep 40
+if open_status; then
+  SL=""; for _ in 1 2 3 4; do SL="$(node_attr id "$PKG:id/statusLog")" && break; up_swipe; dump > /dev/null; done
+  dump && cp "$DUMP" "$OUT/status-fgs-burst.xml"
+  BL="$(echo "$SL" | grep -oE "foreground service BlockerFgs started [0-9]+ times? since [0-9:]+" | head -1)"
+  NIND="$(echo "$SL" | grep -oE "foreground service BlockerFgs (started|stopped)([^ ]|$)" | wc -l)"
+  if [ -n "$BL" ] && [ "$NIND" -le 6 ]; then result fgs-burst-folded PASS "6 quick starts and stops: \"$BL\" ($NIND single lines in all, the earlier test's included)"
+  else result fgs-burst-folded FAIL "burst line: ${BL:-none}; single lines: $NIND"; fi
+else
+  result fgs-burst-folded FAIL "Blocker status didn't open ($(focus))"
+fi
+home
 
 # ============================================================================================
 # E7. Running (2.9, ticked by hand). Tick it for the blocker in Admin options, then stop the

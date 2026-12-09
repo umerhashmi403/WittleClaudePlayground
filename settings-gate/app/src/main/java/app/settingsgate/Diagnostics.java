@@ -44,6 +44,8 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -213,6 +215,68 @@ final class Diagnostics {
     }
 
     /** Diagnostics mode shows a notification whose button captures the screen's layout. */
+    /** One usage event, for the report. */
+    static final class Ev {
+        final long t;
+        final String pkg;
+        final int type;
+        final String cls;
+        final int bucket;
+
+        Ev(long t, String pkg, int type, String cls, int bucket) {
+            this.t = t;
+            this.pkg = pkg;
+            this.type = type;
+            this.cls = cls;
+            this.bucket = bucket;
+        }
+    }
+
+    /** More foreground-service starts and stops than this in the window: summed up, not listed. */
+    static final int BUSY_FGS = 100;
+
+    /**
+     * The report's usage-event lines. A service that starts and stops its foreground service
+     * over and over (Tasker does every second or so) gets one summary line, so it can't push the
+     * other events out of the last {@code max}.
+     */
+    static List<String> usageLines(List<Ev> evs, SimpleDateFormat fmt, int max) {
+        Map<String, int[]> fgs = new LinkedHashMap<>();
+        for (Ev e : evs) {
+            if (e.type != 19 && e.type != 20) continue;
+            String k = e.pkg + " " + e.cls;
+            int[] n = fgs.get(k);
+            if (n == null) fgs.put(k, n = new int[1]);
+            n[0]++;
+        }
+        Set<String> busy = new LinkedHashSet<>();
+        for (Map.Entry<String, int[]> en : fgs.entrySet()) if (en.getValue()[0] > BUSY_FGS) busy.add(en.getKey());
+        List<String> out = new ArrayList<>();
+        List<String> rest = new ArrayList<>();
+        Map<String, Ev> lastOf = new LinkedHashMap<>();
+        for (Ev e : evs) {
+            if ((e.type == 19 || e.type == 20) && busy.contains(e.pkg + " " + e.cls)) {
+                lastOf.put(e.pkg + " " + e.cls, e);
+                continue;
+            }
+            String s = fmt.format(new Date(e.t)) + " " + e.pkg + " type=" + e.type;
+            if (e.type == 11) s += " standby-bucket=" + e.bucket;
+            if (e.cls != null) s += " " + e.cls;
+            rest.add(s);
+        }
+        out.add(evs.size() + " events");
+        for (String k : busy) {
+            Ev last = lastOf.get(k);
+            out.add("  busy foreground service " + k + ": " + fgs.get(k)[0] + " starts and stops, last "
+                    + (last.type == 19 ? "start" : "stop") + " at " + fmt.format(new Date(last.t))
+                    + " (left out below)");
+        }
+        int from = Math.max(0, rest.size() - max);
+        out.add(from > 0 ? "last " + max + " of the other " + rest.size() + ":" : rest.size() + " listed:");
+        out.addAll(rest.subList(from, rest.size()));
+        return out;
+    }
+
     static void setMode(Context c, boolean on) {
         Gate.prefs(c).edit().putBoolean(K_MODE, on).apply();
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -339,6 +403,7 @@ final class Diagnostics {
             line(sb, "password set", String.valueOf(Gate.hasPassword(c)));
             line(sb, "secure-settings permission", String.valueOf(Gate.canWriteSecureSettings(c)));
             line(sb, "usage access", String.valueOf(BlockerLog.hasUsageAccess(c)));
+            line(sb, "battery exempt (Settings Gate)", String.valueOf(Gate.batteryExempt(c, c.getPackageName())));
             line(sb, "pinning enabled", String.valueOf(Gate.isPinningEnabled(c)));
             for (Gate.Scope s : Gate.Scope.values()) {
                 line(sb, s + " unlocked", Gate.isUnlocked(c, s) ? "until " + f.format(new Date(Gate.unlockedUntilWall(c, s))) : "no");
@@ -460,19 +525,16 @@ final class Diagnostics {
             long end = System.currentTimeMillis();
             UsageEvents ev = usm.queryEvents(end - 24 * 3600_000L, end);
             UsageEvents.Event e = new UsageEvents.Event();
-            List<String> out = new ArrayList<>();
-            SimpleDateFormat t = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US);
+            List<Ev> evs = new ArrayList<>();
             while (ev.hasNextEvent()) {
                 ev.getNextEvent(e);
                 if (e.getPackageName() == null || !prot.contains(e.getPackageName())) continue;
-                String s = t.format(new Date(e.getTimeStamp())) + " " + e.getPackageName() + " type=" + e.getEventType();
-                if (e.getEventType() == 11) s += " standby-bucket=" + e.getAppStandbyBucket();
-                if (e.getClassName() != null) s += " " + e.getClassName();
-                out.add(s);
+                evs.add(new Ev(e.getTimeStamp(), e.getPackageName(), e.getEventType(), e.getClassName(),
+                        e.getEventType() == 11 ? e.getAppStandbyBucket() : 0));
             }
-            int from = Math.max(0, out.size() - 600);
-            sb.append(out.size()).append(" events").append(from > 0 ? ", last 600:" : ":").append('\n');
-            for (String s : out.subList(from, out.size())) sb.append(s).append('\n');
+            for (String s : usageLines(evs, new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US), 600)) {
+                sb.append(s).append('\n');
+            }
             sb.append("(types: 1 resumed, 2 paused, 5 config, 7 user interaction, 10 notification seen, 11 standby bucket"
                     + " changed, 12 notification interruption, 15/16 screen on/off, 19/20 foreground service start/stop,"
                     + " 23 activity stopped, 24 activity destroyed)\n");

@@ -1,6 +1,6 @@
-# Settings Gate 2.9.1
+# Settings Gate 2.9.2
 
-A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
+A device-owner app for Android 10–17 (built for a Samsung Galaxy S24 FE, SM-S721U1). It replaces Family Link's
 install approvals and punishes tampering with your blocker apps:
 
 - **Settings stays usable (2.8).** Settings Gate no longer closes Settings. Keeping Settings closed is
@@ -25,7 +25,9 @@ install approvals and punishes tampering with your blocker apps:
   connected while doing nothing (frozen, or stuck crashing) can still count as running.
 - **Blocker status (2.9).** A screen on the main page, no password: each protected app's
   accessibility service running or not, its foreground services starting and stopping (needs usage
-  access; information only, never a lockdown), and a log of what changed.
+  access; information only, never a lockdown), and a log of what changed. 2.9.2: whether Settings
+  Gate and each protected app are exempt from battery optimisation, and a service that starts and
+  stops over and over (Tasker does) gets one line per burst instead of flooding the log.
 - **Diagnostics (2.9).** In Blocker status: *Save diagnostics report* writes one text file to
   Downloads, and *Diagnostics mode* adds a notification whose *Capture screen* button records the
   layout of whatever is on screen. Settings Gate also keeps its own log across restarts. Made for
@@ -140,6 +142,7 @@ data-backup details.
    .\adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS
    .\adb shell settings put system lock_to_app_enabled 0
    .\adb shell appops set app.settingsgate GET_USAGE_STATS allow
+   .\adb shell dumpsys deviceidle whitelist +app.settingsgate
    .\adb shell dpm list-owners
    ```
 
@@ -152,6 +155,7 @@ data-backup details.
    | `pm grant` | Lets Settings Gate change secure settings, where Android keeps the list of switched-on accessibility services; that's how the watchdog switches itself and your blockers back on ([reference](https://developer.android.com/reference/android/Manifest.permission#WRITE_SECURE_SETTINGS)) | No output |
    | `settings put` | Turns app pinning off ([Samsung on pinning](https://www.samsung.com/us/support/answer/ANS10004865/)) | No output |
    | `appops set` | Optional: usage access, for Blocker status's foreground-service log and the diagnostics report | No output |
+   | `dumpsys deviceidle whitelist` | Exempts Settings Gate from battery optimisation, so Samsung's Device care can't put it to sleep ([Android on battery exemptions](https://developer.android.com/training/monitoring-device-state/doze-standby)). Run it again with a blocker's package name for any blocker whose Battery page you can't set to Unrestricted: once the password is set, adb is cut off | `Added: app.settingsgate` |
    | `dpm list-owners` | Checks the result | `app.settingsgate` as Device Owner |
 
    Google now requires apps on certified phones to come from registered developers (live in Brazil,
@@ -162,10 +166,11 @@ data-backup details.
 8. **Sign back in** to Google, Samsung and your apps, and set your blocker apps up fully: accessibility
    service, device admin and special access on, Battery set to Unrestricted, and *Pause app activity if
    unused* off. Until a password is set, Settings Gate enforces nothing.
-9. **Add Settings Gate to Never sleeping apps:** Settings › Battery › Background usage limits › Never
-   sleeping apps › + ([Samsung on sleeping apps](https://www.samsung.com/us/support/answer/ANS00088422/)).
-   Do it before the password: those pages belong to Device care, which Settings Gate pauses while
-   locked where Android allows it.
+9. **Check the sleeping-app lists:** Settings › Battery › Background usage limits
+   ([Samsung on sleeping apps](https://www.samsung.com/us/support/answer/ANS00088422/)). An app
+   exempt from battery optimisation (step 7) isn't offered there at all. If Settings Gate is still
+   offered, add it to *Never sleeping apps*. Do it before the password: those pages belong to Device
+   care, which Settings Gate pauses while locked where Android allows it.
 10. **Set the password.** Hand the phone to the password holder, who opens Settings Gate and taps *Set
     password*. Settings Gate starts enforcing its rules, the watchdog switches itself on and USB
     debugging turns off.
@@ -196,8 +201,9 @@ Common errors:
   uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
   and then.
 - **Blocker status:** on the main screen, no password. Shows whether each protected app's
-  accessibility service is running and its foreground services, with a log. Without usage access it
-  has a button to Settings › Usage access to grant it.
+  accessibility service is running, its foreground services, and whether it's exempt from battery
+  optimisation, with a log. Without usage access it has a button to Settings › Usage access to grant
+  it; if Settings Gate itself isn't exempt, a button asks Android to exempt it.
 - **Diagnostics:** Blocker status › *Save diagnostics report* saves
   `Download/SettingsGate-diagnostics-<date>.txt` and offers to share it. It holds:
   - device and One UI build;
@@ -278,8 +284,8 @@ while Settings is locked, the lockdown starts (after 8 seconds).
 | Alarms & reminders | the app asks for it | |
 | Modify system settings | the app asks for it | |
 | Not paused (Focus mode, app timers, Pause app) | always | Android refuses to pause a protected app |
-| Battery: Unrestricted | always | the tests' Android greys the switch out |
-| Pause app activity / remove permissions if unused: off | always | greyed out in the tests too |
+| Battery: exempt from optimisation | always | Settings can show *Unrestricted*, greyed out, for an app with a device admin that isn't exempt; Samsung can still put that app to sleep, so Settings Gate reads Android's exemption list |
+| Keeps its permissions when unused (*Remove permissions if unused* off) | always | on Android 13 and later Android switches this off for every app on a phone with a device owner, so it always counts as on (2.9.2) |
 | Each runtime permission it holds (notifications, location, …) | always | locked on: the switch is greyed out |
 
 Uninstalling, archiving, force stop, clearing data and disabling are refused outright.
@@ -288,9 +294,12 @@ Not visible to Settings Gate, so not watched:
 
 - The app's notification settings and categories. Only the app itself can read them.
 - Samsung's *Sleeping apps* and *Deep sleeping apps* lists. They're in Device care, which is on the
-  paused list, so they can't be edited while locked if Android lets Settings Gate pause it. If deep
-  sleep stops a blocker's accessibility service, *Running* catches the effect; whether Samsung does
-  that is untested.
+  paused list, so they can't be edited while locked if Android lets Settings Gate pause it. On the
+  S24 FE (December 9), *Deep sleeping apps* didn't offer any of the blockers, and *Sleeping apps*
+  offered only the ones not exempt from battery optimisation (Blocksets, Locked Launcher, Pop-up
+  Closer, Recents Menu Guard, and Settings Gate itself). Pop-up Closer and Recents Menu Guard kept
+  working in *Sleeping apps*: both act on accessibility events, which sleeping doesn't hold back. If
+  sleep ever stops a blocker's accessibility service, *Running* catches the effect.
 - Whether a foreground service is running is logged in *Blocker status* (with usage access) but
   never starts a lockdown.
 - Per-app mobile-data and background-data limits.
@@ -365,7 +374,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.9.1) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.9.2) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
@@ -401,7 +410,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Running (ticked by hand) | Ticked and saved in Admin options. Stopping the blocker's service made Android switch it off in Settings itself, so the ordinary lockdown started within seconds; Blocker status showed it, and the restore session ended it. |
 | Blocker switched on but not running | Found by the tests, not staged: after the accessibility tamper tests, Android's own accessibility dump listed the blocker's service as switched on but not bound (not binding, not crashed). This is what *Running* is for. Reconnecting it fixed it in one run and not in another, which is why Running isn't ticked by default. |
 | Foreground-service log | The blocker's foreground service starting and stopping showed in Blocker status; no lockdown. |
-| Diagnostics | The report (155–190 KB) had every section; the notification's *Capture screen* recorded the Accessibility page's views; the password wasn't in it. The usage events in it include Android's standby-bucket changes for each protected app, which may show Samsung's sleeping on the F24. |
+| Diagnostics | The report (155–190 KB) had every section; the notification's *Capture screen* recorded the Accessibility page's views; the password wasn't in it. The usage events in it include Android's standby-bucket changes for each protected app, which may show Samsung's sleeping on the S24 FE. |
 | Restore session buttons | Each opened its page inside the pinned session; once everything was back on, the lockdown ended and the phone restarted. |
 | Restart straight after a lockdown | The emulator restarted within a second of the lockdown starting; every app was paused again after the restart. |
 | Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
