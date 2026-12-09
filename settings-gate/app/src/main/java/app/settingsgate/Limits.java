@@ -191,12 +191,18 @@ final class Limits {
     }
 
     private static void save(Context c) {
+        save(c, false);
+    }
+
+    /** Writes today's usage. Usage is otherwise written every 20 seconds, so a restart can lose that much. */
+    private static void save(Context c, boolean now) {
         StringBuilder b = new StringBuilder();
         for (Map.Entry<String, Long> e : usage.entrySet()) {
             if (b.length() > 0) b.append('\n');
             b.append(e.getKey()).append(' ').append(e.getValue());
         }
-        Gate.prefs(c).edit().putString(K_DAY, day).putString(K_USAGE, b.toString()).apply();
+        SharedPreferences.Editor ed = Gate.prefs(c).edit().putString(K_DAY, day).putString(K_USAGE, b.toString());
+        if (now) ed.commit(); else ed.apply();
         lastSave = SystemClock.elapsedRealtime();
     }
 
@@ -293,6 +299,13 @@ final class Limits {
             }
         }
         if (!active) return;
+        if (!newlyBlocked.isEmpty()) {
+            // Written at once, so a restart straight after can't give back the last few seconds
+            // and unpause the app.
+            synchronized (Limits.class) {
+                if (usage != null) save(c, true);
+            }
+        }
         for (String p : newlyBlocked) Notifier.showLimit(c, p, label(c, p) + ": time's up for today",
                 "Its daily limit is used up. It's paused until midnight.");
         warn(c, want);

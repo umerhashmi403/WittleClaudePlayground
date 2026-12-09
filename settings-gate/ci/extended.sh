@@ -408,6 +408,172 @@ else
 fi
 
 # ============================================================================================
+# E4b. Daily limits in depth (2.9.1), on three plain test apps (SG limit A, B and C): lowering a
+# limit without the password, the 5-minute warning, screen-off time, a restart straight after a
+# pause, and two apps counted at once side by side in split screen.
+# ============================================================================================
+say "E4b: daily limits in depth"
+LIMA=app.sgtest.lima; LIMB=app.sgtest.limb; LIMC=app.sgtest.limc; TA=app.sgtest.TestActivity
+field_of() { # pkg -> its limit field's text on the open Limits screen (empty = no limit)
+  local n="" t
+  for _ in $(seq 1 8); do n="$(node_attr desc "limit $1")" && break; up_swipe; done
+  [ -n "$n" ] || for _ in $(seq 1 8); do down_swipe; n="$(node_attr desc "limit $1")" && break; done
+  [ -n "$n" ] || { echo "no-field"; return 1; }
+  t="$(echo "$n" | grep -o "text='[^']*'" | sed "s/^text='//; s/'$//")"
+  case "$t" in "no limit") echo "" ;; *) echo "$t" ;; esac
+}
+set_limits() { # admin|user "pkg=minutes ..." (nothing after = = no limit) -> "pkg=value" for each, read back after reopening
+  local kv p v
+  open_limits "$1" || { echo "not-opened"; return 1; }
+  for kv in $2; do
+    p="${kv%%=*}"; v="${kv#*=}"
+    find_scroll_any desc "limit $p" > /dev/null || continue
+    sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 6)) > /dev/null
+    [ -n "$v" ] && sh_ input text "$v" > /dev/null
+    sleep 0.5; hide_ime
+  done
+  find_scroll_any any '(save limits)' --clickable > /dev/null; sleep 1.5
+  tap_node any '(save)' --clickable > /dev/null && sleep 1.5
+  home; open_limits user > /dev/null
+  for kv in $2; do p="${kv%%=*}"; echo "$p=$(field_of "$p")"; done
+  home
+}
+lim_of() { echo "$1" | tr ' ' '\n' | grep "^$2=" | head -1 | cut -d= -f2-; }   # set_limits output, pkg
+limit_note() { # pkg -> title of Settings Gate's daily-limit notification for it (empty if none)
+  sh_ dumpsys notification --noredact | awk -v t="tag=limit:$1 " '
+    index($0, "NotificationRecord(") { on = index($0, t) > 0; if (on) seen = 1 }
+    on && /android\.title=/ { sub(/.*android\.title=[A-Za-z.]+ \(/, ""); sub(/\)[[:space:]]*$/, ""); print; done = 1; exit }
+    END { if (seen && !done) print "(showing; title not readable)" }'
+}
+wait_paused() { # pkg max-seconds -> seconds until paused (0 = not within the time)
+  local t0; t0=$(date +%s)
+  while [ $(( $(date +%s) - t0 )) -lt "$2" ]; do
+    [ "$(suspended_state "$1")" = true ] && { echo $(( $(date +%s) - t0 )); return 0; }
+    sleep 2
+  done
+  echo 0
+}
+task_line() { sh_ dumpsys activity activities | grep -E 'Task\{[0-9a-f]+ #[0-9]+ ' | grep -E "A=[0-9]+:$1[ }]" | head -1; }
+task_id() { task_line "$1" | grep -oE '#[0-9]+' | head -1 | tr -d '#'; }
+shown_in() { task_line "$1" | grep 'visible=true' | grep -qE "mode=($2)"; }   # pkg windowing-mode
+SPLIT_HOW=""
+enter_split() { # first-pkg second-pkg: both on screen side by side
+  local tid
+  home; sh_ am start -W -n "$1/$TA" > /dev/null; sleep 1.5
+  sh_ am start -W -n "$2/$TA" > /dev/null; sleep 1.5
+  tid="$(task_id "$1")"; [ -n "$tid" ] || { SPLIT_HOW="no task for $1"; return 1; }
+  # Android's window manager shell can move a task into split screen next to the one in front.
+  SPLIT_HOW="WMShell splitscreen moveToSideStage $tid: $(sh_ dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage "$tid" 0 | tr '\n' ' ' | cut -c1-100)"
+  sleep 3
+  shown_in "$1" multi-window && shown_in "$2" multi-window && return 0
+  # Or launch it "adjacent" (FLAG_ACTIVITY_LAUNCH_ADJACENT) from the other one.
+  sh_ am start -W -n "$2/$TA" > /dev/null; sleep 1
+  SPLIT_HOW="$SPLIT_HOW; launch adjacent: $(sh_ am start -W -f 0x10001000 -n "$1/$TA" | grep -iE 'error|warn' | head -1 | cut -c1-80)"
+  sleep 3
+  shown_in "$1" multi-window && shown_in "$2" multi-window
+}
+paused_list() { local p; for p in "$@"; do printf '%s=%s ' "${p##*.}" "$(suspended_state "$p")"; done; }
+
+if ! installed "$LIMA" || ! installed "$LIMB" || ! installed "$LIMC"; then
+  result limits-test-apps INFO "the plain test apps (app.sgtest.lima/limb/limc) aren't installed"
+else
+  # 1. Lowering a limit needs no password; 30 -> 10 must stick.
+  V="$(set_limits admin "$LIMA=30")"
+  if [ "$(lim_of "$V" "$LIMA")" != 30 ]; then result limits-lower-without-password FAIL "couldn't set 30 min with the password first: $V"
+  else
+    V="$(set_limits user "$LIMA=10")"
+    if [ "$(lim_of "$V" "$LIMA")" = 10 ] && [ "$(suspended_state "$LIMA")" != true ]; then
+      result limits-lower-without-password PASS "an existing 30-minute limit was lowered to 10 without the password; the app still opens"
+    else result limits-lower-without-password FAIL "after lowering: $V, suspended=$(suspended_state "$LIMA")"; fi
+  fi
+
+  # 2. The warning: a 6-minute limit, nothing used yet today, so "5 minutes left" after about 1 minute.
+  V="$(set_limits user "$LIMA=6")"; N0="$(limit_note "$LIMA")"
+  sh_ am start -W -n "$LIMA/$TA" > /dev/null; T0=$(date +%s); WARN=0; TITLE=""
+  while [ $(( $(date +%s) - T0 )) -lt 110 ]; do
+    TITLE="$(limit_note "$LIMA")"; [ -n "$TITLE" ] && { WARN=$(( $(date +%s) - T0 )); break; }
+    sleep 2
+  done
+  WP="$(suspended_state "$LIMA")"
+  sh_ cmd statusbar expand-notifications > /dev/null; sleep 1.5; shot limit-warning; sh_ cmd statusbar collapse > /dev/null
+  home
+  if [ "$(lim_of "$V" "$LIMA")" != 6 ]; then result limits-warning FAIL "couldn't lower the limit to 6 min: $V"
+  elif [ -n "$N0" ]; then result limits-warning FAIL "a limit notification was already showing before the app was used: $N0"
+  elif [ "$WARN" -ge 40 ] && echo "$TITLE" | grep -qi "5 minutes left" && [ "$WP" != true ]; then
+    result limits-warning PASS "after ~${WARN} s of a 6-minute limit: \"$TITLE\"; the app kept running"
+  elif [ "$WARN" -gt 0 ]; then result limits-warning FAIL "after ${WARN} s: \"$TITLE\" (paused=$WP)"
+  else result limits-warning FAIL "no warning within 110 s (paused=$WP)"; fi
+
+  # 3. Screen-off time: about a minute of a 2-minute limit is left. 80 s with the screen off must
+  # not use it up; back on screen, it runs out after about a minute more.
+  V="$(set_limits user "$LIMA=2")"
+  sh_ am start -W -n "$LIMA/$TA" > /dev/null; sleep 2
+  sh_ svc power stayon false > /dev/null; sh_ input keyevent KEYCODE_SLEEP > /dev/null; sleep 80
+  OFFP="$(suspended_state "$LIMA")"
+  sh_ svc power stayon true > /dev/null; sh_ input keyevent KEYCODE_WAKEUP > /dev/null; sh_ wm dismiss-keyguard > /dev/null; sleep 2
+  WAKEP="$(suspended_state "$LIMA")"
+  focus | grep -q "$LIMA/" || sh_ am start -W -n "$LIMA/$TA" > /dev/null
+  PAUSED="$(wait_paused "$LIMA" 120)"
+  if [ "$(lim_of "$V" "$LIMA")" != 2 ]; then result limits-screen-off-not-counted FAIL "couldn't lower the limit to 2 min: $V"
+  elif [ "$OFFP" = true ] || [ "$WAKEP" = true ]; then result limits-screen-off-not-counted FAIL "paused while the screen was off (after 80 s: $OFFP; on waking: $WAKEP)"
+  elif [ "$PAUSED" -ge 25 ]; then result limits-screen-off-not-counted PASS "80 s on screen behind a switched-off screen weren't counted; back on, it ran out ~${PAUSED} s later"
+  elif [ "$PAUSED" -gt 0 ]; then result limits-screen-off-not-counted FAIL "ran out only ${PAUSED} s after waking"
+  else result limits-screen-off-not-counted FAIL "never ran out on screen within 120 s"; fi
+
+  # 4. A restart seconds after it ran out must not give it back its time.
+  if [ "$PAUSED" -gt 0 ]; then
+    adb reboot; wait_boot; sleep 25
+    RP1="$(suspended_state "$LIMA")"; sleep 15; RP2="$(suspended_state "$LIMA")"
+    home; sh_ am start -W -n "$LIMA/$TA" > /dev/null; sleep 2; F="$(focus)"; shot limit-after-restart; home
+    if [ "$RP1" = true ] && [ "$RP2" = true ] && ! echo "$F" | grep -q "$LIMA/"; then
+      result limits-paused-after-restart PASS "restarted seconds after its time ran out: still paused 25 and 40 s after the restart; opening it showed $F"
+    else result limits-paused-after-restart FAIL "after the restart: paused=$RP1 then $RP2; opening it showed $F"; fi
+  else
+    result limits-paused-after-restart INFO "not tested: the app never ran out"
+  fi
+
+  # 5. Several apps at once, side by side: B and C get 1 minute each and share the screen in split
+  # screen, one of them without the focus. Both must run out at about the same time.
+  V="$(set_limits user "$LIMB=1 $LIMC=1")"
+  if [ "$(lim_of "$V" "$LIMB")" != 1 ] || [ "$(lim_of "$V" "$LIMC")" != 1 ]; then
+    result limits-split-screen FAIL "couldn't set the limits: $V"; result limits-several-apps FAIL "couldn't set the limits: $V"
+  elif enter_split "$LIMC" "$LIMB"; then
+    T0=$(date +%s)
+    sh_ input tap $((SW / 2)) $((SH * 3 / 4)) > /dev/null; sleep 1; FS="$(focus)"
+    echo "$FS" | grep -q "$LIMB/" || { sh_ input tap $((SW / 2)) $((SH / 4)) > /dev/null; sleep 1; FS="$(focus)"; }
+    shot limits-split
+    sh_ dumpsys activity activities | grep -E 'Task\{' > "$OUT/limits-split-tasks.txt"
+    PB=0; PC=0
+    while [ $(( $(date +%s) - T0 )) -lt 120 ]; do
+      [ "$PB" = 0 ] && [ "$(suspended_state "$LIMB")" = true ] && PB=$(( $(date +%s) - T0 ))
+      [ "$PC" = 0 ] && [ "$(suspended_state "$LIMC")" = true ] && PC=$(( $(date +%s) - T0 ))
+      [ "$PB" -gt 0 ] && [ "$PC" -gt 0 ] && break
+      sleep 2
+    done
+    sh_ am force-stop "$LIMB" > /dev/null; sh_ am force-stop "$LIMC" > /dev/null; home
+    D=$(( PB > PC ? PB - PC : PC - PB ))
+    if [ "$PB" -ge 35 ] && [ "$PC" -ge 35 ] && [ "$D" -le 15 ]; then
+      result limits-split-screen PASS "B and C side by side (focus: $FS): both counted at once, out of time after ~${PB} s and ~${PC} s"
+    else result limits-split-screen FAIL "side by side (focus: $FS): B paused after ${PB} s, C after ${PC} s (0 = not within 120 s)"; fi
+    PL="$(paused_list "$LIMA" "$LIMB" "$LIMC")"
+    if [ "$PB" -gt 0 ] && [ "$PC" -gt 0 ] && [ "$(suspended_state "$LIMA")" = true ]; then
+      result limits-several-apps PASS "three apps out of time at once, each on its own clock ($PL)"
+    else result limits-several-apps FAIL "$PL"; fi
+  else
+    result limits-split-screen INFO "couldn't put two apps side by side on this image ($SPLIT_HOW)"
+    sh_ dumpsys activity service SystemUIService WMShell help > "$OUT/wmshell-help.txt" 2>&1
+    sh_ dumpsys activity activities | grep -E 'Task\{' > "$OUT/limits-split-tasks.txt"
+    # One after the other instead: C must still have its own minute after B's ran out.
+    home; sh_ am start -W -n "$LIMB/$TA" > /dev/null; PB="$(wait_paused "$LIMB" 110)"
+    home; sh_ am start -W -n "$LIMC/$TA" > /dev/null; PC="$(wait_paused "$LIMC" 110)"; home
+    PL="$(paused_list "$LIMA" "$LIMB" "$LIMC")"
+    if [ "$PB" -ge 35 ] && [ "$PC" -ge 35 ] && [ "$(suspended_state "$LIMA")" = true ]; then
+      result limits-several-apps PASS "B ran out after ~${PB} s, then C still had its own minute (~${PC} s); three apps out of time at once ($PL)"
+    else result limits-several-apps FAIL "B after ${PB} s, C after ${PC} s (0 = not within 110 s): $PL"; fi
+  fi
+fi
+
+# ============================================================================================
 # E6. Foreground-service log (2.9, information only): the blocker's foreground service starts and
 # stops; Blocker status lists both, and no lockdown starts.
 # ============================================================================================
@@ -553,4 +719,70 @@ if [ -n "$C0" ] && [ -n "$C1" ] && [ -n "$C2" ] && [ -n "$C3" ]; then
   if [ "$ON" -gt 1800 ]; then result idle-cpu FAIL "$MSG"; else result idle-cpu PASS "$MSG"; fi
 else
   result idle-cpu INFO "couldn't read the process's CPU time ($C0/$C1/$C2/$C3)"
+fi
+
+# ============================================================================================
+# E9. Daily limits across a second restart, in a pop-up window, and at midnight (2.9.1). Last,
+# because it restarts with freeform windows switched on and moves the clock forward.
+# ============================================================================================
+say "E9: daily limits after a restart, in a pop-up, at midnight"
+if installed "$LIMA"; then
+  sh_ settings put global enable_freeform_support 1 > /dev/null
+  sh_ settings put global force_resizable_activities 1 > /dev/null
+  if [ "$SDK" = 35 ]; then   # the Android 15 emulator gives phones freeform windows only with desktop windowing on
+    adb root > /dev/null 2>&1; sleep 3; timeout 60 adb wait-for-device
+    sh_ setprop persist.wm.debug.desktop_mode true > /dev/null
+    sh_ setprop persist.wm.debug.desktop_mode_enforce_device_restrictions false > /dev/null
+  fi
+  PRE="$(paused_list "$LIMA" "$LIMB" "$LIMC")"
+  adb reboot; wait_boot; sleep 20
+  POST="$(paused_list "$LIMA" "$LIMB" "$LIMC")"
+  if [ "$POST" = "$PRE" ] && echo "$PRE" | grep -q "=true"; then result limits-second-restart PASS "out-of-time apps stayed paused through another restart: $POST"
+  elif [ "$POST" = "$PRE" ]; then result limits-second-restart INFO "nothing was paused before the restart: $PRE"
+  else result limits-second-restart FAIL "before: $PRE; after: $POST"; fi
+
+  # Pop-up view: the app in a floating window over the home screen must be counted.
+  if [ -n "$LIM_APP" ]; then
+    V="$(set_limits user "$LIM_APP=2")"
+    ACT="$(sh_ cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$LIM_APP" | tail -1)"
+    home; sh_ am start --windowingMode 5 -n "$ACT" > /dev/null; sleep 3
+    if [ "$(suspended_state "$LIM_APP")" = true ]; then result limits-popup INFO "already out of time before it opened ($V)"
+    elif shown_in "$LIM_APP" freeform; then
+      shot limits-popup; TL="$(task_line "$LIM_APP" | cut -c1-160)"
+      PP="$(wait_paused "$LIM_APP" 150)"; home
+      if [ "$PP" -ge 15 ]; then result limits-popup PASS "counted in a pop-up (freeform) window; out of time ~${PP} s after it opened ($TL)"
+      elif [ "$PP" -gt 0 ]; then result limits-popup FAIL "paused only ${PP} s after it opened"
+      else result limits-popup FAIL "not paused within 150 s in a pop-up window ($TL)"; fi
+    else
+      result limits-popup INFO "couldn't open a pop-up window on this image: $(task_line "$LIM_APP" | cut -c1-160)"; home
+    fi
+  fi
+
+  # Midnight: move the clock to 23:59:40 and every app paused for its limit must get its time back.
+  unlock_settings   # the date-and-time rule is lifted while Settings is unlocked
+  sh_ settings put global auto_time 0 > /dev/null
+  adb root > /dev/null 2>&1; sleep 3; timeout 60 adb wait-for-device
+  D0="$(sh_ date +%Y-%m-%d)"; PRE="$(paused_list "$LIMA" "$LIMB" "$LIMC" ${LIM_APP:+"$LIM_APP"})"
+  SET="$(sh_ date "$(sh_ date +%m%d)2359$(sh_ date +%Y).40" 2>&1 | head -1)"
+  CLK="$(sh_ date '+%Y-%m-%d %H:%M:%S')"
+  for _ in $(seq 1 45); do [ "$(sh_ date +%Y-%m-%d)" != "$D0" ] && break; sleep 1; done
+  D1="$(sh_ date +%Y-%m-%d)"; T0=$(date +%s); BACK=0
+  while [ $(( $(date +%s) - T0 )) -lt 60 ]; do
+    echo "$(paused_list "$LIMA" "$LIMB" "$LIMC" ${LIM_APP:+"$LIM_APP"})" | grep -q "=true" || { BACK=$(( $(date +%s) - T0 )); break; }
+    sleep 2
+  done
+  POST="$(paused_list "$LIMA" "$LIMB" "$LIMC" ${LIM_APP:+"$LIM_APP"})"
+  open_limits user > /dev/null; ROW=""
+  for _ in $(seq 1 5); do node_attr text ".*$LIMA.*Today: 0 min.*" > /dev/null && { ROW=yes; break; }; up_swipe; done
+  [ -z "$ROW" ] && dump && cp "$DUMP" "$OUT/limits-after-midnight.xml"
+  home
+  sh_ am start -W -n "$LIMA/$TA" > /dev/null; sleep 2; F="$(focus)"; home
+  if [ "$D1" = "$D0" ]; then result limits-midnight INFO "couldn't move the clock past midnight (set: ${SET:-ok}; clock read $CLK, date still $D1)"
+  elif ! echo "$PRE" | grep -q "=true"; then result limits-midnight INFO "nothing was paused before midnight: $PRE"
+  elif [ "$BACK" -gt 0 ] || ! echo "$POST" | grep -q "=true"; then
+    if [ "$ROW" = yes ] && echo "$F" | grep -q "$LIMA/"; then
+      result limits-midnight PASS "at midnight ($D0 → $D1) every out-of-time app got its time back within ~${BACK} s ($POST); A's count reads 0 min and it opens"
+    else result limits-midnight FAIL "unpaused ($POST) but A's row shows 0 min=${ROW:-no}, opening A showed $F"; fi
+  else result limits-midnight FAIL "still paused 60 s after midnight ($D0 → $D1): $POST"; fi
+  sh_ settings put global auto_time 1 > /dev/null
 fi

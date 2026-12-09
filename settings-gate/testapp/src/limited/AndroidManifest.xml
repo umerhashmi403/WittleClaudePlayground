@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A plain app for the daily-limit tests: the blocker's services and receivers are removed, so it
+     shows up nowhere but the launcher. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="${limLabel}" tools:replace="android:label">
+        <service android:name="app.sgtest.BlockerA11y" tools:node="remove" />
+        <receiver android:name="app.sgtest.BlockerAdmin" tools:node="remove" />
+        <service android:name="app.sgtest.BlockerListener" tools:node="remove" />
+        <service android:name="app.sgtest.BlockerFgs" tools:node="remove" />
+        <receiver android:name="app.sgtest.Control" tools:node="remove" />
+        <receiver android:name="app.sgtest.Unarchiver" tools:node="remove" />
+    </application>
+</manifest>

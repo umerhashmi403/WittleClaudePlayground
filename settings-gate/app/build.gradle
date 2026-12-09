@@ -18,8 +18,8 @@ android {
         applicationId 'app.settingsgate'
         minSdk 29
         targetSdk 35
-        versionCode 13
-        versionName '2.9'
+        versionCode 14
+        versionName '2.9.1'
     }
 
     signingConfigs {
