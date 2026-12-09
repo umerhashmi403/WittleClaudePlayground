@@ -70,23 +70,46 @@ final class Diagnostics {
     static final String ACTION_CAPTURE = "app.settingsgate.CAPTURE_SCREEN";
 
     private static long lastCapture, lastSnapshot;
+    /** Its own thread: reading the log can take seconds and must never hold up the watchdog. */
+    private static final java.util.concurrent.ExecutorService bg =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static boolean busy;
 
     private Diagnostics() {}
 
     // ---- kept logs ---------------------------------------------------------------------------
 
-    /** Called by the watchdog every few seconds; does its work every 5 and 10 minutes. */
+    /**
+     * Called by the watchdog every few seconds; does its work every 5 and 10 minutes (the first
+     * time 5 minutes after the app starts, so never during a restart), on its own thread.
+     */
     static void tick(Context c) {
         long now = SystemClock.elapsedRealtime();
         boolean logcat, snap;
         synchronized (Diagnostics.class) {
-            logcat = lastCapture == 0 || now - lastCapture >= CAPTURE_EVERY_MS;
-            snap = lastSnapshot == 0 || now - lastSnapshot >= SNAPSHOT_EVERY_MS;
+            if (lastCapture == 0) {
+                lastCapture = now;
+                lastSnapshot = now;
+                return;
+            }
+            if (busy) return;
+            logcat = now - lastCapture >= CAPTURE_EVERY_MS;
+            snap = now - lastSnapshot >= SNAPSHOT_EVERY_MS;
+            if (!logcat && !snap) return;
             if (logcat) lastCapture = now;
             if (snap) lastSnapshot = now;
+            busy = true;
         }
-        if (snap) Log.i(Gate.TAG, "snapshot: " + snapshot(c));
-        if (logcat) keepLogcat(c);
+        bg.execute(() -> {
+            try {
+                if (snap) Log.i(Gate.TAG, "snapshot: " + snapshot(c));
+                if (logcat) keepLogcat(c);
+            } finally {
+                synchronized (Diagnostics.class) {
+                    busy = false;
+                }
+            }
+        });
     }
 
     /** One line: what's locked, what's missing, which protected services are running. */
@@ -118,6 +141,9 @@ final class Diagnostics {
         if (since != null) {
             cmd.add("-T");
             cmd.add(since);
+        } else {
+            cmd.add("-t");
+            cmd.add("3000");
         }
         String out = run(cmd, 400_000);
         if (!out.isEmpty()) append(c, LOG_FILE, "=== logcat " + (since == null ? "(start)" : "since " + since) + " ===\n" + out);

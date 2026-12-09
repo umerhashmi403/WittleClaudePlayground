@@ -300,40 +300,44 @@ runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand
 accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
 user would.
 
-Results for 2.7 (December 8, 2026). The tests ran as four full runs on Android 15, 16 and 17. Each run
-did the main suite twice per version, plus the extended and upgrade tests.
+Results for 2.9 (December 8, 2026), from the last full runs on Android 15, 16 and 17. Each run did
+the main suite twice per version, plus the extended, upgrade and adb cut-off tests.
 
-**Main suite (91 or 92 checks, eight times per version):**
+**Main suite (85 checks):**
 
-- Android 15: 91 of 91 every time.
-- Android 16: 91 of 91 every time.
-- Android 17:
-  - The stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off, failed every time.
-  - In 4 of the 8 runs, one check right after a restart failed. In each one inspected, the overloaded
-    emulator's System UI took 20 s to start, and its "isn't responding" dialog sat over Settings.
-  - In 1 run, releasing a lockdown and then opening Admin options failed. Both need the password typed.
-    The likely cause is this emulator dropping keystrokes after a restart, which has been seen before,
-    but that isn't confirmed.
-- The adb cut-off scenario passed on 17.
+- Android 15 and 16 passed every check.
+- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off.
+- What they cover:
+  - Settings opens and stays open while locked; switching display over other apps off with Settings' own switch started the lockdown.
+  - Notification access, alarms and modify system settings switched off each started the lockdown.
+  - A Settings unlock allowed changes; relocking with one still off started the lockdown; a restart ended the unlock.
+  - Pinning Settings restarted the phone.
+  - Both install rules switched off in Admin options allowed an APK to install with everything else locked.
 
-**Upgrade from 2.5 to 2.7, in place on a set-up phone:** passed all 31 checks on 15, 16 and 17 in all
-four runs. The password, device owner, rules and expectations were kept; *not paused* was added for
-the protected blocker; Digital Wellbeing was added to the saved guard list; the guard and the
-lockdown still worked.
+**Upgrade from 2.5 to 2.9, in place on a set-up phone:** all 31 checks on 15, 16 and 17.
+
+**adb cut-off on 17:** setting the password cut adb off.
 
 **Extended tests (15, 16 and 17):**
 
 | Area | Result |
 |---|---|
-| Daily limits (last two runs; an earlier one picked an app whose first-run permission prompt covered it) | A 0-minute limit set without the password paused the app at once. Raising or removing it without the password was refused. With the password both worked. A 1-minute limit paused the app 61–64 s after it opened, and it couldn't be reopened. A lockdown release didn't unpause it. |
-| Race attacks: usage-access page (a single tap) | Taps came at fixed delays of 200 ms to 1.1 s, and the instant Settings had focus. Settings Gate won 77 of 80 rounds (three runs), and all 3 races it lost ended in a lockdown. In one earlier run, before each round started from a fresh Settings, Settings stayed open more than 5 s in 3 rounds; that didn't happen in the 56 rounds after. |
-| Race attacks: battery and "Manage app if unused" | Nothing to race: Android greys both switches out for an app the device owner protects. |
-| Race attacks: display over other apps, accessibility, device admin | Not raced. The learned taps didn't switch these off even with Settings unlocked, or the page couldn't be opened from adb. |
-| Restore session buttons | Each *Switch on* button opened its page inside the pinned session and the page stayed open. Overlay and usage access were switched back on there by tapping. Once everything was on, the lockdown ended and the phone restarted. |
-| Pausing a protected app | Android refused ("protected package") even with app installs unlocked. Protecting an app that was already paused unpaused it. |
-| Idle CPU | 0.05–0.12% with the screen on (30–70 ms per minute), about the same with it off |
+| Tampering on the blocker's Settings pages, at a person's pace | Usage access switched off: lockdown. Battery and "Manage app if unused": nothing to switch, Android greys both out for a protected app. Display over other apps, accessibility and device admin: the learned taps didn't work from adb (the main suite covers those). |
+| Running (ticked by hand) | Ticked and saved in Admin options. Stopping the blocker's service made Android switch it off in Settings itself, so the ordinary lockdown started within seconds; Blocker status showed it, and the restore session ended it. |
+| Blocker switched on but not running | Found by the tests, not staged: after the accessibility tamper tests, Android's own accessibility dump listed the blocker's service as switched on but not bound (not binding, not crashed). This is what *Running* is for. Reconnecting it fixed it in one run and not in another, which is why Running isn't ticked by default. |
+| Foreground-service log | The blocker's foreground service starting and stopping showed in Blocker status; no lockdown. |
+| Restore session buttons | Each opened its page inside the pinned session; once everything was back on, the lockdown ended and the phone restarted. |
+| Daily limits | A 0-minute limit set without the password paused the app at once; raising or removing it needed the password; a 1-minute limit paused the app 61–62 s after it opened. |
+| Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
+| Idle CPU | 0.09–0.15% with the screen on (55–90 ms per minute), 45–55 ms per minute with it off |
 
-Not covered: Samsung's One UI (the tests use Google's Android), the recents screen's own Pin button
-(the script makes the same two system calls it makes), and reset protection on a real phone.
+**Fixed along the way:**
+
+- A false lockdown right after a restart on Android 17. Android writes the accessibility master value as 0 while services bind, and that had counted as both services switched off.
+- The accessibility allow-list was set on every check, making Android re-check every accessibility service over and over; it's now set only when it changes.
+
+Not covered: Samsung's One UI (the tests use Google's Android), Samsung's sleeping-app lists, the
+recents screen's own Pin button (the script makes the same two system calls), and reset protection on
+a real phone.
 
 Results are force-pushed to the `settings-gate-ci-results` branch.
