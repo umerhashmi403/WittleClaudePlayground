@@ -766,16 +766,30 @@ if installed "$LIMA"; then
 
   # Pop-up view: the app in a floating window over the home screen must be counted.
   if [ -n "$LIM_APP" ]; then
+    # Warm-up: the emulator's first freeform window after a restart can hang its System UI (seen on
+    # 16), and Android then treats the phone as locked, so nothing would count.
+    sh_ am start --windowingMode 5 -n "$SETTINGS/.Settings" > /dev/null; sleep 6
+    sh_ am force-stop "$SETTINGS" > /dev/null; home; sh_ wm dismiss-keyguard > /dev/null; sleep 3
     V="$(set_limits user "$LIM_APP=2")"
     ACT="$(sh_ cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$LIM_APP" | tail -1)"
-    home; sh_ am start --windowingMode 5 -n "$ACT" > /dev/null; sleep 3
-    if [ "$(suspended_state "$LIM_APP")" = true ]; then result limits-popup INFO "already out of time before it opened ($V)"
-    elif shown_in "$LIM_APP" freeform; then
-      shot limits-popup; TL="$(task_line "$LIM_APP" | cut -c1-160)"
+    PP=0; SUI_NOTE=""; TL=""
+    for try in 1 2; do
+      SUI="$(sh_ pidof com.android.systemui)"
+      home; sh_ wm dismiss-keyguard > /dev/null; sh_ am start --windowingMode 5 -n "$ACT" > /dev/null; sleep 3
+      [ "$(suspended_state "$LIM_APP")" = true ] && break
+      shown_in "$LIM_APP" freeform || break
+      [ "$try" = 1 ] && shot limits-popup; TL="$(task_line "$LIM_APP" | cut -c1-160)"
       PP="$(wait_paused "$LIM_APP" 150)"; home
-      if [ "$PP" -ge 15 ]; then result limits-popup PASS "counted in a pop-up (freeform) window; out of time ~${PP} s after it opened ($TL)"
+      [ "$PP" -gt 0 ] && break
+      # Only worth a second try if System UI restarted meanwhile (the phone counted as locked).
+      [ "$(sh_ pidof com.android.systemui)" = "$SUI" ] && break
+      SUI_NOTE="; System UI restarted during the first try, so it was tried again"
+    done
+    if [ "$PP" = 0 ] && [ "$(suspended_state "$LIM_APP")" = true ]; then result limits-popup INFO "already out of time before it opened ($V)"
+    elif [ "$PP" -gt 0 ] || shown_in "$LIM_APP" freeform || [ -n "$TL" ]; then
+      if [ "$PP" -ge 15 ]; then result limits-popup PASS "counted in a pop-up (freeform) window; out of time ~${PP} s after it opened$SUI_NOTE ($TL)"
       elif [ "$PP" -gt 0 ]; then result limits-popup FAIL "paused only ${PP} s after it opened"
-      else result limits-popup FAIL "not paused within 150 s in a pop-up window ($TL)"; fi
+      else result limits-popup FAIL "not paused within 150 s in a pop-up window$SUI_NOTE ($TL)"; fi
     else
       shot limits-popup-not-floating; sh_ dumpsys activity activities > "$OUT/limits-popup-activities.txt"
       result limits-popup INFO "couldn't open a pop-up window on this image: $(task_line "$LIM_APP" | cut -c1-160)"; home
