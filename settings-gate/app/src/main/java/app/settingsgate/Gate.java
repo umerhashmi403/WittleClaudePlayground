@@ -91,6 +91,7 @@ final class Gate {
     static final String OPT_PERMIT_A11Y = "permit_a11y";
     static final String OPT_ADMIN_TRIP = "admin_trip";
     static final String OPT_LOCKDOWN = "tamper_lockdown";
+    private static final String K_BATTERY_SEEN = "battery_exempt_seen"; // exempt when last looked (auto-expect)
     private static final String K_EXPECTED = "expected";            // permissions expected on, one per line
     static final String OP_AUTO_REVOKE = "android:auto_revoke_permissions_if_unused";
     static final String OP_EXACT_ALARM = "android:schedule_exact_alarm";
@@ -963,6 +964,7 @@ final class Gate {
     /** The same, for any packages (e.g. ones about to be protected). */
     static Set<String> currentWatch(Context c, List<String> pkgs) {
         Set<String> out = new LinkedHashSet<>();
+        if (batteryExempt(c, c.getPackageName())) out.add("unrestricted battery " + c.getPackageName());
         List<String> prot = new ArrayList<>();
         for (String p : pkgs) if (isInstalled(c, p)) prot.add(p);
         ContentResolver cr = c.getContentResolver();
@@ -1065,7 +1067,68 @@ final class Gate {
      * While Settings is locked, any expected item that is off starts the tamper lockdown (if
      * switched on). While Settings is unlocked nothing is enforced.
      */
+    /** What the last enforce() applied: whether Settings and app installs were unlocked. */
+    private static volatile boolean appliedSettingsOpen, appliedAppsOpen;
+
+    /**
+     * The watchdog's check, every 3 seconds: an unlock that has ended re-applies the rules now,
+     * not only when the relock alarm fires. Samsung can hold back a sleeping app's alarms.
+     */
+    static void relockIfEnded(Context c) {
+        if ((appliedSettingsOpen && !isUnlocked(c, Scope.SETTINGS))
+                || (appliedAppsOpen && !isUnlocked(c, Scope.APPS))) {
+            Log.i(TAG, "an unlock ended: re-applying the rules");
+            enforce(c);
+        }
+    }
+
+    private static long lastBatteryLook;
+
+    /**
+     * Auto-expect (2.9.2): a protected app, or Settings Gate itself, that becomes exempt from
+     * battery optimisation gets "Battery: exempt" ticked, so losing the exemption while Settings
+     * is locked starts the lockdown. Each app is ticked once per exemption: unticking it in Admin
+     * options sticks until it loses the exemption and gets it again.
+     */
+    static void autoExpectBattery(Context c) {
+        long now = SystemClock.elapsedRealtime();
+        synchronized (Gate.class) {
+            if (lastBatteryLook != 0 && now - lastBatteryLook < 30_000) return;
+            lastBatteryLook = now;
+        }
+        if (!isDeviceOwner(c) || !hasPassword(c)) return;
+        List<String> pkgs = new ArrayList<>();
+        pkgs.add(c.getPackageName());
+        for (String p : protectedPackages(c)) if (isInstalled(c, p)) pkgs.add(p);
+        synchronized (Gate.class) {
+            Set<String> seen = new LinkedHashSet<>(lines(prefs(c).getString(K_BATTERY_SEEN, "")));
+            Set<String> exp = new LinkedHashSet<>(expected(c));
+            boolean seenChanged = false, expChanged = false;
+            for (String p : pkgs) {
+                String item = "unrestricted battery " + p;
+                if (batteryExempt(c, p)) {
+                    if (seen.add(p)) {
+                        seenChanged = true;
+                        if (exp.add(item)) {
+                            expChanged = true;
+                            BlockerLog.add(c, Limits.label(c, p) + ": exempt from battery optimisation, now "
+                                    + "expected (losing it while Settings is locked starts the lockdown)");
+                        }
+                    }
+                } else if (!exp.contains(item) && seen.remove(p)) {
+                    seenChanged = true;
+                }
+            }
+            seen.retainAll(pkgs);
+            if (expChanged) setExpectedInternal(c, exp);
+            if (seenChanged || expChanged) {
+                prefs(c).edit().putString(K_BATTERY_SEEN, String.join("\n", seen)).apply();
+            }
+        }
+    }
+
     static void checkWatch(Context c) {
+        autoExpectBattery(c);
         if (!isDeviceOwner(c) || !hasPassword(c) || isUnlocked(c, Scope.SETTINGS)) {
             synchronized (Gate.class) {
                 offSince.clear();
@@ -1382,6 +1445,8 @@ final class Gate {
         step("daily limits", () -> Limits.enforce(c));
         boolean settingsOpen = isUnlocked(c, Scope.SETTINGS);
         boolean appsOpen = isUnlocked(c, Scope.APPS);
+        appliedSettingsOpen = settingsOpen;
+        appliedAppsOpen = appsOpen;
         if (!settingsOpen) clearWindow(c, Scope.SETTINGS);
         if (!appsOpen) clearWindow(c, Scope.APPS);
 

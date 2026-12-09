@@ -224,6 +224,10 @@ public class RestoreActivity extends Activity {
             return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + last));
         }
         if (item.startsWith("unrestricted battery ")) {
+            if (last.equals("app.settingsgate")) {
+                // Settings Gate's own: Android's prompt asks to exempt it again.
+                return new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + last));
+            }
             return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + last));
         }
         if (item.startsWith("permission ")) {

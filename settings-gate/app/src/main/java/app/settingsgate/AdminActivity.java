@@ -306,6 +306,18 @@ public class AdminActivity extends Activity {
         box.removeAllViews();
         Set<String> exp = new LinkedHashSet<>(Gate.expected(this));
         Set<String> cur = Gate.currentWatch(this);
+        // Settings Gate's own battery exemption (2.9.2): ticked by itself once it's exempt.
+        TextView selfHead = new TextView(this);
+        selfHead.setText(getPackageName() + " (Settings Gate)");
+        selfHead.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        selfHead.setPadding(0, 16, 0, 4);
+        box.addView(selfHead);
+        String selfItem = "unrestricted battery " + getPackageName();
+        CheckBox selfCb = new CheckBox(this);
+        selfCb.setTag(selfItem);
+        selfCb.setText(Gate.itemLabel(selfItem) + (cur.contains(selfItem) ? "  (on now)" : "  (OFF now)"));
+        selfCb.setChecked(exp.contains(selfItem));
+        box.addView(selfCb);
         for (String p : Gate.protectedPackages(this)) {
             if (!Gate.isInstalled(this, p)) continue;
             TextView head = new TextView(this);

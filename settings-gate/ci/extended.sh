@@ -648,6 +648,27 @@ else
 fi
 home
 
+# 2.9.2: auto-expect. Settings Gate exempted from battery optimisation (as the Blocker status button
+# or adb does) gets "Battery: exempt" ticked by itself; losing it while locked starts the lockdown.
+say "E6c: Settings Gate's own battery exemption"
+lock_all; in_lockdown && release_lockdown
+sh_ dumpsys deviceidle whitelist +"$PKG" > /dev/null; sleep 40
+if open_status; then
+  SL=""; for _ in 1 2 3 4; do SL="$(node_attr id "$PKG:id/statusLog")" && break; up_swipe; done
+  if echo "$SL" | grep -q "Settings Gate: exempt from battery optimisation, now expected"; then
+    result self-battery-auto-expect PASS "exempted: Blocker status logged that it's now expected"
+  else result self-battery-auto-expect FAIL "no auto-expect line: $(echo "$SL" | grep -o "text='[^']*'" | cut -c1-200)"; fi
+else result self-battery-auto-expect FAIL "Blocker status didn't open ($(focus))"; fi
+home
+sh_ dumpsys deviceidle whitelist -"$PKG" > /dev/null
+if wait_lockdown 30; then result self-battery-lost-lockdown PASS "Settings Gate's exemption removed while locked: lockdown started"
+else result self-battery-lost-lockdown FAIL "exemption removed while locked, no lockdown within 30 s"; fi
+sh_ dumpsys deviceidle whitelist +"$PKG" > /dev/null; sleep 4
+release_lockdown
+in_lockdown && { sleep 5; release_lockdown; }
+if in_lockdown; then result self-battery-release FAIL "still locked down after restoring and releasing"
+else result self-battery-release PASS "exemption back, lockdown released"; fi
+
 # ============================================================================================
 # E7. Running (2.9, ticked by hand). Tick it for the blocker in Admin options, then stop the
 # blocker's service (the app disables its own service component). Android may switch it off in
@@ -783,8 +804,14 @@ if installed "$LIMA"; then
     sh_ setprop persist.wm.debug.desktop_mode_enforce_device_restrictions false > /dev/null
   fi
   PRE="$(paused_list "$LIMA" "$LIMB" "$LIMC")"
+  SGW=no; sh_ dumpsys deviceidle whitelist | grep -q "app.settingsgate" && SGW=yes
   adb reboot; wait_boot; sleep 20
   POST="$(paused_list "$LIMA" "$LIMB" "$LIMC")"
+  # The battery exemption E6c gave Settings Gate (as adb's deviceidle whitelist does) must survive.
+  if [ "$SGW" = yes ]; then
+    if sh_ dumpsys deviceidle whitelist | grep -q "app.settingsgate"; then result battery-exemption-survives-restart PASS "Settings Gate was still exempt after the restart"
+    else result battery-exemption-survives-restart FAIL "the exemption was gone after the restart"; fi
+  fi
   if [ "$POST" = "$PRE" ] && echo "$PRE" | grep -q "=true"; then result limits-second-restart PASS "out-of-time apps stayed paused through another restart: $POST"
   elif [ "$POST" = "$PRE" ]; then result limits-second-restart INFO "nothing was paused before the restart: $PRE"
   else result limits-second-restart FAIL "before: $PRE; after: $POST"; fi

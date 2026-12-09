@@ -53,6 +53,7 @@ public class GuardService extends AccessibilityService {
                 Diagnostics.tick(app);
                 if (Gate.checkRestoreComplete(app)) return;
                 Gate.expireRestoreSession(app);
+                Gate.relockIfEnded(app);
                 Gate.checkWatch(app);
                 Gate.checkAdmins(app);
                 if (Gate.inLockdown(app)) Gate.endCalls(app);
