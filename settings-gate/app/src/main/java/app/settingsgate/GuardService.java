@@ -47,6 +47,8 @@ public class GuardService extends AccessibilityService {
             adminChecks.execute(() -> {
                 Context app = getApplicationContext();
                 Limits.sample(app, onScreen, screenOn);
+                BlockerLog.noteRunning(app);
+                BlockerLog.checkForegroundServices(app);
                 if (Gate.checkRestoreComplete(app)) return;
                 Gate.expireRestoreSession(app);
                 Gate.checkWatch(app);

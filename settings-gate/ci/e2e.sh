@@ -289,6 +289,7 @@ for attempt in $(seq 1 36); do
 done
 if echo "$DO_OUT" | grep -q "Success: Device owner set"; then result set-device-owner PASS "attempt $attempt"; else result set-device-owner FAIL "$(echo "$DO_OUT" | head -3 | tr '\n' ' ')"; finish; fi
 sh_ pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS
+sh_ appops set "$PKG" GET_USAGE_STATS allow > /dev/null   # optional: the foreground-service log
 if sh_ dumpsys package "$PKG" | grep -q "android.permission.WRITE_SECURE_SETTINGS: granted=true"; then result grant-secure-settings PASS "pm grant accepted"; else result grant-secure-settings FAIL "not granted"; fi
 
 field_len() { # characters in a field (password fields show one bullet per character)
@@ -370,11 +371,12 @@ else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
 WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
 MISS=""
-for w in "accessibility service" "device admin" "display over other apps" "usage access" "notification access" "exact alarms" "modify system settings" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
+for w in "accessibility service" "running $BLOCKER_A11Y" "device admin" "display over other apps" "usage access" "notification access" "exact alarms" "modify system settings" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
   [ "$SCENARIO" = upgrade ] && [ "$w" = "not paused" ] && continue   # the old version has no such item
+  [ "$SCENARIO" = upgrade ] && [ "$w" = "running $BLOCKER_A11Y" ] && continue
   echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
 done
-if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
+if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, running, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
 else result watch-list FAIL "missing from the watched list: $MISS"; fi
 pick_ld_app
 

@@ -24,6 +24,11 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- Usage access, granted by hand (Settings or adb): the Blocker status screen's log of
+         protected apps' foreground services. Optional. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:allowBackup="false"
@@ -44,6 +49,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".StatusActivity"
+            android:exported="false" />
 
         <!-- Lockdown recovery without the password: runs pinned (device-owner lock task) with
              only Settings and the protected apps reachable. -->

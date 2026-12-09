@@ -1,6 +1,7 @@
 package app.settingsgate;
 
 import android.Manifest;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.AppOpsManager;
@@ -26,6 +27,7 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.util.Log;
+import android.view.accessibility.AccessibilityManager;
 
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
@@ -425,7 +427,9 @@ final class Gate {
                 | PackageManager.MATCH_DIRECT_BOOT_UNAWARE | PackageManager.MATCH_DISABLED_COMPONENTS;
         for (android.content.pm.ResolveInfo ri : pm.queryIntentServices(
                 new Intent("android.accessibilityservice.AccessibilityService").setPackage(pkg), flags)) {
-            out.add(a11yItem(new ComponentName(pkg, ri.serviceInfo.name)));
+            ComponentName cn = new ComponentName(pkg, ri.serviceInfo.name);
+            out.add(a11yItem(cn));
+            out.add(runningItem(cn));
         }
         for (android.content.pm.ResolveInfo ri : pm.queryBroadcastReceivers(
                 new Intent(DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED).setPackage(pkg), flags)) {
@@ -478,6 +482,7 @@ final class Gate {
     /** A readable name for an expectation line, without the package. */
     static String itemLabel(String item) {
         String pkg = itemPackage(item);
+        if (item.startsWith("running ")) return "Running: accessibility service connected (not asleep or stopped)";
         String s = item.replace(" " + pkg + "/", " ").replace(" " + pkg, "");
         if (s.startsWith("permission ")) s = "Permission " + s.substring(11).replace("android.permission.", "");
         else if (s.startsWith("unrestricted battery")) s = "Battery: Unrestricted";
@@ -680,7 +685,7 @@ final class Gate {
             Set<String> req = required(c);
             for (ComponentName cn : wanted) {
                 String item = a11yItem(cn);
-                if (req.contains(item) && !enabled.contains(cn)) tampered.add(item);
+                if (req.contains(item) && !enabled.contains(cn) && !rebindingNow(cn)) tampered.add(item);
             }
         }
         List<ComponentName> merged = new ArrayList<>(enabled);
@@ -870,6 +875,65 @@ final class Gate {
         return "accessibility service " + cn.flattenToShortString();
     }
 
+    /** Expected: the service is connected to Android, not only switched on (2.9). */
+    static String runningItem(ComponentName cn) {
+        return "running " + cn.flattenToShortString();
+    }
+
+    /**
+     * Accessibility services connected right now. Android builds this list from the services it
+     * has bound, so one that is switched on but asleep, frozen, crashed or killed is missing.
+     */
+    static List<ComponentName> boundAccessibility(Context c) {
+        List<ComponentName> out = new ArrayList<>();
+        try {
+            AccessibilityManager am = c.getSystemService(AccessibilityManager.class);
+            if (am == null) return out;
+            for (AccessibilityServiceInfo i
+                    : am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+                if (i.getResolveInfo() == null || i.getResolveInfo().serviceInfo == null) continue;
+                out.add(new ComponentName(i.getResolveInfo().serviceInfo.packageName,
+                        i.getResolveInfo().serviceInfo.name));
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "can't read running accessibility services", e);
+        }
+        return out;
+    }
+
+    /** Components being switched off and on by Settings Gate itself (not tampering), until when. */
+    private static final java.util.Map<String, Long> rebinding = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static boolean rebindingNow(ComponentName cn) {
+        Long until = rebinding.get(cn.flattenToString());
+        return until != null && SystemClock.elapsedRealtime() < until;
+    }
+
+    /**
+     * Wakes a service that is switched on but not running: switches it off and on again, which
+     * makes Android bind it (and start its app) afresh. Nothing shows on screen.
+     */
+    static void rebindAccessibility(Context c, ComponentName cn) {
+        if (!canWriteSecureSettings(c)) return;
+        new Thread(() -> {
+            rebinding.put(cn.flattenToString(), SystemClock.elapsedRealtime() + 10_000);
+            ContentResolver cr = c.getContentResolver();
+            try {
+                List<String> without = new ArrayList<>();
+                for (ComponentName e : enabledAccessibility(c)) if (!e.equals(cn)) without.add(e.flattenToString());
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, String.join(":", without));
+                SystemClock.sleep(700);
+                List<String> with = new ArrayList<>();
+                for (ComponentName e : enabledAccessibility(c)) with.add(e.flattenToString());
+                if (!with.contains(cn.flattenToString())) with.add(cn.flattenToString());
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, String.join(":", with));
+                Log.w(TAG, "reconnected " + cn.flattenToShortString());
+            } catch (SecurityException e) {
+                Log.e(TAG, "can't reconnect " + cn, e);
+            }
+        }, "rebind").start();
+    }
+
     /**
      * What protected apps (and the watchdog) hold right now that matters for blocking: accessibility
      * services, device admins, notification access, display over other apps, usage access,
@@ -890,6 +954,9 @@ final class Gate {
             if (cn.equals(guardComponent(c)) || prot.contains(cn.getPackageName())) {
                 out.add(a11yItem(cn));
             }
+        }
+        for (ComponentName cn : boundAccessibility(c)) {
+            if (prot.contains(cn.getPackageName())) out.add(runningItem(cn));
         }
         for (String a : activeAdminsOf(c, prot)) {
             ComponentName cn = ComponentName.unflattenFromString(a);
@@ -980,28 +1047,70 @@ final class Gate {
         if (!isDeviceOwner(c) || !hasPassword(c) || isUnlocked(c, Scope.SETTINGS)) {
             synchronized (Gate.class) {
                 offSince.clear();
+                backSince.clear();
+                reconnects.clear();
             }
             return;
         }
         List<String> missing = unmetExpectations(c);
         // Only what stays off for a few seconds counts: while an app is being updated Android
-        // briefly reports it as missing, which must not start a lockdown.
+        // briefly reports it as missing, which must not start a lockdown. A service that isn't
+        // running gets longer (restarts and updates rebind slowly), and is reconnected twice
+        // first. It only counts as back once it has kept running for a while, so a service
+        // that crashes and restarts over and over doesn't keep resetting the clock.
         Set<String> confirmed = new LinkedHashSet<>();
+        List<String> reconnect = new ArrayList<>();
         long now = SystemClock.elapsedRealtime();
         synchronized (Gate.class) {
-            offSince.keySet().retainAll(missing);
+            for (String k : new ArrayList<>(offSince.keySet())) {
+                if (missing.contains(k)) {
+                    backSince.remove(k);
+                    continue;
+                }
+                if (k.startsWith("running ")) {
+                    Long back = backSince.get(k);
+                    if (back == null) { backSince.put(k, now); continue; }
+                    if (now - back < RUNNING_BACK_MS) continue;
+                }
+                offSince.remove(k);
+                backSince.remove(k);
+                reconnects.remove(k);
+            }
             for (String m : missing) {
                 Long since = offSince.get(m);
-                if (since == null) offSince.put(m, now);
-                else if (now - since >= WATCH_CONFIRM_MS) confirmed.add(m);
+                if (since == null) { offSince.put(m, now); continue; }
+                long off = now - since;
+                if (m.startsWith("running ")) {
+                    int done = reconnects.getOrDefault(m, 0);
+                    if (done < RECONNECT_AT_MS.length && off >= RECONNECT_AT_MS[done]) {
+                        reconnects.put(m, done + 1);
+                        reconnect.add(m);
+                    }
+                    if (off >= RUNNING_CONFIRM_MS) confirmed.add(m);
+                } else if (off >= WATCH_CONFIRM_MS) {
+                    confirmed.add(m);
+                }
             }
+        }
+        for (String m : reconnect) {
+            ComponentName cn = ComponentName.unflattenFromString(m.substring(m.lastIndexOf(' ') + 1));
+            if (cn == null) continue;
+            BlockerLog.add(c, Limits.label(c, cn.getPackageName()) + ": not running, reconnecting it");
+            rebindAccessibility(c, cn);
         }
         if (!confirmed.isEmpty()) onTamper(c, confirmed);
     }
 
     /** How long something expected must stay off before the lockdown starts. */
     static final long WATCH_CONFIRM_MS = 8000;
+    /** A service not running: reconnected at these times, lockdown after RUNNING_CONFIRM_MS. */
+    static final long[] RECONNECT_AT_MS = {30_000, 100_000};
+    static final long RUNNING_CONFIRM_MS = 180_000;
+    /** How long a service must keep running to count as back. */
+    static final long RUNNING_BACK_MS = 30_000;
     private static final java.util.Map<String, Long> offSince = new java.util.HashMap<>();
+    private static final java.util.Map<String, Long> backSince = new java.util.HashMap<>();
+    private static final java.util.Map<String, Integer> reconnects = new java.util.HashMap<>();
 
     /** Something watched went missing while Settings was locked. */
     static void onTamper(Context c, Set<String> missing) {
@@ -1293,12 +1402,17 @@ final class Gate {
     }
 
     /**
-     * One-time upgrade steps. 2.6: Digital Wellbeing joins a saved guard list, and protected
-     * apps that aren't paused right now are expected to stay that way.
+     * One-time upgrade steps. 2.6: Digital Wellbeing joins a saved list, and protected apps that
+     * aren't paused right now are expected to stay that way. 2.9: see migrate29.
      */
     private static void migrate(Context c) {
         SharedPreferences p = prefs(c);
-        if (p.getInt(K_MIGRATED, 0) >= 26) return;
+        int from = p.getInt(K_MIGRATED, 0);
+        if (from >= 29) return;
+        if (from >= 26) {
+            migrate29(c);
+            return;
+        }
         SharedPreferences.Editor e = p.edit();
         if (p.contains(K_PACKAGES)) {
             List<String> g = guardedPackages(c);
@@ -1311,6 +1425,22 @@ final class Gate {
         Set<String> cur = currentWatch(c, prot);
         Set<String> exp = new LinkedHashSet<>(expected(c));
         for (String pkg : prot) if (cur.contains("not paused " + pkg)) exp.add("not paused " + pkg);
+        setExpectedInternal(c, exp);
+        migrate29(c);
+    }
+
+    /** 2.9: an expected accessibility service that is running now is also expected to keep running. */
+    private static void migrate29(Context c) {
+        prefs(c).edit().putInt(K_MIGRATED, 29).commit();
+        List<String> prot = protectedPackages(c);
+        if (prot.isEmpty()) return;
+        Set<String> cur = currentWatch(c, prot);
+        Set<String> exp = new LinkedHashSet<>(expected(c));
+        for (String e : expected(c)) {
+            if (!e.startsWith("accessibility service ")) continue;
+            String run = "running " + e.substring("accessibility service ".length());
+            if (cur.contains(run)) exp.add(run);
+        }
         setExpectedInternal(c, exp);
     }
 

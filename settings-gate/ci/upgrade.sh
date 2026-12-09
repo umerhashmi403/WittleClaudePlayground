@@ -36,6 +36,8 @@ if focus | grep -q AdminActivity; then
   ST="$(node_attr id "$PKG:id/protectedStatus" | tr '\n' ' ')"
   if echo "$ST" | grep -q "not paused $BLOCKER"; then result upgrade-not-paused-added PASS "the protected blocker is now expected not paused"
   else result upgrade-not-paused-added FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
+  if echo "$ST" | grep -q "running $BLOCKER_A11Y"; then result upgrade-running-added PASS "the blocker's running accessibility service is now expected to keep running"
+  else result upgrade-running-added FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
   if echo "$ST" | grep -q "accessibility service" && echo "$ST" | grep -q "unrestricted battery"; then result upgrade-expectations-kept PASS "earlier expectations kept"
   else result upgrade-expectations-kept FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
   for _ in $(seq 1 10); do node_attr id "$PKG:id/packages" > /dev/null && break; up_swipe; done

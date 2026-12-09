@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
     <application android:label="SG test blocker">
@@ -44,6 +46,20 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".BlockerFgs"
+            android:exported="true"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="test blocker" />
+        </service>
+        <receiver android:name=".Control" android:exported="true">
+            <intent-filter>
+                <action android:name="app.sgtest.CRASH_ON" />
+                <action android:name="app.sgtest.CRASH_OFF" />
+            </intent-filter>
+        </receiver>
         <!-- Lets this app act as the installer of the other test app, so it can be archived. -->
         <receiver android:name=".Unarchiver" android:exported="true">
             <intent-filter>

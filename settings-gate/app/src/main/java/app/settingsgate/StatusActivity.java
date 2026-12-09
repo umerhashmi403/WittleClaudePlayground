@@ -1,0 +1,140 @@
+package app.settingsgate;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Blocker status (no password, read only): for each protected app, whether its accessibility
+ * service is running and what its foreground services did, then the watchdog's recent log.
+ */
+public class StatusActivity extends Activity {
+    private TextView summary;
+    private TextView log;
+    private Button usage;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, pad, pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText("Blocker status");
+        title.setTextAppearance(android.R.style.TextAppearance_Large);
+        root.addView(title);
+
+        summary = new TextView(this);
+        summary.setId(R.id.statusSummary);
+        summary.setTextIsSelectable(true);
+        summary.setPadding(0, pad / 2, 0, pad / 2);
+        root.addView(summary);
+
+        usage = new Button(this);
+        usage.setId(R.id.statusUsage);
+        usage.setAllCaps(false);
+        usage.setText("Grant usage access (for the foreground-service log)");
+        usage.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            } catch (RuntimeException ignored) {
+            }
+        });
+        root.addView(usage);
+
+        TextView logTitle = new TextView(this);
+        logTitle.setText("Recent events (newest first)");
+        logTitle.setTextAppearance(android.R.style.TextAppearance_Medium);
+        logTitle.setPadding(0, pad, 0, 0);
+        root.addView(logTitle);
+
+        log = new TextView(this);
+        log.setId(R.id.statusLog);
+        log.setTextIsSelectable(true);
+        root.addView(log);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(root);
+        setContentView(sv);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    private void refresh() {
+        // Look now rather than waiting for the watchdog's next pass.
+        new Thread(() -> {
+            BlockerLog.noteRunning(this);
+            BlockerLog.checkForegroundServices(this);
+            runOnUiThread(this::show);
+        }).start();
+        show();
+    }
+
+    private void show() {
+        SimpleDateFormat t = new SimpleDateFormat("MMM d HH:mm", Locale.getDefault());
+        boolean access = BlockerLog.hasUsageAccess(this);
+        usage.setVisibility(access ? android.view.View.GONE : android.view.View.VISIBLE);
+        List<String> prot = Gate.protectedPackages(this);
+        List<ComponentName> on = Gate.enabledAccessibility(this), running = Gate.boundAccessibility(this);
+        Map<String, String> fgs = BlockerLog.fgsState(this);
+        StringBuilder sb = new StringBuilder();
+        if (prot.isEmpty()) sb.append("No protected apps yet (Admin options).\n");
+        for (String pkg : prot) {
+            sb.append(Limits.label(this, pkg)).append(" (").append(pkg).append(")\n");
+            boolean any = false;
+            for (String cand : Gate.candidates(this, pkg)) {
+                if (!cand.startsWith("running ")) continue;
+                ComponentName cn = ComponentName.unflattenFromString(cand.substring(8));
+                if (cn == null) continue;
+                any = true;
+                String state = running.contains(cn) ? "running"
+                        : on.contains(cn) ? "NOT running (switched on)" : "switched off";
+                sb.append("  Accessibility service ").append(BlockerLog.shortClass(cn.getClassName()))
+                        .append(": ").append(state).append('\n');
+            }
+            if (!any) sb.append("  No accessibility service\n");
+            if (!access) {
+                sb.append("  Foreground services: needs usage access\n");
+            } else {
+                boolean seen = false;
+                for (Map.Entry<String, String> e : fgs.entrySet()) {
+                    if (!e.getKey().startsWith(pkg + "/")) continue;
+                    seen = true;
+                    String[] v = e.getValue().split(" ");
+                    String when = v.length > 1 ? t.format(new Date(Long.parseLong(v[1]))) : "?";
+                    sb.append("  Foreground service ")
+                            .append(BlockerLog.shortClass(e.getKey().substring(pkg.length() + 1)))
+                            .append(": ").append("start".equals(v[0]) ? "running since " : "stopped at ")
+                            .append(when).append('\n');
+                }
+                if (!seen) sb.append("  Foreground services: none seen in the last day\n");
+            }
+        }
+        summary.setText(sb.toString());
+        StringBuilder lb = new StringBuilder();
+        int n = 0;
+        for (String[] e : BlockerLog.entries(this)) {
+            if (n++ >= 100) break;
+            lb.append(t.format(new Date(Long.parseLong(e[0])))).append("  ").append(e[1]).append('\n');
+        }
+        log.setText(lb.length() == 0 ? "Nothing yet." : lb.toString());
+    }
+}

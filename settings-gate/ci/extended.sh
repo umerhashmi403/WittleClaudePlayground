@@ -404,6 +404,78 @@ else
 fi
 
 # ============================================================================================
+# E6. Foreground-service log (2.9, information only): the blocker's foreground service starts and
+# stops; Blocker status lists both, and no lockdown starts.
+# ============================================================================================
+say "E6: foreground-service log"
+open_status() {
+  open_app; tap_scroll id "$PKG:id/blockerStatus" > /dev/null
+  for _ in $(seq 1 10); do focus | grep -q StatusActivity && { sleep 3; return 0; }; sleep 0.5; done
+  return 1
+}
+lock_all; in_lockdown && release_lockdown
+sh_ am start-foreground-service -n "$BLOCKER/app.sgtest.BlockerFgs" > /dev/null 2>&1; sleep 45
+sh_ am stopservice -n "$BLOCKER/app.sgtest.BlockerFgs" > /dev/null 2>&1; sleep 45
+if open_status; then
+  dump && cp "$DUMP" "$OUT/status-fgs.xml"; shot status-fgs
+  SL="$(node_attr id "$PKG:id/statusLog")"; SS="$(node_attr id "$PKG:id/statusSummary")"
+  if echo "$SL" | grep -q "foreground service BlockerFgs started" && echo "$SL" | grep -q "foreground service BlockerFgs stopped"; then
+    result fgs-log PASS "Blocker status logged the blocker's foreground service starting and stopping; summary: $(echo "$SS" | grep -o 'Foreground service BlockerFgs[^&]*' | head -1 | cut -c1-80)"
+  elif echo "$SS$SL" | grep -q "needs usage access"; then result fgs-log FAIL "no usage access"
+  else result fgs-log FAIL "log: $(echo "$SL" | grep -o "text='[^']*'" | cut -c1-200)"; fi
+else
+  result fgs-log FAIL "Blocker status didn't open ($(focus))"
+fi
+home
+if in_lockdown; then result fgs-no-lockdown FAIL "a stopped foreground service started a lockdown"; release_lockdown
+else result fgs-no-lockdown PASS "information only: no lockdown"; fi
+
+# ============================================================================================
+# E7. Switched on but not running (2.9): the blocker's accessibility service crashes every time
+# it connects, as a frozen or deep-sleeping app's would stop. Settings Gate reconnects it twice,
+# then starts the lockdown after 3 minutes. The restore session's button wakes it again.
+# ============================================================================================
+say "E7: blocker not running"
+lock_all; in_lockdown && release_lockdown
+sh_ am broadcast -n "$BLOCKER/app.sgtest.Control" -a app.sgtest.CRASH_ON > /dev/null 2>&1
+T0=$(date +%s); LD=""
+for _ in $(seq 1 80); do in_lockdown && { LD=$(( $(date +%s) - T0 )); break; }; sleep 5; done
+RC="$(timeout 20 adb logcat -d -s SettingsGate:W 2> /dev/null | grep -c "reconnected $BLOCKER")"
+ON="$(has_a11y "$BLOCKER_A11Y" && echo "still switched on" || echo "switched OFF")"
+if [ -n "$LD" ] && [ "$LD" -ge 150 ]; then result not-running-lockdown PASS "service $ON but not running: reconnected $RC times, lockdown after ~${LD} s (3-minute grace)"
+elif [ -n "$LD" ]; then result not-running-lockdown FAIL "lockdown after only ${LD} s ($ON, reconnected $RC times)"
+else result not-running-lockdown FAIL "no lockdown within 400 s ($ON, reconnected $RC times)"; fi
+if open_status; then
+  dump && cp "$DUMP" "$OUT/status-not-running.xml"; shot status-not-running
+  SS="$(node_attr id "$PKG:id/statusSummary")"; SL="$(node_attr id "$PKG:id/statusLog")"
+  if echo "$SS" | grep -q "NOT running" && echo "$SL" | grep -q "not running, reconnecting it"; then result not-running-status PASS "Blocker status shows it switched on but not running, and the reconnects"
+  else result not-running-status FAIL "summary: $(echo "$SS" | grep -o "text='[^']*'" | cut -c1-160)"; fi
+fi
+home
+# Let it run again, then the restore session's button: reconnect, open the app, restart.
+sh_ run-as "$BLOCKER" rm -f files/crash_on_connect > /dev/null 2>&1 || sh_ am broadcast -n "$BLOCKER/app.sgtest.Control" -a app.sgtest.CRASH_OFF > /dev/null 2>&1
+if [ -n "$LD" ]; then
+  open_app
+  if tap_scroll id "$PKG:id/restore"; then
+    sleep 3; UPR="$(uptime_s)"
+    if tap_scroll any '(switch on: running.*)' --clickable; then
+      wait_restart "$UPR"
+      if [ "$REBOOTED" = 1 ]; then wait_boot
+        if in_lockdown; then result not-running-restore FAIL "restarted but still locked down"
+        else result not-running-restore PASS "Switch on: Running reconnected the service and opened the app: lockdown over, phone restarted"; fi
+      else result not-running-restore FAIL "no restart after the Running button"; tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown; fi
+    else
+      dump && cp "$DUMP" "$OUT/restore-running.xml"
+      result not-running-restore FAIL "no Switch on button for Running"; tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown
+    fi
+  else
+    result not-running-restore FAIL "Restore permissions button not found"; release_lockdown
+  fi
+fi
+in_lockdown && release_lockdown
+lock_all
+
+# ============================================================================================
 # E5. Idle CPU: Settings Gate's process over 2 minutes with the screen on (home screen), then 2
 # minutes with it off. The guard samples the screen every 3 seconds.
 # ============================================================================================

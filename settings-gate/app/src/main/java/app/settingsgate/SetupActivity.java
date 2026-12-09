@@ -106,6 +106,10 @@ public class SetupActivity extends Activity {
         boolean pin = Gate.isPinningEnabled(c);
         sb.append(pin ? "[todo] " : "[done] ").append("App pinning off\n");
         if (pin) sb.append("   adb shell settings put system lock_to_app_enabled 0\n");
+        boolean usage = BlockerLog.hasUsageAccess(c);
+        sb.append(usage ? "[done] " : "[optional] ")
+                .append("Usage access (Blocker status logs foreground services)\n");
+        if (!usage) sb.append("   adb shell appops set app.settingsgate GET_USAGE_STATS allow\n");
         return sb.toString().trim();
     }
 
