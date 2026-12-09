@@ -12,6 +12,15 @@ find_scroll_any() { # selector... -> taps it, scrolling in the top half (clear o
   return 1
 }
 
+# On an app's battery page: Android 14 lists Unrestricted there; 15 and later put it one page
+# further, under the "Allow background usage" row (its title, not its switch: the switch restricts).
+pick_unrestricted() {
+  if tap_node any '(unrestricted.*)' --up > /dev/null; then sleep 1.5; return 0; fi
+  tap_node text '(allow background usage)' --up > /dev/null || return 1
+  sleep 2; tap_node any '(unrestricted.*)' --up > /dev/null || return 1
+  sleep 1.5
+}
+
 # ============================================================================================
 # E1. Tampering in Settings. Since 2.8 Settings stays open while locked, so for each page that
 # can take something away from the blocker, find its switch and tap it, at a person's pace. Each
@@ -216,7 +225,7 @@ else
           if tap_node class '.*' --checkable; then sleep 1.5; HOW=ui; fi ;;
         "Battery"*)
           if tap_scroll any '(app battery usage|battery.*)' --up; then sleep 2
-            { tap_node any '(unrestricted.*)' --up || tap_node class '.*' --checkable; } > /dev/null && { sleep 1.5; HOW=ui; }
+            pick_unrestricted && HOW=ui
           fi ;;
         "Pause app"*|"Keeps"*)
           if tap_scroll any '(.*pause app activity if unused.*|.*manage app if unused.*|.*remove permissions.*)' --up; then sleep 1.5; HOW=ui; fi ;;
@@ -344,16 +353,16 @@ if installed "$SIDELOAD"; then
   T0L="$(log_since)"
   if open_status && find_scroll_any desc "exempt $SIDELOAD" > /dev/null; then
     sleep 3; F="$(focus)"
-    LIFT="$(timeout 20 adb logcat -d -s SettingsGate:I -T "$T0L" 2> /dev/null | grep -c "battery helper: $SIDELOAD off")"
+    LIFT="$(timeout 20 adb logcat -d -T "$T0L" -s SettingsGate:I 2> /dev/null | grep -c "battery helper: $SIDELOAD off")"
     HOW=none
     if tap_scroll any '(app battery usage|battery.*)' --up; then sleep 2
       dump && cp "$DUMP" "$OUT/battery-helper-page.xml"; shot battery-helper-page
-      { tap_node any '(unrestricted.*)' --up || tap_node class '.*' --checkable; } > /dev/null && { sleep 1.5; HOW=ui; }
+      pick_unrestricted && HOW=ui
     fi
     EX=no; sh_ dumpsys deviceidle whitelist | grep -q "$SIDELOAD" && EX=yes
     for _ in 1 2 3 4; do focus | grep -q StatusActivity && break; back; sleep 1; done
     sleep 2
-    BACK="$(timeout 20 adb logcat -d -s SettingsGate:I -T "$T0L" 2> /dev/null | grep -c "battery helper: back on")"
+    BACK="$(timeout 20 adb logcat -d -T "$T0L" -s SettingsGate:I 2> /dev/null | grep -c "battery helper: back on")"
     if [ "$LIFT" -ge 1 ] && [ "$BACK" -ge 1 ] && [ "$EX" = yes ]; then
       result battery-helper PASS "the Exempt button lifted the no-user-control list, App info's Battery page took Unrestricted ($HOW), and coming back put the app on the list again"
     elif [ "$LIFT" -ge 1 ] && [ "$BACK" -ge 1 ]; then
@@ -363,6 +372,7 @@ if installed "$SIDELOAD"; then
     result battery-helper FAIL "no Exempt button for the sideload app in Blocker status ($(focus))"
   fi
   sh_ dumpsys deviceidle whitelist +"$SIDELOAD" > /dev/null
+  sh_ appops set "$SIDELOAD" RUN_ANY_IN_BACKGROUND allow > /dev/null
   home; lock_all
 else
   result battery-helper INFO "the sideload app isn't installed"

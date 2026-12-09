@@ -314,6 +314,7 @@ final class Limits {
                 if (!drop.isEmpty()) {
                     try {
                         dpm.setPackagesSuspended(admin, drop.toArray(new String[0]), false);
+                        Gate.noteUnpaused(c, drop);
                     } catch (RuntimeException e) {
                         Log.w(Gate.TAG, "daily limits: unpause failed", e);
                     }

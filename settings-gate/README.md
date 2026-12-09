@@ -12,7 +12,8 @@ install approvals and punishes tampering with your blocker apps:
 - **Watchdog.** Settings Gate's accessibility service checks the protected apps every 3 seconds and on
   every screen change, runs daily limits, and switches its own and your blockers' accessibility
   services straight back on if anyone turns them off. It starts during early boot, before the phone
-  is unlocked.
+  is unlocked. 2.9.2: when an unlock ends it re-applies the rules itself, without waiting for the
+  relock alarm (Samsung can hold back a sleeping app's alarms).
 - **Restart on pinning.** If anything is pinned while Settings is locked, or something is still pinned
   when an unlock ends, the phone restarts. Pinning Settings is the usual way to beat
   accessibility-based blockers like StayFocused and AppLock. Pinning is also switched off at setup.
@@ -26,8 +27,9 @@ install approvals and punishes tampering with your blocker apps:
 - **Blocker status (2.9).** A screen on the main page, no password: each protected app's
   accessibility service running or not, its foreground services starting and stopping (needs usage
   access; information only, never a lockdown), and a log of what changed. 2.9.2: whether Settings
-  Gate and each protected app are exempt from battery optimisation, and a service that starts and
-  stops over and over (Tasker does) gets one line per burst instead of flooding the log.
+  Gate and each protected app are exempt from battery optimisation, with an *Exempt* button for each
+  one that isn't (see *Battery exemptions* below), and a service that starts and stops over and over
+  (Tasker does) gets one line per burst instead of flooding the log.
 - **Diagnostics (2.9).** In Blocker status: *Save diagnostics report* writes one text file to
   Downloads, and *Diagnostics mode* adds a notification whose *Capture screen* button records the
   layout of whatever is on screen. Settings Gate also keeps its own log across restarts. Made for
@@ -204,6 +206,20 @@ Common errors:
   accessibility service is running, its foreground services, and whether it's exempt from battery
   optimisation, with a log. Without usage access it has a button to Settings › Usage access to grant
   it; if Settings Gate itself isn't exempt, a button asks Android to exempt it.
+- **Battery exemptions (2.9.2):** being protected makes a blocker's Battery page show *Unrestricted*,
+  greyed out. That's only what the page shows: the list Samsung's Device care checks may not have
+  the app, so Device care can still offer it under *Sleeping apps*. To exempt one for real, unlock
+  Settings, open Blocker status and tap its *Exempt* button: Settings Gate takes that app off its
+  no-user-control list for up to 3 minutes (force stop and clear data stay blocked by the rules)
+  and opens App info, where you pick Battery › *Unrestricted*; coming back puts it on the list again
+  and says whether it worked. If the app's device admin still greys the page out, Blocker status
+  offers to switch the admin off and then back on (relocking with it still off starts the
+  lockdown). Once an app is exempt, *Battery: exempt* is ticked for it automatically, so losing the
+  exemption while locked starts the lockdown. Saving a new protected app that isn't exempt shows a
+  reminder. Without the helper, the route is adb: in Admin options › Rules switch off *No USB
+  debugging*, run `adb shell dumpsys deviceidle whitelist +<package>` for each app, then switch the
+  rule back on; the exemption survives restarts. Settings Gate can't exempt other apps by itself:
+  Android keeps that for the phone's built-in device-management role.
 - **Diagnostics:** Blocker status › *Save diagnostics report* saves
   `Download/SettingsGate-diagnostics-<date>.txt` and offers to share it. It holds:
   - device and One UI build;
@@ -284,7 +300,7 @@ while Settings is locked, the lockdown starts (after 8 seconds).
 | Alarms & reminders | the app asks for it | |
 | Modify system settings | the app asks for it | |
 | Not paused (Focus mode, app timers, Pause app) | always | Android refuses to pause a protected app |
-| Battery: exempt from optimisation | always | Settings can show *Unrestricted*, greyed out, for an app with a device admin that isn't exempt; Samsung can still put that app to sleep, so Settings Gate reads Android's exemption list |
+| Battery: exempt from optimisation | always | a protected app's Battery page shows *Unrestricted*, greyed out, whether or not it's on Android's exemption list; Samsung can still put it to sleep if it isn't, so Settings Gate reads the list. Ticked automatically once the app is exempt (2.9.2); Settings Gate's own exemption is an item too |
 | Keeps its permissions when unused (*Remove permissions if unused* off) | always | on Android 13 and later Android switches this off for every app on a phone with a device owner, so it always counts as on (2.9.2) |
 | Each runtime permission it holds (notifications, location, …) | always | locked on: the switch is greyed out |
 
@@ -334,7 +350,9 @@ Not visible to Settings Gate, so not watched:
   time zone back doesn't start a new day early. An app Android won't pause is closed by the watchdog
   instead. Android keeps a new pause in memory for a few seconds before saving it, so since 2.9.1
   Settings Gate saves the day's usage the moment an app runs out and checks after every start, and
-  every minute, that apps out of time are still paused.
+  every minute, that apps out of time are still paused. The same delay works the other way: since
+  2.9.2 an app unpaused just before a restart (a finished restore session restarts the phone at
+  once) is unpaused again after it, and the restart waits a few seconds for a fresh unpause to be saved.
 - **Settings Gate doesn't keep Settings closed** (2.8). Something switched off in Settings stays off
   until someone puts it back; Settings Gate answers with the lockdown, it doesn't undo the change
   (accessibility services are the exception).

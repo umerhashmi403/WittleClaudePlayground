@@ -110,13 +110,8 @@ public class SetupActivity extends Activity {
         sb.append(usage ? "[done] " : "[optional] ")
                 .append("Usage access (Blocker status logs foreground services)\n");
         if (!usage) sb.append("   adb shell appops set app.settingsgate GET_USAGE_STATS allow\n");
-        boolean exempt = Gate.batteryExempt(c, c.getPackageName());
-        sb.append(exempt ? "[done] " : "[todo] ")
-                .append("Battery exemption for Settings Gate (otherwise Samsung can put it to sleep)\n");
-        if (!exempt) sb.append("   adb shell dumpsys deviceidle whitelist +app.settingsgate\n");
-        sb.append("[optional] Battery exemption for each blocker whose Battery page you can't set to "
-                + "Unrestricted (adb is cut off once the password is set)\n"
-                + "   adb shell dumpsys deviceidle whitelist +<blocker's package>\n");
+        // Battery exemptions are done later from Blocker status (no adb needed), so they aren't listed
+        // here: a longer list pushed the password fields down far enough to break the emulator tests.
         return sb.toString().trim();
     }
 

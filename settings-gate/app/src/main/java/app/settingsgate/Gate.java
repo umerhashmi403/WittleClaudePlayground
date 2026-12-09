@@ -31,6 +31,7 @@ import android.view.accessibility.AccessibilityManager;
 
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -648,6 +649,7 @@ final class Gate {
             }
         }
         enforce(c);
+        step("unpauses lost to the restart", () -> checkUnpaused(c));
     }
 
     // ---- accessibility watchdog --------------------------------------------------------------
@@ -794,6 +796,10 @@ final class Gate {
         if (!restarting.compareAndSet(false, true)) return;
         Context app = c.getApplicationContext();
         new Thread(() -> {
+            // An unpause from the last few seconds (the lockdown just released) isn't written down
+            // yet; give Android the moment it needs, so the restart doesn't bring the pause back.
+            long settle = unpauseSettleLeft();
+            if (settle > 0) SystemClock.sleep(settle);
             long until = SystemClock.elapsedRealtime() + 60 * 60_000L;
             boolean screenLocked = false;
             while (SystemClock.elapsedRealtime() < until) {
@@ -1427,6 +1433,8 @@ final class Gate {
                         : dpm.setPackagesSuspended(admin, release.toArray(new String[0]), false);
                 ours.clear();
                 if (stuck != null) Collections.addAll(ours, stuck);
+                release.removeAll(ours);
+                noteUnpaused(c, release);
             }
             putSet(c, K_LOCKDOWN_SUSPENDED, ours);
         }
@@ -1454,6 +1462,82 @@ final class Gate {
         return out;
     }
 
+    // ---- unpauses that a restart could undo ----------------------------------------------------
+
+    private static final String K_UNPAUSED = "unpaused_recently";
+    private static final String K_UNPAUSED_BOOT = "unpaused_boot";
+    private static final String K_UNPAUSED_AT = "unpaused_at";
+    /** How long an unpause is kept in mind: Android writes it down within about 10 seconds. */
+    private static final long UNPAUSE_SETTLE_MS = 60_000;
+    private static volatile long lastUnpause;
+
+    /**
+     * Android keeps a lifted pause in memory for several seconds before writing it down, so a
+     * restart straight after one (a finished restore session restarts the phone at once) can bring
+     * the pause back after the restart, with nothing left that knows to lift it. Remembers what was
+     * unpaused until it has had time to stick; {@link #checkUnpaused} lifts it again if needed.
+     */
+    static synchronized void noteUnpaused(Context c, Collection<String> pkgs) {
+        if (pkgs == null || pkgs.isEmpty()) return;
+        Set<String> s = getSet(c, K_UNPAUSED);
+        s.addAll(pkgs);
+        putSet(c, K_UNPAUSED, s);
+        lastUnpause = SystemClock.elapsedRealtime();
+        prefs(c).edit().putInt(K_UNPAUSED_BOOT, bootCount(c)).putLong(K_UNPAUSED_AT, lastUnpause).commit();
+    }
+
+    /**
+     * After a restart, unpauses again any recently unpaused app that came back paused and that
+     * nothing (the lockdown, Pause apps, a daily limit) wants paused now. At boot and every few seconds.
+     */
+    static void checkUnpaused(Context c) {
+        List<String> back = new ArrayList<>();
+        synchronized (Gate.class) {
+            Set<String> s = getSet(c, K_UNPAUSED);
+            if (s.isEmpty()) return;
+            SharedPreferences p = prefs(c);
+            long now = SystemClock.elapsedRealtime();
+            int boot = bootCount(c);
+            if (boot != -1 && p.getInt(K_UNPAUSED_BOOT, Integer.MIN_VALUE) == boot) {
+                if (now - p.getLong(K_UNPAUSED_AT, 0) >= UNPAUSE_SETTLE_MS) putSet(c, K_UNPAUSED, new LinkedHashSet<>());
+                return;
+            }
+            if (!isDeviceOwner(c)) {
+                putSet(c, K_UNPAUSED, new LinkedHashSet<>());
+                return;
+            }
+            Set<String> held = heldByOthers(c, "");
+            DevicePolicyManager dpm = dpm(c);
+            ComponentName admin = admin(c);
+            for (String pkg : s) {
+                if (held.contains(pkg)) continue;
+                try {
+                    if (dpm.isPackageSuspended(admin, pkg)) back.add(pkg);
+                } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                }
+            }
+            if (!back.isEmpty()) {
+                try {
+                    dpm.setPackagesSuspended(admin, back.toArray(new String[0]), false);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "unpause after restart failed", e);
+                }
+            }
+            // Kept for another minute in this boot, in case this unpause is lost to a restart too.
+            lastUnpause = now;
+            p.edit().putInt(K_UNPAUSED_BOOT, boot).putLong(K_UNPAUSED_AT, now).commit();
+        }
+        if (!back.isEmpty()) {
+            Log.w(TAG, "the restart brought back the pause on " + back + "; unpaused again");
+        }
+    }
+
+    /** How long to hold a forced restart so a fresh unpause is written down first. */
+    static long unpauseSettleLeft() {
+        long t = lastUnpause;
+        return t == 0 ? 0 : Math.max(0, t + 12_000 - SystemClock.elapsedRealtime());
+    }
+
     private static void applySuspension(Context c, boolean lock) {
         DevicePolicyManager dpm = dpm(c);
         ComponentName admin = admin(c);
@@ -1468,6 +1552,8 @@ final class Gate {
         if (!release.isEmpty()) {
             String[] stuck = dpm.setPackagesSuspended(admin, release.toArray(new String[0]), false);
             if (stuck != null) Collections.addAll(ours, stuck);
+            release.removeAll(ours);
+            noteUnpaused(c, release);
         }
         Set<String> failed = new LinkedHashSet<>();
         if (lock && !wanted.isEmpty()) {
