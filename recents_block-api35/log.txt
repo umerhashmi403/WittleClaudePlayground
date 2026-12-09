@@ -1,0 +1,17 @@
+Android 15 API 35
+ERROR: null root node returned by UiTestAutomationBridge.
+cat: /data/local/tmp/rb-layout.xml: No such file or directory
+Control attempt 0 covered or not open; labels: ['select text and images to copy, share, and more']
+Control (guard off): Recents open after 2.5 s: True | focus: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity
+Control Recents labels: ['home', 'screenshot', 'select', 'settings']
+Control Home screen identified as Recents by the test: False
+Home screen left alone with guard on: True | focus: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity
+From app, trial 0 | last step: Back accepted | steps used: 1 | via: state event | window change to first request ms: 27 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 2592 | Recents still open: False
+From app, trial 1 | last step: Second Back accepted | steps used: 2 | via: state event | window change to first request ms: 166 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 2705 | Recents still open: False
+From app, trial 2 | last step: Second Back accepted | steps used: 2 | via: state event | window change to first request ms: 247 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 2627 | Recents still open: False
+From app, trial 3 | last step: Back accepted | steps used: 1 | via: state event | window change to first request ms: 4 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 2749 | Recents still open: False
+From app, trial 4 | last step: Back accepted | steps used: 1 | via: state event | window change to first request ms: 23 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 2781 | Recents still open: False
+From Home, trial 0 | last step: Back accepted | steps used: 1 | focus: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity | Recents still open: False
+From Home, trial 1 | last step: Back accepted | steps used: 1 | focus: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity | Recents still open: False
+Recents block trials passed: 5 from an app, 2 from Home; 5 of 5 app trials ended back in Settings
+Key command to Settings focused ms (includes adb input start-up): [2592, 2705, 2627, 2749, 2781]

@@ -1,0 +1,18 @@
+Android 16 API 36
+ERROR: null root node returned by UiTestAutomationBridge.
+cat: /data/local/tmp/aa-layout.xml: No such file or directory
+ERROR: null root node returned by UiTestAutomationBridge.
+cat: /data/local/tmp/aa-layout.xml: No such file or directory
+Probe foreground service running
+Control (guard off) dialog: {'stop_row': True, 'title': True, 'ocr_title': True, 'done_label': False}
+Control dialog labels: ['1 min', 'active apps', 'fgs probe', 'stop', 'these apps are active and running, even when you’re not using them. this improves their functionality, but it may also affect battery life.']
+Control passed: Active apps dialog stayed open for 2.5 s with the guard off
+Quick Settings left open with guard on: True requests during check: 0
+Trial 0 result: Done not found; Back accepted | via: state event | dialog still open: False | window-change-to-request ms: 388 | tap-command-to-request ms (includes adb input start-up): 969 | {'stop_row': False, 'title': False, 'ocr_title': False, 'done_label': False}
+Trial 1 result: Done not found; Back accepted | via: state event | dialog still open: False | window-change-to-request ms: 498 | tap-command-to-request ms (includes adb input start-up): 1046 | {'stop_row': False, 'title': False, 'ocr_title': False, 'done_label': False}
+Trial 2 result: Done not found; Back accepted | via: content event | dialog still open: False | window-change-to-request ms: 452 | tap-command-to-request ms (includes adb input start-up): 849 | {'stop_row': False, 'title': False, 'ocr_title': False, 'done_label': False}
+Trial 3 result: Done not found; Back accepted | via: state event | dialog still open: False | window-change-to-request ms: 292 | tap-command-to-request ms (includes adb input start-up): 649 | {'stop_row': False, 'title': False, 'ocr_title': False, 'done_label': False}
+Trial 4 result: Done not found; Back accepted | via: content event | dialog still open: False | window-change-to-request ms: 348 | tap-command-to-request ms (includes adb input start-up): 705 | {'stop_row': False, 'title': False, 'ocr_title': False, 'done_label': False}
+Active apps trials passed: 5 of 5
+Window-change-to-request ms (measured by the guard): [388, 498, 452, 292, 348]
+Tap-command-to-request ms (includes adb input start-up): [969, 1046, 849, 649, 705]

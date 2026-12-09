@@ -1,0 +1,28 @@
+Android 15 API 35
+rmg-config.xml: 1 file pushed, 0 skipped. 1.7 MB/s (111 bytes in 0.000s)
+A (after reboot, app not opened) | standby bucket: 10 | oom adj: max=1001 curRaw=100 setRaw=100 cur=100 set=100 ; mCurSchedGroup=2 setSchedGroup=2 systemNoUi=false ; curProcState=5 mRepProcState=5 setProcState=5 lastStateTime=-5s89ms ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+A nudge result: None
+A trial 0 | result: Done not found; Back accepted | via: content event | event delivery ms: 217 | longest poll gap ms: 762 | tap command to request ms: 1105
+A trial 1 | result: Done not found; Back accepted | via: state event | event delivery ms: 509 | longest poll gap ms: 751 | tap command to request ms: 1254
+A trial 2 | result: Done not found; Back accepted | via: content event | event delivery ms: 123 | longest poll gap ms: 751 | tap command to request ms: 1382
+A trial 3 | result: Done not found; Back accepted | via: content event | event delivery ms: 329 | longest poll gap ms: 1227 | tap command to request ms: 660
+A SUMMARY | median tap command to request ms: 1179.5 | event delivery ms: [217, 509, 123, 329]
+B (after opening the app once) | standby bucket: 10 | oom adj: max=1001 curRaw=100 setRaw=100 cur=100 set=100 ; mCurSchedGroup=2 setSchedGroup=2 systemNoUi=false ; curProcState=5 mRepProcState=5 setProcState=5 lastStateTime=-1s78ms ; hasShownUi=true pendingUiClean=true ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+B trial 0 | result: Done not found; Back accepted | via: content event | event delivery ms: 191 | longest poll gap ms: 760 | tap command to request ms: 814
+B trial 1 | result: Done not found; Back accepted | via: content event | event delivery ms: 163 | longest poll gap ms: 830 | tap command to request ms: 835
+B trial 2 | result: Done not found; Back accepted | via: state event | event delivery ms: 179 | longest poll gap ms: 755 | tap command to request ms: 705
+B trial 3 | result: Done not found; Back accepted | via: content event | event delivery ms: 153 | longest poll gap ms: 775 | tap command to request ms: 672
+B SUMMARY | median tap command to request ms: 759.5 | event delivery ms: [191, 163, 179, 153]
+C nudge: started (attempt 1) | boot 3 | requested 1796842598016 | resumed 1796842598214
+C focus after nudge: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity
+C (after reboot, nudged) | standby bucket: 10 | oom adj: max=1001 curRaw=100 setRaw=100 cur=100 set=100 ; mCurSchedGroup=2 setSchedGroup=2 systemNoUi=false ; curProcState=5 mRepProcState=5 setProcState=5 lastStateTime=-6s233ms ; hasShownUi=true pendingUiClean=false ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+C trial 0 | result: Done not found; Back accepted | via: content event | event delivery ms: 261 | longest poll gap ms: 751 | tap command to request ms: 1050
+C trial 1 | result: Done not found; Back accepted | via: state event | event delivery ms: 130 | longest poll gap ms: 761 | tap command to request ms: 593
+C trial 2 | result: Done not found; Back accepted | via: content event | event delivery ms: 134 | longest poll gap ms: 763 | tap command to request ms: 576
+C trial 3 | result: Done not found; Back accepted | via: state event | event delivery ms: 134 | longest poll gap ms: 754 | tap command to request ms: 574
+C SUMMARY | median tap command to request ms: 584.5 | event delivery ms: [261, 130, 134, 134]
+dpm: Success: Active admin set to component dev.antipin.menu/.AdminReceiver
+Uninstall with admin active: Failure [DELETE_FAILED_DEVICE_POLICY_MANAGER]
+D (device admin active) | standby bucket: 10 | oom adj: max=1001 curRaw=100 setRaw=100 cur=100 set=100 ; mCurSchedGroup=2 setSchedGroup=2 systemNoUi=false ; curProcState=4 mRepProcState=4 setProcState=4 lastStateTime=-47ms ; hasShownUi=true pendingUiClean=false ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+Status screen shows admin active: True | button: ['device admin active', "accessibility: on in settings yes, connected now yes\ndetailed diagnostics: off (log 9 kb)\nlast connected: dec 9, 2026 6:57:17 pm\ndevice admin: active (uninstall blocked)\nkeep-alive service: running since dec 9, 2026 6:57:20 pm (started by device admin activation)\nguard's own row in active apps: not seen yet\nrecents screen block: on\nrecents blocks: 0\nlast block: never (last step: none, via n/a)\nwindow change to first request: n/a\nback requests: 0\nlast request: never (none)\nactive apps dismissals: 12\nlast dismissal: dec 9, 2026 6:57:19 pm (done not found; back accepted, via state event)\nwindow change to request: 292 ms\nafter-boot nudge: dec 9, 2026 6:56:38 pm (started (attempt 1); opened dec 9, 2026 6:56:38 pm)\nat the last action: event delivery 134 ms, longest poll gap 754 ms (normal 750)\nlast pin detected: never\nno pin observed"]
+Boot check passed

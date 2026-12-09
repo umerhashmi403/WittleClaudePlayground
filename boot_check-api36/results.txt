@@ -1,0 +1,1 @@
+boot_check-api36: fail

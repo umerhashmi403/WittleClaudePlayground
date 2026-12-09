@@ -1,0 +1,16 @@
+rmg-config.xml: 1 file pushed, 0 skipped. 1.7 MB/s (114 bytes in 0.000s)
+Recents screen block turned off for the menu test: <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map><boolean name="blockRecents" value="false" /></map>
+Estimating resolution as 381
+Visible text open-control ['@ app info', 's split screen']
+OCR recognized baseline menu: True
+Control passed with screen pinning disabled, Pin absent, and guard off
+Estimating resolution as 592
+Visible text initial-after-back-0 ['settings', 'qnwneek nesttinne']
+Display evidence for initial dismissal: True
+Real pinned task result: Pinning detected; no recognized system unpin action
+Service reconnected after reboot with no new grant
+Confirmed system reconnect after the post-pin test
+Estimating resolution as 592
+Visible text live-after-back-0 ['settings', 'qnwneek nesttinne']
+Fresh icon tap, Back accepted, dismissal observed: True

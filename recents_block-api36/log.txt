@@ -1,0 +1,18 @@
+Android 16 API 36
+ERROR: null root node returned by UiTestAutomationBridge.
+cat: /data/local/tmp/rb-layout.xml: No such file or directory
+Control (guard off): Recents open after 2.5 s: True | focus: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity
+Control Recents labels: ['home', 'screenshot', 'select', 'select text and images to copy, share, and more', 'settings']
+Control Home screen identified as Recents by the test: False
+Home screen left alone with guard on: True | focus: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity
+From app, trial 0 | last step: Back accepted | steps used: 1 | via: poll | window change to first request ms: 412 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 1991 | Recents still open: False
+From app, trial 1 | last step: Back accepted | steps used: 1 | via: state event | window change to first request ms: 335 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 2170 | Recents still open: False
+From app, trial 2 | last step: Back accepted | steps used: 1 | via: state event | window change to first request ms: 19 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 1264 | Recents still open: False
+From app, trial 3 | last step: Back accepted | steps used: 1 | via: state event | window change to first request ms: 52 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 1104 | Recents still open: False
+From app, trial 4 | last step: Back accepted | steps used: 1 | via: state event | window change to first request ms: 13 | back in Settings: True | focus: com.android.settings/com.android.settings.Settings | key command to Settings focused ms: 1533 | Recents still open: False
+From Home, trial 0 press 0 no block yet; Recents open per test: False | labels: ['home', 'screenshot', 'select']
+From Home, trial 0 press 1 no block yet; Recents open per test: False | labels: ['apps', 'assistant, recent apps, default apps', 'bluetooth, pairing', 'colors, themed icons, app grid', 'connected devices', 'dark theme, font size, touch', 'display & touch', 'do not disturb, bedtime', 'google', 'mobile, wi‑fi, hotspot', 'modes', 'network & internet']
+From Home, trial 0 skipped: Recents never showed its task list
+From Home, trial 1 | last step: Back accepted | steps used: 1 | focus: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity | Recents still open: False
+Recents block trials passed: 5 from an app, 2 from Home; 5 of 5 app trials ended back in Settings
+Key command to Settings focused ms (includes adb input start-up): [1991, 2170, 1264, 1104, 1533]

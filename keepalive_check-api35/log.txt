@@ -1,0 +1,12 @@
+Android 15 API 35
+Without admin | keep-alive running: False | recorded: waiting for device admin
+dpm: Success: Active admin set to component dev.antipin.menu/.AdminReceiver
+With admin | keep-alive running: True | started by: None
+With keep-alive | standby bucket: 5 | oom adj: max=1001 curRaw=50 setRaw=50 cur=50 set=50 ; curProcState=2 mRepProcState=2 setProcState=2 lastStateTime=-3s510ms ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+Guard accessibility off | keep-alive still running: True
+Active apps rows (label: has Stop button): {'FGS Probe': True, 'Recents Menu Guard': False}
+App info Force stop found: True | enabled: [False]
+Guard on | panel result: Done not found; Back accepted | guard's own row recorded as: no Stop button
+After reboot | keep-alive running: True | started by: accessibility connect | last attempt: start requested by accessibility connect
+After reboot | standby bucket: 5 | oom adj: max=1001 curRaw=50 setRaw=50 cur=50 set=50 ; curProcState=4 mRepProcState=4 setProcState=4 lastStateTime=-12s706ms ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+Keep-alive check passed

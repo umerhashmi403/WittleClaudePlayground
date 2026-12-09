@@ -1,0 +1,26 @@
+Android 16 API 36
+rmg-config.xml: 1 file pushed, 0 skipped. 1.4 MB/s (111 bytes in 0.000s)
+A (after reboot, app not opened) | standby bucket: 10 | oom adj: max=1001 curRaw=100 setRaw=100 cur=100 set=100 ; mCurSchedGroup=2 setSchedGroup=2 systemNoUi=false ; curProcState=5 mRepProcState=5 setProcState=5 lastStateTime=-6s288ms ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+A nudge result: None
+A trial 0 | result: Done not found; Back accepted | via: content event | event delivery ms: 927 | longest poll gap ms: 779 | tap command to request ms: 1789
+A trial 1 | result: Done not found; Back accepted | via: content event | event delivery ms: 605 | longest poll gap ms: 1070 | tap command to request ms: 905
+A trial 2 | result: Done not found; Back accepted | via: content event | event delivery ms: 172 | longest poll gap ms: 792 | tap command to request ms: 769
+A trial 3 | result: Done not found; Back accepted | via: content event | event delivery ms: 214 | longest poll gap ms: 772 | tap command to request ms: 1098
+A SUMMARY | median tap command to request ms: 1001.5 | event delivery ms: [927, 605, 172, 214]
+B (after opening the app once) | standby bucket: 10 | oom adj: max=1001 curRaw=100 setRaw=100 cur=100 set=100 ; mCurSchedGroup=2 setSchedGroup=2 systemNoUi=false ; curProcState=5 mRepProcState=5 setProcState=5 lastStateTime=-989ms ; hasShownUi=true pendingUiClean=true ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+B trial 0 | result: Done not found; Back accepted | via: state event | event delivery ms: 144 | longest poll gap ms: 751 | tap command to request ms: 847
+B trial 1 | result: Done not found; Back accepted | via: content event | event delivery ms: 261 | longest poll gap ms: 920 | tap command to request ms: 877
+B trial 2 | result: Done not found; Back accepted | via: content event | event delivery ms: 161 | longest poll gap ms: 755 | tap command to request ms: 613
+B trial 3 | result: Done not found; Back accepted | via: content event | event delivery ms: 154 | longest poll gap ms: 762 | tap command to request ms: 528
+B SUMMARY | median tap command to request ms: 730.0 | event delivery ms: [144, 261, 161, 154]
+C nudge: started (attempt 1) | boot 3 | requested 1796842775927 | resumed 1796842776083
+C focus after nudge: com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity
+C (after reboot, nudged) | standby bucket: 10 | oom adj: max=1001 curRaw=100 setRaw=100 cur=100 set=100 ; mCurSchedGroup=2 setSchedGroup=2 systemNoUi=false ; curProcState=5 mRepProcState=5 setProcState=5 lastStateTime=-5s342ms ; hasShownUi=true pendingUiClean=true ; hasPendingCompaction=false    isFreezeExempt=false isPendingFreeze=false isFrozen=false
+Traceback (most recent call last):
+  File "/home/runner/work/WittleClaudePlayground/WittleClaudePlayground/recents-menu-guard/anti-pin/test/boot_check.py", line 247, in <module>
+    trials("C")
+    ~~~~~~^^^^^
+  File "/home/runner/work/WittleClaudePlayground/WittleClaudePlayground/recents-menu-guard/anti-pin/test/boot_check.py", line 181, in trials
+    assert point is not None, tag + ": no active-apps footer button"
+           ^^^^^^^^^^^^^^^^^
+AssertionError: C: no active-apps footer button

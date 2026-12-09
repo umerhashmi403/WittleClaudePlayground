@@ -1,0 +1,248 @@
+== Recents Menu Guard diagnostics report ==
+Created 2026-12-09 18:55:09
+App 1.7.3 (11)
+Device Google sdk_gphone64_x86_64 (emu64xa)
+Android 15 (API 35), build sdk_gphone64_x86_64-userdebug 15 AE3A.240806.043 12960925 dev-keys, patch 2024-09-05
+Since boot 88 s (awake 88 s), boot count 1
+
+== Current state ==
+Accessibility: on in Settings true, connected now true
+Device admin active false
+Detailed diagnostics true
+This process: pid 2900, started 37 s ago
+Snapshot: importance 100 (lru 0, trim level 0), standby bucket 10, background restricted false, battery unrestricted false, power save false, device idle false, screen on true, thermal 0, keep-alive false, cpu 2021 ms, heap 3029 kB, foreground app dev.antipin.menu
+
+== Process exits recorded by Android (newest first) ==
+(none)
+
+== Status values ==
+connected = 1796842508186
+eventDelayMs = 5967
+keepAliveAttempt = 1796842508190
+keepAliveResult = waiting for device admin
+lastRecentsBlock = 1796842484584
+nudgeOpenedBoot = 1
+nudgeRequested = 1796842474016
+nudgeResult = started (attempt 1)
+nudgeResumed = 1796842474362
+nudgedBoot = 1
+pollGapMs = 0
+recentsBlocks = 2
+recentsLastStep = Second Back accepted
+recentsLatencyMs = 2
+recentsSteps = 2
+recentsTrigger = state event
+responsivenessAt = 1796842484584
+
+== Settings ==
+diagnostics = true
+
+== Statistics since the last minute summary ==
+events 1 (com.android.systemui type 2048: 1); slowest launcher/System UI event delivery 3 ms; event handling x1 avg 0 ms max 0 ms; poll: Active apps check x1 avg 5 ms max 5 ms; poll: Recents check x1 avg 0 ms max 0 ms; poll: menu check x1 avg 0 ms max 0 ms; poll: pin check x1 avg 0 ms max 0 ms; recheck after recheck x1 avg 2 ms max 2 ms; recheck after window change x1 avg 2 ms max 2 ms
+
+== Log (oldest first) ==
+2026-12-09 18:54:33.077 up 52704 [process] started, pid 2900, dev.antipin.menu, version 1.7.3 (11)
+2026-12-09 18:54:33.197 up 52824 [service] created
+2026-12-09 18:54:33.317 up 52944 [service] connected; process up 1 s; detailed diagnostics on
+2026-12-09 18:54:33.353 up 52980 [diag] watchdog started
+2026-12-09 18:54:33.450 up 53077 [snapshot] importance 125 (lru 0, trim level 0), standby bucket 10, background restricted false, battery unrestricted false, power save false, device idle false, screen on true, thermal 0, keep-alive false, cpu 227 ms, heap 2836 kB, foreground app unknown
+2026-12-09 18:54:33.450 up 53077 [minute] events 0; slowest launcher/System UI event delivery -1 ms
+2026-12-09 18:54:33.466 up 53093 [keep-alive] waiting for device admin
+2026-12-09 18:54:34.016 up 53643 [nudge] after-boot open requested: started (attempt 1)
+2026-12-09 18:54:34.362 up 53989 [nudge] invisible screen opened
+2026-12-09 18:54:34.367 up 53994 [keep-alive] waiting for device admin
+2026-12-09 18:54:34.433 up 54060 [broadcast] android.intent.action.BOOT_COMPLETED
+2026-12-09 18:54:34.434 up 54061 [keep-alive] waiting for device admin
+2026-12-09 18:54:34.806 up 54433 [slow] poll: menu check took 314 ms (foreground app: unknown)
+2026-12-09 18:54:34.937 up 54564 [stall] main thread stuck for 408 ms (thread state TIMED_WAITING); guard step: Active apps check: reading the active window (com.google.android.apps.nexuslauncher) (for 130 ms); foreground app: unknown
+    at java.lang.Object.wait(Native Method)
+    at java.lang.Object.wait(Object.java:405)
+    at android.view.accessibility.AccessibilityInteractionClient.waitForResultTimedLocked(AccessibilityInteractionClient.java:1435)
+    at android.view.accessibility.AccessibilityInteractionClient.getFindAccessibilityNodeInfosResultAndClear(AccessibilityInteractionClient.java:1219)
+    at android.view.accessibility.AccessibilityInteractionClient.findAccessibilityNodeInfosByText(AccessibilityInteractionClient.java:908)
+    at android.view.accessibility.AccessibilityNodeInfo.findAccessibilityNodeInfosByText(AccessibilityNodeInfo.java:2001)
+    at dev.antipin.menu.MenuGuard.hasText(MenuGuard.java:848)
+    at dev.antipin.menu.MenuGuard.isActiveAppsPanel(MenuGuard.java:812)
+    at dev.antipin.menu.MenuGuard.dismissActiveApps(MenuGuard.java:735)
+    at dev.antipin.menu.MenuGuard.inspectActiveAppsPanel(MenuGuard.java:707)
+    at dev.antipin.menu.MenuGuard.access$800(MenuGuard.java:29)
+    at dev.antipin.menu.MenuGuard$1.run(MenuGuard.java:164)
+    at android.os.Handler.handleCallback(Handler.java:959)
+    at android.os.Handler.dispatchMessage(Handler.java:100)
+    at android.os.Looper.loopOnce(Looper.java:232)
+    at android.os.Looper.loop(Looper.java:317)
+    at android.app.ActivityThread.main(ActivityThread.java:8705)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+2026-12-09 18:54:35.563 up 55190 [slow] poll: Active apps check took 757 ms (foreground app: unknown)
+2026-12-09 18:54:35.662 up 55289 [stall] main thread free again after 1133 ms
+2026-12-09 18:54:39.364 up 58991 [stall] main thread stuck for 504 ms (thread state TIMED_WAITING); guard step: Active apps check: reading a window (com.android.systemui) (for 580 ms); foreground app: com.android.settings
+    at java.lang.Object.wait(Native Method)
+    at java.lang.Object.wait(Object.java:405)
+    at android.view.accessibility.AccessibilityInteractionClient.waitForResultTimedLocked(AccessibilityInteractionClient.java:1435)
+    at android.view.accessibility.AccessibilityInteractionClient.getFindAccessibilityNodeInfosResultAndClear(AccessibilityInteractionClient.java:1219)
+    at android.view.accessibility.AccessibilityInteractionClient.findAccessibilityNodeInfosByText(AccessibilityInteractionClient.java:908)
+    at android.view.accessibility.AccessibilityNodeInfo.findAccessibilityNodeInfosByText(AccessibilityNodeInfo.java:2001)
+    at dev.antipin.menu.MenuGuard.hasText(MenuGuard.java:848)
+    at dev.antipin.menu.MenuGuard.isActiveAppsPanel(MenuGuard.java:812)
+    at dev.antipin.menu.MenuGuard.dismissActiveApps(MenuGuard.java:735)
+    at dev.antipin.menu.MenuGuard.inspectActiveAppsPanel(MenuGuard.java:724)
+    at dev.antipin.menu.MenuGuard.access$800(MenuGuard.java:29)
+    at dev.antipin.menu.MenuGuard$1.run(MenuGuard.java:164)
+    at android.os.Handler.handleCallback(Handler.java:959)
+    at android.os.Handler.dispatchMessage(Handler.java:100)
+    at android.os.Looper.loopOnce(Looper.java:232)
+    at android.os.Looper.loop(Looper.java:317)
+    at android.app.ActivityThread.main(ActivityThread.java:8705)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+2026-12-09 18:54:39.881 up 59508 [slow] poll: Active apps check took 1097 ms (foreground app: com.android.settings)
+2026-12-09 18:54:39.924 up 59551 [stall] main thread free again after 1064 ms
+2026-12-09 18:54:40.252 up 59879 [recents] Back accepted (step 1, via state event, Recents just detected, window change 185 ms ago)
+2026-12-09 18:54:40.386 up 60013 [stall] main thread stuck for 401 ms (thread state TIMED_WAITING); guard step: menu check: reading the active window (com.google.android.apps.nexuslauncher) (for 97 ms); foreground app: com.google.android.apps.nexuslauncher
+    at java.lang.Object.wait(Native Method)
+    at java.lang.Object.wait(Object.java:405)
+    at android.view.accessibility.AccessibilityInteractionClient.waitForResultTimedLocked(AccessibilityInteractionClient.java:1435)
+    at android.view.accessibility.AccessibilityInteractionClient.getFindAccessibilityNodeInfosResultAndClear(AccessibilityInteractionClient.java:1219)
+    at android.view.accessibility.AccessibilityInteractionClient.findAccessibilityNodeInfosByText(AccessibilityInteractionClient.java:908)
+    at android.view.accessibility.AccessibilityNodeInfo.findAccessibilityNodeInfosByText(AccessibilityNodeInfo.java:2001)
+    at dev.antipin.menu.MenuGuard.hasMenuLabel(MenuGuard.java:517)
+    at dev.antipin.menu.MenuGuard.isRecentsMenu(MenuGuard.java:510)
+    at dev.antipin.menu.MenuGuard.inspectActiveMenu(MenuGuard.java:466)
+    at dev.antipin.menu.MenuGuard.handleEvent(MenuGuard.java:451)
+    at dev.antipin.menu.MenuGuard.onAccessibilityEvent(MenuGuard.java:424)
+    at android.accessibilityservice.AccessibilityService$2.onAccessibilityEvent(AccessibilityService.java:2799)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.lambda$onAccessibilityEvent$2(AccessibilityService.java:2985)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.$r8$lambda$BK9U4O9uTvtOrxe1k6nU74w4nWg(Unknown Source:0)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper$$ExternalSyntheticLambda8.run(D8$$SyntheticClass:0)
+    at android.os.Handler.handleCallback(Handler.java:959)
+    at android.os.Handler.dispatchMessage(Handler.java:100)
+    at android.os.Looper.loopOnce(Looper.java:232)
+    at android.os.Looper.loop(Looper.java:317)
+    at android.app.ActivityThread.main(ActivityThread.java:8705)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+2026-12-09 18:54:44.512 up 64139 [pause] whole process was not running for about 3107 ms (watchdog thread woke late; screen-off sleep excluded)
+2026-12-09 18:54:44.512 up 64139 [stall] main thread stuck for 4527 ms (thread state RUNNABLE); guard step: Active apps check: reading a window (com.android.systemui) (for 0 ms); foreground app: com.google.android.apps.nexuslauncher
+    at android.os.BinderProxy.transactNative(Native Method)
+    at android.os.BinderProxy.transact(BinderProxy.java:586)
+    at android.accessibilityservice.IAccessibilityServiceConnection$Stub$Proxy.findAccessibilityNodeInfoByAccessibilityId(IAccessibilityServiceConnection.java:1229)
+    at android.view.accessibility.AccessibilityInteractionClient.findAccessibilityNodeInfoByAccessibilityId(AccessibilityInteractionClient.java:671)
+    at android.view.accessibility.AccessibilityWindowInfo.getRoot(AccessibilityWindowInfo.java:253)
+    at android.view.accessibility.AccessibilityWindowInfo.getRoot(AccessibilityWindowInfo.java:235)
+    at dev.antipin.menu.MenuGuard.hostRoot(MenuGuard.java:80)
+    at dev.antipin.menu.MenuGuard.inspectActiveAppsPanel(MenuGuard.java:721)
+    at dev.antipin.menu.MenuGuard.handleEvent(MenuGuard.java:454)
+    at dev.antipin.menu.MenuGuard.onAccessibilityEvent(MenuGuard.java:424)
+    at android.accessibilityservice.AccessibilityService$2.onAccessibilityEvent(AccessibilityService.java:2799)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.lambda$onAccessibilityEvent$2(AccessibilityService.java:2985)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.$r8$lambda$BK9U4O9uTvtOrxe1k6nU74w4nWg(Unknown Source:0)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper$$ExternalSyntheticLambda8.run(D8$$SyntheticClass:0)
+    at android.os.Handler.handleCallback(Handler.java:959)
+    at android.os.Handler.dispatchMessage(Handler.java:100)
+    at android.os.Looper.loopOnce(Looper.java:232)
+    at android.os.Looper.loop(Looper.java:317)
+    at android.app.ActivityThread.main(ActivityThread.java:8705)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+2026-12-09 18:54:44.571 up 64198 [slow] event handling took 4647 ms (foreground app: com.google.android.apps.nexuslauncher)
+2026-12-09 18:54:44.584 up 64211 [recents] Back accepted (step 1, via state event, Recents just detected, window change 2 ms ago)
+2026-12-09 18:54:44.722 up 64349 [stall] main thread stuck for 4737 ms (thread state RUNNABLE); guard step: menu check: reading the active window (com.google.android.apps.nexuslauncher) (for 137 ms); foreground app: com.google.android.apps.nexuslauncher
+    at android.os.BinderProxy.transactNative(Native Method)
+    at android.os.BinderProxy.transact(BinderProxy.java:586)
+    at android.accessibilityservice.IAccessibilityServiceConnection$Stub$Proxy.findAccessibilityNodeInfosByText(IAccessibilityServiceConnection.java:1252)
+    at android.view.accessibility.AccessibilityInteractionClient.findAccessibilityNodeInfosByText(AccessibilityInteractionClient.java:900)
+    at android.view.accessibility.AccessibilityNodeInfo.findAccessibilityNodeInfosByText(AccessibilityNodeInfo.java:2001)
+    at dev.antipin.menu.MenuGuard.hasMenuLabel(MenuGuard.java:517)
+    at dev.antipin.menu.MenuGuard.isRecentsMenu(MenuGuard.java:508)
+    at dev.antipin.menu.MenuGuard.inspectActiveMenu(MenuGuard.java:466)
+    at dev.antipin.menu.MenuGuard.handleEvent(MenuGuard.java:451)
+    at dev.antipin.menu.MenuGuard.onAccessibilityEvent(MenuGuard.java:424)
+    at android.accessibilityservice.AccessibilityService$2.onAccessibilityEvent(AccessibilityService.java:2799)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.lambda$onAccessibilityEvent$2(AccessibilityService.java:2985)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.$r8$lambda$BK9U4O9uTvtOrxe1k6nU74w4nWg(Unknown Source:0)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper$$ExternalSyntheticLambda8.run(D8$$SyntheticClass:0)
+    at android.os.Handler.handleCallback(Handler.java:959)
+    at android.os.Handler.dispatchMessage(Handler.java:100)
+    at android.os.Looper.loopOnce(Looper.java:232)
+    at android.os.Looper.loop(Looper.java:317)
+    at android.app.ActivityThread.main(ActivityThread.java:8705)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+2026-12-09 18:54:44.944 up 64571 [slow] event handling took 373 ms (foreground app: com.google.android.apps.nexuslauncher)
+2026-12-09 18:54:44.961 up 64588 [recents] Second Back accepted (step 2, via content event, Recents still open, window change 8 ms ago)
+2026-12-09 18:54:45.627 up 65254 [slow] event handling took 683 ms (foreground app: com.google.android.apps.nexuslauncher)
+2026-12-09 18:54:45.780 up 65407 [stall] main thread free again after 5795 ms
+2026-12-09 18:54:48.070 up 67697 [slow] recheck after window change took 269 ms (foreground app: dev.antipin.probe)
+2026-12-09 18:54:59.925 up 79552 [stall] main thread stuck for 405 ms (thread state BLOCKED); guard step: menu check: reading the active window (com.google.android.apps.nexuslauncher) (for 35 ms); foreground app: com.google.android.apps.nexuslauncher
+    at android.os.BinderProxy.transactNative(Native Method)
+    at android.os.BinderProxy.transact(BinderProxy.java:586)
+    at android.accessibilityservice.IAccessibilityServiceConnection$Stub$Proxy.findAccessibilityNodeInfosByText(IAccessibilityServiceConnection.java:1252)
+    at android.view.accessibility.AccessibilityInteractionClient.findAccessibilityNodeInfosByText(AccessibilityInteractionClient.java:900)
+    at android.view.accessibility.AccessibilityNodeInfo.findAccessibilityNodeInfosByText(AccessibilityNodeInfo.java:2001)
+    at dev.antipin.menu.MenuGuard.hasMenuLabel(MenuGuard.java:517)
+    at dev.antipin.menu.MenuGuard.isRecentsMenu(MenuGuard.java:504)
+    at dev.antipin.menu.MenuGuard.inspectActiveMenu(MenuGuard.java:466)
+    at dev.antipin.menu.MenuGuard.handleEvent(MenuGuard.java:451)
+    at dev.antipin.menu.MenuGuard.onAccessibilityEvent(MenuGuard.java:424)
+    at android.accessibilityservice.AccessibilityService$2.onAccessibilityEvent(AccessibilityService.java:2799)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.lambda$onAccessibilityEvent$2(AccessibilityService.java:2985)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper.$r8$lambda$BK9U4O9uTvtOrxe1k6nU74w4nWg(Unknown Source:0)
+    at android.accessibilityservice.AccessibilityService$IAccessibilityServiceClientWrapper$$ExternalSyntheticLambda8.run(D8$$SyntheticClass:0)
+    at android.os.Handler.handleCallback(Handler.java:959)
+    at android.os.Handler.dispatchMessage(Handler.java:100)
+    at android.os.Looper.loopOnce(Looper.java:232)
+    at android.os.Looper.loop(Looper.java:317)
+    at android.app.ActivityThread.main(ActivityThread.java:8705)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+2026-12-09 18:55:00.422 up 80049 [slow] event handling took 935 ms (foreground app: com.google.android.apps.nexuslauncher)
+2026-12-09 18:55:00.898 up 80525 [slow] event handling took 476 ms (foreground app: com.google.android.apps.nexuslauncher)
+2026-12-09 18:55:00.898 up 80525 [stall] main thread free again after 1383 ms
+2026-12-09 18:55:01.109 up 80736 [keep-alive] waiting for device admin
+2026-12-09 18:55:01.749 up 81376 [stall] main thread stuck for 407 ms (thread state RUNNABLE); guard step: idle (for 461 ms); foreground app: dev.antipin.menu
+    at android.graphics.HardwareRenderer.nSetStopped(Native Method)
+    at android.graphics.HardwareRenderer.setStopped(HardwareRenderer.java:527)
+    at android.view.ViewRootImpl.performDraw(ViewRootImpl.java:5351)
+    at android.view.ViewRootImpl.performTraversals(ViewRootImpl.java:4303)
+    at android.view.ViewRootImpl.doTraversal(ViewRootImpl.java:2917)
+    at android.view.ViewRootImpl$TraversalRunnable.run(ViewRootImpl.java:10324)
+    at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1406)
+    at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1415)
+    at android.view.Choreographer.doCallbacks(Choreographer.java:1015)
+    at android.view.Choreographer.doFrame(Choreographer.java:945)
+    at android.view.Choreographer$FrameDisplayEventReceiver.run(Choreographer.java:1389)
+    at android.os.Handler.handleCallback(Handler.java:959)
+    at android.os.Handler.dispatchMessage(Handler.java:100)
+    at android.os.Looper.loopOnce(Looper.java:232)
+    at android.os.Looper.loop(Looper.java:317)
+    at android.app.ActivityThread.main(ActivityThread.java:8705)
+    at java.lang.reflect.Method.invoke(Native Method)
+    at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+    at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+2026-12-09 18:55:01.874 up 81501 [stall] main thread free again after 536 ms
+2026-12-09 18:55:02.176 up 81803 [slow] recheck after window change took 222 ms (foreground app: dev.antipin.menu)
+2026-12-09 18:55:04.975 up 84602 [service] unbound by Android (turned off, or the system is stopping it)
+2026-12-09 18:55:04.977 up 84604 [service] destroyed
+2026-12-09 18:55:04.978 up 84605 [diag] watchdog stopped
+2026-12-09 18:55:06.005 up 85632 [service] created
+2026-12-09 18:55:06.051 up 85678 [service] connected; process up 33 s; detailed diagnostics on
+2026-12-09 18:55:06.051 up 85678 [diag] watchdog started
+2026-12-09 18:55:06.055 up 85682 [snapshot] importance 100 (lru 0, trim level 0), standby bucket 10, background restricted false, battery unrestricted false, power save false, device idle false, screen on true, thermal 0, keep-alive false, cpu 1780 ms, heap 3468 kB, foreground app dev.antipin.menu
+2026-12-09 18:55:06.055 up 85682 [minute] events 89 ((no package) type 4194304: 34, com.google.android.apps.nexuslauncher type 2048: 22, com.google.android.apps.nexuslauncher type 32: 6, com.android.settings type 2048: 5, com.android.settings type 32: 4, dev.antipin.menu type 2048: 4); slowest launcher/System UI event delivery 6261 ms; event handling x89 avg 82 ms max 4647 ms; poll: Active apps check x30 avg 84 ms max 1097 ms; poll: Recents check x30 avg 4 ms max 58 ms; poll: menu check x30 avg 11 ms max 314 ms; poll: pin check x30 avg 3 ms max 51 ms; recheck after recheck x4 avg 27 ms max 82 ms; recheck after window change x9 avg 93 ms max 269 ms
+2026-12-09 18:55:06.062 up 85689 [keep-alive] waiting for device admin
+2026-12-09 18:55:07.142 up 86769 [service] unbound by Android (turned off, or the system is stopping it)
+2026-12-09 18:55:07.143 up 86770 [service] destroyed
+2026-12-09 18:55:07.143 up 86770 [diag] watchdog stopped
+2026-12-09 18:55:08.168 up 87795 [service] created
+2026-12-09 18:55:08.178 up 87805 [service] connected; process up 35 s; detailed diagnostics on
+2026-12-09 18:55:08.186 up 87813 [diag] watchdog started
+2026-12-09 18:55:08.191 up 87818 [keep-alive] waiting for device admin
+2026-12-09 18:55:08.211 up 87838 [snapshot] importance 100 (lru 0, trim level 0), standby bucket 10, background restricted false, battery unrestricted false, power save false, device idle false, screen on true, thermal 0, keep-alive false, cpu 1807 ms, heap 3768 kB, foreground app dev.antipin.menu
+2026-12-09 18:55:08.211 up 87838 [minute] events 4 ((no package) type 4194304: 4); slowest launcher/System UI event delivery -1 ms; event handling x4 avg 0 ms max 0 ms; poll: Active apps check x3 avg 1 ms max 3 ms; poll: Recents check x3 avg 2 ms max 5 ms; poll: menu check x3 avg 0 ms max 0 ms; poll: pin check x3 avg 1 ms max 2 ms; recheck after window change x1 avg 25 ms max 25 ms

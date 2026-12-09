@@ -1,0 +1,13 @@
+run 21 for 1230a8af05545518cbd1e985426b1e8954024861
+build=success checks=failure recents-api34=success
+active_apps-api35: pass
+active_apps-api36: pass
+boot_check-api35: pass
+boot_check-api36: fail
+diagnostics_check-api35: pass
+diagnostics_check-api36: pass
+keepalive_check-api35: pass
+keepalive_check-api36: pass
+recents-api34: pass
+recents_block-api35: pass
+recents_block-api36: pass

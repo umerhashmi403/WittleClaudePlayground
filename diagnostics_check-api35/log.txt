@@ -1,0 +1,33 @@
+Android 15 API 35
+ERROR: null root node returned by UiTestAutomationBridge.
+cat: /data/local/tmp/dg-layout.xml: No such file or directory
+rmg-config.xml: 1 file pushed, 0 skipped. 1.5 MB/s (112 bytes in 0.000s)
+Watchdog running; first snapshot: 2026-12-09 18:54:33.450 up 53077 [snapshot] importance 125 (lru 0, trim level 0), standby bucket 10, background restricted false, battery unrestricted false, power save false, device idle false, screen on true, thermal 0, keep-alive false, cpu 227 ms, heap 2836 kB, foreground app unknown
+Recents lines: ['2026-12-09 18:54:40.252 up 59879 [recents] Back accepted (step 1, via state event, Recents just detected, window change 185 ms ago)']
+Freeze guard pid 2900 -> 0 
+Pause lines after freezing the guard: ['2026-12-09 18:54:44.512 up 64139 [pause] whole process was not running for about 3107 ms (watchdog thread woke late; screen-off sleep excluded)']
+Freeze foreground probe pid 3637 -> 0 
+Main-thread stall/slow entries while a foreground app was frozen: 0
+Slow window reads moved off the main thread: []
+Stalls of 1.5 s or more while reading launcher/System UI windows (system side): 0
+The guard's main thread never waited on the frozen app's window
+Status screen diagnostics line: ['stop detailed diagnostics', "accessibility: on in settings yes, connected now yes\ndetailed diagnostics: on since never (log 16 kb)\nlast connected: dec 9, 2026 6:54:33 pm\ndevice admin: not active\nkeep-alive service: not running (waiting for device admin)\nguard's own row in active apps: not seen yet\nrecents screen block: on\nrecents blocks: 2\nlast block: dec 9, 2026 6:54:44 pm (last step: second back accepted, via state event)\nwindow change to first request: 2 ms\nback requests: 0\nlast request: never (none)\nactive apps dismissals: 0\nlast dismissal: never (none, via n/a)\nwindow change to request: n/a\nafter-boot nudge: dec 9, 2026 6:54:34 pm (started (attempt 1); opened dec 9, 2026 6:54:34 pm)\nat the last action: event delivery 5967 ms, longest poll gap 0 ms (normal 750)\nlast pin detected: never\nno pin observed"]
+/sdcard/Download/RecentsMenuGuard-diagnostics-20261209-185509.txt: 1 file pulled, 0 skipped. 0.2 MB/s (21543 bytes in 0.105s)
+Report RecentsMenuGuard-diagnostics-20261209-185509.txt 21543 bytes
+Report has == Current state ==
+Report has == Process exits recorded by Android
+Report has == Status values ==
+Report has == Log (oldest first) ==
+Report log has a Recents block entry: True
+== Current state ==
+Accessibility: on in Settings true, connected now true
+Device admin active false
+Detailed diagnostics true
+This process: pid 2900, started 37 s ago
+Snapshot: importance 100 (lru 0, trim level 0), standby bucket 10, background restricted false, battery unrestricted false, power save false, device idle false, screen on true, thermal 0, keep-alive false, cpu 2021 ms, heap 3029 kB, foreground app dev.antipin.menu
+
+== Process exits recorded by Android (newest first) ==
+(none)
+
+
+Diagnostics check passed
