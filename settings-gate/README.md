@@ -427,7 +427,6 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 **Fixed along the way:**
 
 - 2.9.1: a restart within seconds of a pause could undo it. Android keeps a new pause in memory for several seconds before saving it, and Settings Gate trusted its own list. The tests caught it with daily limits: on all three versions, an app that had just run out came back unpaused after a restart. Settings Gate now saves the day's usage the moment an app runs out, checks after every start and every minute that apps out of time are still paused, and pauses every lockdown app again at each start (a forced restart straight after a lockdown starts had the same weak spot).
-
 - A false lockdown right after a restart on Android 17. Android writes the accessibility master value as 0 while services bind, and that had counted as both services switched off.
 - The accessibility allow-list was set on every check, making Android re-check every accessibility service over and over; it's now set only when it changes.
 - Diagnostics first read the whole log on the watchdog's own thread right after a restart, which held up the device-admin tripwire in 3 of 6 runs; they now run on their own thread, starting 5 minutes after the app does.
