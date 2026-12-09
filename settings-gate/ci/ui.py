@@ -5,7 +5,7 @@ usage: ui.py <dump.xml> <id|text|desc|any|class> <regex> [--clickable] [--checka
   --checkable: only switches, check boxes and radio buttons.
   --up: report the nearest clickable ancestor (or the node itself) of each match, for
         Compose layouts where the label sits on a child of the clickable tile.
-prints: "<cx> <cy> <x1> <y1> <x2> <y2> enabled=<bool> checked=<bool> text=<text> desc=<desc>",
+prints: "<cx> <cy> <x1> <y1> <x2> <y2> enabled=<bool> checked=<bool> focused=<bool> text=<text> desc=<desc>",
 or nothing (exit 1) when there is none. Regex is case-insensitive and must match the
 whole attribute (use .* for partial matches).
 """
@@ -69,7 +69,7 @@ def main():
             continue
         hits.append(
             f"{(x1 + x2) // 2} {(y1 + y2) // 2} {x1} {y1} {x2} {y2} enabled={a.get('enabled')} "
-            f"checked={a.get('checked')} text={a.get('text', '')!r} desc={a.get('content-desc', '')!r}"
+            f"checked={a.get('checked')} focused={a.get('focused')} text={a.get('text', '')!r} desc={a.get('content-desc', '')!r}"
         )
     if len(hits) <= nth:
         return 1

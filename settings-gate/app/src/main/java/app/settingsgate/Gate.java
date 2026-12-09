@@ -1551,10 +1551,20 @@ final class Gate {
             allowed.add(c.getPackageName());
             allowed.addAll(prot);
             for (ComponentName cn : enabledAccessibility(c)) allowed.add(cn.getPackageName());
-            step("permit accessibility", () ->
-                    dpm.setPermittedAccessibilityServices(admin, new ArrayList<>(allowed)));
+            // Only when it changes: setting it makes Android re-check (and can rebind) every
+            // accessibility service, which would otherwise happen on every enforce.
+            step("permit accessibility", () -> {
+                List<String> now = dpm.getPermittedAccessibilityServices(admin);
+                if (now == null || !new LinkedHashSet<>(now).equals(allowed)) {
+                    dpm.setPermittedAccessibilityServices(admin, new ArrayList<>(allowed));
+                }
+            });
         } else {
-            step("permit accessibility", () -> dpm.setPermittedAccessibilityServices(admin, null));
+            step("permit accessibility", () -> {
+                if (dpm.getPermittedAccessibilityServices(admin) != null) {
+                    dpm.setPermittedAccessibilityServices(admin, null);
+                }
+            });
         }
     }
 

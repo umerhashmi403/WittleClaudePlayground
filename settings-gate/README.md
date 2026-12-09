@@ -1,4 +1,4 @@
-# Settings Gate 2.8
+# Settings Gate 2.9
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
 install approvals and punishes tampering with your blocker apps:
@@ -19,6 +19,11 @@ install approvals and punishes tampering with your blocker apps:
 - **Device-admin tripwire (2.1).** Android lets no app keep another app's device admin on, so if a
   protected app's admin is switched off while Settings is locked, Settings Gate notes it on its main
   screen and restarts the phone. Changes made during a Settings unlock are accepted.
+- **Running check (2.9).** An accessibility service that's switched on but not actually running
+  (asleep, frozen, crashed) is reconnected twice, then starts the lockdown after 3 minutes.
+- **Blocker status (2.9).** A screen on the main page, no password: each protected app's
+  accessibility service running or not, its foreground services starting and stopping (needs usage
+  access; information only, never a lockdown), and a log of what changed.
 - **Protected apps.** Your blockers can't be uninstalled, force-stopped, have data cleared or have
   their permissions revoked.
 - **Expected permissions (2.5).** For each protected app you tick what must stay on: accessibility
@@ -82,6 +87,7 @@ afterwards with a normal Google account is fine.
    adb shell dpm set-device-owner app.settingsgate/.AdminReceiver
    adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS
    adb shell settings put system lock_to_app_enabled 0
+   adb shell appops set app.settingsgate GET_USAGE_STATS allow   # optional: Blocker status's foreground-service log
    ```
 
    Expected: `Success: Device owner set to package app.settingsgate`, then no output from the last two.
@@ -110,6 +116,9 @@ Common `dpm` errors:
 - **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
   uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
   and then.
+- **Blocker status:** on the main screen, no password. Shows whether each protected app's
+  accessibility service is running and its foreground services, with a log. Without usage access it
+  has a button to Settings › Usage access to grant it.
 - **Daily limits:** *Daily limits (make stricter)* on the main screen lists your apps with today's time.
   Type minutes per day next to an app (0 blocks it) and tap *Save limits*. Without the password you can
   only add a limit or lower one; anything else stays as it was. With the password, Admin options ›
@@ -169,6 +178,7 @@ while Settings is locked, the lockdown starts (after 8 seconds).
 | Item | Offered when | Also |
 |---|---|---|
 | Accessibility service | the app has one | switched straight back on |
+| Running (2.9): the service is connected, not asleep, frozen or crashed | the app has an accessibility service | reconnected at 30 s and 100 s; the lockdown starts at 3 minutes, not 8 seconds |
 | Device admin | the app has one | the phone restarts first; it can't be switched back on for the app |
 | Notification access | the app has a notification listener | |
 | Display over other apps | the app asks for it | |
@@ -186,7 +196,11 @@ Not visible to Settings Gate, so not watched:
 
 - The app's notification settings and categories. Only the app itself can read them.
 - Samsung's *Sleeping apps* and *Deep sleeping apps* lists. They're in Device care, which is on the
-  paused list, so they can't be edited while locked if Android lets Settings Gate pause it.
+  paused list, so they can't be edited while locked if Android lets Settings Gate pause it. If deep
+  sleep stops a blocker's accessibility service, *Running* catches the effect; whether Samsung does
+  that is untested.
+- Whether a foreground service is running is logged in *Blocker status* (with usage access) but
+  never starts a lockdown.
 - Per-app mobile-data and background-data limits.
 
 ## How the password is stored
@@ -257,7 +271,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.8) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.9) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 

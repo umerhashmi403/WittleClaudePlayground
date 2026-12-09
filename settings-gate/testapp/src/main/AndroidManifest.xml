@@ -56,8 +56,8 @@
         </service>
         <receiver android:name=".Control" android:exported="true">
             <intent-filter>
-                <action android:name="app.sgtest.CRASH_ON" />
-                <action android:name="app.sgtest.CRASH_OFF" />
+                <action android:name="app.sgtest.STOP_A11Y" />
+                <action android:name="app.sgtest.START_A11Y" />
             </intent-filter>
         </receiver>
         <!-- Lets this app act as the installer of the other test app, so it can be archived. -->

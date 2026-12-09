@@ -292,19 +292,32 @@ sh_ pm grant "$PKG" android.permission.WRITE_SECURE_SETTINGS
 sh_ appops set "$PKG" GET_USAGE_STATS allow > /dev/null   # optional: the foreground-service log
 if sh_ dumpsys package "$PKG" | grep -q "android.permission.WRITE_SECURE_SETTINGS: granted=true"; then result grant-secure-settings PASS "pm grant accepted"; else result grant-secure-settings FAIL "not granted"; fi
 
-field_len() { # characters in a field (password fields show one bullet per character)
-  local t; t="$(node_attr id "$PKG:id/$1" | grep -o "text='[^']*'" | sed "s/^text='//; s/'$//")"
-  printf '%s' "$t" | wc -m | tr -d ' '
-}
-type_secret() { # field value: type, then check the length took; retype if the device dropped keys
-  local n
+field_text() { node_attr id "$PKG:id/$1" | grep -o "text='[^']*'" | sed "s/^text='//; s/'$//"; }
+focus_field() { # field: tap it until it has focus (a tap can miss on a slow emulator)
+  local hit
   for _ in 1 2 3; do
+    hit="$(node_attr id "$PKG:id/$1")" || return 1
+    echo "$hit" | grep -q "focused=true" && return 0
+    set -- "$1" $hit
+    sh_ input tap "$((${4} + 40))" "$3" > /dev/null; sleep 0.8   # near the left edge, on the text line
+    node_attr id "$PKG:id/$1" | grep -q "focused=true" && return 0
+    sh_ input keyevent KEYCODE_TAB > /dev/null; sleep 0.5
+  done
+  node_attr id "$PKG:id/$1" | grep -q "focused=true"
+}
+type_secret() { # field value: type, then check it took (password fields show one bullet per
+  # character; an empty one shows its hint, which must not pass for typed text); retype if the
+  # device dropped keys
+  local t n
+  for _ in 1 2 3 4; do
     tap_node id "$PKG:id/$1" || return 1
+    focus_field "$1" || say "field $1 won't take focus"
     sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 30)) > /dev/null
     sh_ input text "$2" > /dev/null; sleep 0.8
-    n="$(field_len "$1")"
-    [ "$n" = "${#2}" ] || [ "$n" = 0 ] && break   # 0: this image hides password text entirely
-    say "field $1 has $n of ${#2} characters; retyping"
+    t="$(field_text "$1")"; n="$(printf '%s' "$t" | grep -o '•' | wc -l | tr -d ' ')"
+    [ "$n" = "${#2}" ] && break
+    [ -z "$t" ] && break   # this image hides password text entirely
+    say "field $1 shows '$t' ($n of ${#2} characters); retyping"
   done
 }
 set_password() {
