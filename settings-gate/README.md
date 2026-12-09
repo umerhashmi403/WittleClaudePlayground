@@ -75,43 +75,114 @@ afterwards with a normal Google account is fine.
 
 ## One-time setup (needs a computer)
 
-**Every adb step comes before the password.** Setting the password switches USB debugging off.
+Setup is one sitting at a computer, then a few minutes on the phone: about 30–45 minutes if you keep
+the phone as it is, or 1–2 hours with a factory reset. The guide doc has the same steps with the
+data-backup details.
 
-1. **Back up the phone.** The easiest route is a factory reset, skipping account sign-in during setup.
-2. **Remove every account and extra profile.** The device-owner command refuses if any account exists.
-   - Settings › Accounts and backup › Manage accounts: remove Google, Samsung and any others.
-   - Delete **Secure Folder** and turn off **Dual Messenger** if used (each counts as an extra user).
-   - Turn off **Auto Blocker** (Settings › Security and privacy › Auto Blocker); it blocks adb over USB.
-3. **Turn on USB debugging.** Settings › About phone › Software information › tap *Build number* 7 times,
-   then Settings › Developer options › USB debugging. Connect the phone and allow the computer.
-4. **Install, make it device owner, grant the permission, turn pinning off.** Install
-   [Android platform-tools](https://developer.android.com/tools/releases/platform-tools), then:
+### What the setup does, and why
+
+- **Device owner.** Settings Gate works by being the phone's *device owner*: the one management app
+  Android lets set phone-wide rules such as "no uninstalling" or "no safe mode". Companies set this
+  while setting up a new phone; Android's other route, meant for testing, is a single `adb` command
+  ([Android's device-owner test setup](https://source.android.com/docs/devices/admin/testing-setup)).
+- **adb** (Android Debug Bridge) is Google's command-line tool for talking to a phone over USB
+  ([Android's adb guide](https://developer.android.com/tools/adb)). It needs USB debugging switched on,
+  and the phone asks you to approve each computer the first time.
+- **No accounts.** Android accepts the device-owner command only on a phone with no accounts signed in.
+  You sign them out for a few minutes; your files and apps stay.
+- **Order.** Setting the password switches USB debugging off and keeps it off, so every computer step
+  comes first.
+
+### What you need
+
+| Item | Where to get it | What it's for |
+|---|---|---|
+| A Windows PC (a Mac or Linux PC works too) and a USB data cable | The cable that came with the phone is safest; some cheap cables only charge | Running the one-time commands |
+| SDK Platform-Tools | [Google's Platform-Tools page](https://developer.android.com/tools/releases/platform-tools) ([Windows zip](https://dl.google.com/android/repository/platform-tools-latest-windows.zip)) | A zip containing `adb.exe`; no installer, you unzip it |
+| Samsung Android USB Driver for Windows | [Samsung Developers](https://developer.samsung.com/android-usb-driver) | Lets Windows reach a Galaxy phone over adb (not needed on a Mac or Linux) |
+| Smart Switch for PC | [Samsung's Smart Switch guide](https://www.samsung.com/us/support/answer/ANS10002458/) | A backup before anything changes |
+| `SettingsGate.apk` | This project | The app |
+| The password holder | — | Types the password at the very end |
+
+### Steps
+
+1. **Back up the phone** with Smart Switch for PC. Back up WhatsApp chats and export authenticator
+   codes too; the guide doc lists what Smart Switch does and doesn't keep.
+2. **Stop Family Link supervision** (see *Family Link: pick one* above).
+3. **Remove every account and extra profile.** The device-owner command refuses while any exists.
+   - Settings › Accounts and backup › Manage accounts: tap each account › *Remove account*, including
+     Google, Samsung and apps that add their own ([Samsung's steps](https://www.samsung.com/us/support/answer/ANS10002868/)).
+     Removing an account from the phone doesn't delete it.
+   - Delete **Secure Folder** after moving its files out ([Samsung](https://www.samsung.com/us/support/answer/ANS10001401)),
+     and turn off **Dual Messenger**. Each counts as an extra Android user.
+4. **Turn off Auto Blocker:** Settings › Security and privacy › Auto Blocker. It blocks commands sent
+   over a USB cable, which is what adb does ([Samsung on Auto Blocker](https://www.samsung.com/us/support/answer/ANS10003636)).
+5. **Get the computer ready.**
+   1. Unzip Platform-Tools to `C:\platform-tools` (you should see `adb.exe` there) and copy
+      `SettingsGate.apk` into the same folder.
+   2. Install the Samsung USB driver with its defaults. Without it Windows may show the phone for file
+      transfer while adb can't see it ([Android's USB driver page](https://developer.android.com/studio/run/oem-usb)).
+   3. In File Explorer, open `C:\platform-tools`, click the address bar, type `powershell` and press
+      Enter. A PowerShell window opens in that folder.
+6. **Turn on USB debugging.** Settings › About phone › Software information › tap *Build number* seven
+   times, entering your screen lock when asked ([Samsung's steps](https://www.samsung.com/us/support/answer/ANS00087642/)).
+   Developer options appears at the bottom of Settings: open it and switch on *USB debugging*. Connect
+   the cable.
+7. **Run the commands one at a time.** PowerShell needs the `.\` prefix (on a Mac or Linux, `./adb`):
 
    ```
-   adb shell dumpsys account          # must list no accounts
-   adb install SettingsGate.apk
-   adb shell dpm set-device-owner app.settingsgate/.AdminReceiver
-   adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS
-   adb shell settings put system lock_to_app_enabled 0
-   adb shell appops set app.settingsgate GET_USAGE_STATS allow   # optional: Blocker status's foreground-service log
+   .\adb devices
+   .\adb shell dumpsys account
+   .\adb install SettingsGate.apk
+   .\adb shell dpm set-device-owner app.settingsgate/.AdminReceiver
+   .\adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS
+   .\adb shell settings put system lock_to_app_enabled 0
+   .\adb shell appops set app.settingsgate GET_USAGE_STATS allow
+   .\adb shell dpm list-owners
    ```
 
-   Expected: `Success: Device owner set to package app.settingsgate`, then no output from the last two.
-   Settings Gate's setup screen shows these three steps as a checklist.
-5. **Sign back in** to Google, Samsung, etc., and make sure your blocker apps are installed with their
-   accessibility services and device admin switched on.
-6. **Set the password.** Open Settings Gate and tap *Set password*. Hand the phone to the person who will
-   hold the password. Settings locks, the watchdog switches itself on and USB debugging turns off.
-7. **Protect your blockers.** Admin options › *Protected apps*: one package name per line (the part
-   after `id=` in a Play Store link), then *Save protected apps*.
+   | Command | What it does | Expected |
+   |---|---|---|
+   | `adb devices` | Lists connected phones; the first run makes the phone ask *Allow USB debugging?* Tick *Always allow from this computer* and tap *Allow* | One line ending in `device` (not `unauthorized`) |
+   | `dumpsys account` | Lists the accounts Android knows about | No accounts |
+   | `adb install` | Installs Settings Gate. If Google Play Protect offers to scan it ([Google](https://support.google.com/android/answer/2812853)), that's fine | `Success` |
+   | `dpm set-device-owner` | Makes Settings Gate the device owner (`.AdminReceiver` is the part of the app Android hands the role to) | `Success: Device owner set to package app.settingsgate` |
+   | `pm grant` | Lets Settings Gate change secure settings, where Android keeps the list of switched-on accessibility services; that's how the watchdog switches itself and your blockers back on ([reference](https://developer.android.com/reference/android/Manifest.permission#WRITE_SECURE_SETTINGS)) | No output |
+   | `settings put` | Turns app pinning off ([Samsung on pinning](https://www.samsung.com/us/support/answer/ANS10004865/)) | No output |
+   | `appops set` | Optional: usage access, for Blocker status's foreground-service log and the diagnostics report | No output |
+   | `dpm list-owners` | Checks the result | `app.settingsgate` as Device Owner |
 
-Common `dpm` errors:
+   Google now requires apps on certified phones to come from registered developers (live in Brazil,
+   Indonesia, Singapore and Thailand since September 30, 2026; worldwide in 2027). Unregistered apps
+   such as Settings Gate can still be installed with adb ([Android Developers Blog](https://developer.android.com/blog/posts/android-developer-verification-rolling-out-to-all-developers-on-play-console-and-android-developer-console)).
+   Once the checks reach your country, an update opened on the phone itself may need Android's
+   advanced flow, which has a 24-hour wait ([Google's steps](https://support.google.com/android/answer/17588095)).
+8. **Sign back in** to Google, Samsung and your apps, and set your blocker apps up fully: accessibility
+   service, device admin and special access on, Battery set to Unrestricted, and *Pause app activity if
+   unused* off. Until a password is set, Settings Gate enforces nothing.
+9. **Add Settings Gate to Never sleeping apps:** Settings › Battery › Background usage limits › Never
+   sleeping apps › + ([Samsung on sleeping apps](https://www.samsung.com/us/support/answer/ANS00088422/)).
+   Do it before the password: those pages belong to Device care, which Settings Gate pauses while
+   locked where Android allows it.
+10. **Set the password.** Hand the phone to the password holder, who opens Settings Gate and taps *Set
+    password*. Settings Gate starts enforcing its rules, the watchdog switches itself on and USB
+    debugging turns off.
+11. **Protect your blockers.** Admin options › *Protected apps*: one package name per line (the part
+    after `id=` in a Play Store link), then *Save protected apps*, then check *Expected to stay on*.
 
-| Error mentions | Fix |
+To back out before the password: adb can't take the device-owner role away; only the app can give it up.
+Set a password and use Admin options › *Remove device owner*, or factory reset.
+
+Common errors:
+
+| Message | Fix |
 |---|---|
-| "already some accounts on the device" | An account is still there; check `adb shell dumpsys account`. Right after a restart Android reports this until it has finished booting: wait a minute and retry. |
-| "already several users" | Secure Folder, Dual Messenger, or another user still exists. |
-| "already has a profile owner" | Family Link supervision or a work profile is still active. |
+| `adb devices` lists nothing | Check the cable (data, not charge-only), the Samsung driver, USB debugging and Auto Blocker |
+| `unauthorized` | Unlock the phone and tap *Allow*; unplug and replug if no prompt appears |
+| "already some accounts on the device" | An account is still there; check `adb shell dumpsys account`. Right after a restart Android reports this until it has finished booting: wait a minute and retry |
+| "already several users" | Secure Folder, Dual Messenger, or another user still exists |
+| "already has a profile owner" | Family Link supervision or a work profile is still active |
+| `adb install` refused | Auto Blocker is still on |
 
 ## Daily use
 
