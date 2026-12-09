@@ -54,6 +54,10 @@
             android:name=".StatusActivity"
             android:exported="false" />
 
+        <receiver
+            android:name=".DiagReceiver"
+            android:exported="false" />
+
         <!-- Lockdown recovery without the password: runs pinned (device-owner lock task) with
              only Settings and the protected apps reachable. -->
         <activity

@@ -497,6 +497,46 @@ in_lockdown && release_lockdown
 lock_all
 
 # ============================================================================================
+# E8. Diagnostics (2.9): diagnostics mode's notification captures the screen's layout, and Blocker
+# status saves one report to Downloads with every section, the capture, and never the password.
+# ============================================================================================
+say "E8: diagnostics"
+diag_files() { sh_ ls -1 /sdcard/Download/ 2> /dev/null | tr -d '\r' | grep '^SettingsGate-diagnostics-'; }
+if open_status && tap_scroll id "$PKG:id/statusDiagMode"; then
+  sleep 1; MODE="$(node_attr id "$PKG:id/statusDiagMode" | grep -o "text='[^']*'")"
+  home; sh_ am start -a android.settings.ACCESSIBILITY_SETTINGS > /dev/null; sleep 3
+  sh_ cmd statusbar expand-notifications > /dev/null; sleep 2; shot diag-shade
+  if tap_node any '(capture screen)' --clickable; then CAP=1; sleep 4; else CAP=0; dump && cp "$DUMP" "$OUT/diag-shade.xml"; sh_ cmd statusbar collapse > /dev/null; fi
+  home
+  N0="$(diag_files | wc -l)"
+  open_status; tap_scroll id "$PKG:id/statusDiagSave" > /dev/null
+  for _ in $(seq 1 30); do [ "$(diag_files | wc -l)" -gt "$N0" ] && break; sleep 1; done
+  sleep 3; shot diag-share; home
+  F="$(diag_files | tail -1)"
+  if [ -n "$F" ] && [ "$(diag_files | wc -l)" -gt "$N0" ]; then
+    sh_ cat "/sdcard/Download/$F" > "$OUT/diagnostics-report.txt"
+    SZ="$(wc -c < "$OUT/diagnostics-report.txt" | tr -d ' ')"
+    MISS=""
+    for sec in "==== Device ====" "==== Settings Gate state ====" "==== Android policy now ====" "==== Accessibility ====" \
+               "==== Protected apps ====" "==== Usage events" "==== Daily limits ====" "==== Screen captures ====" "==== Settings Gate's kept log ===="; do
+      grep -qF "$sec" "$OUT/diagnostics-report.txt" || MISS="$MISS [$sec]"
+    done
+    if [ -z "$MISS" ] && [ "$SZ" -gt 5000 ]; then result diag-report PASS "Download/$F, ${SZ} bytes, every section present"
+    else result diag-report FAIL "Download/$F, ${SZ} bytes, missing:$MISS"; fi
+    if [ "$CAP" = 1 ] && grep -q "^=== screen" "$OUT/diagnostics-report.txt" && grep -q "com.android.settings" "$OUT/diagnostics-report.txt"; then
+      result diag-screen PASS "the notification's Capture screen wrote down the Accessibility page's views"
+    else result diag-screen FAIL "capture button tapped=$CAP; no screen capture of Settings in the report"; fi
+    if grep -qF "$PW" "$OUT/diagnostics-report.txt"; then result diag-no-password FAIL "the report contains the password"
+    else result diag-no-password PASS "the password isn't in the report"; fi
+  else
+    result diag-report FAIL "no new report in Downloads ($(diag_files | tr '\n' ' '))"
+  fi
+  open_status && tap_scroll id "$PKG:id/statusDiagMode" > /dev/null; home
+else
+  result diag-report FAIL "Blocker status or its diagnostics button not found ($(focus))"
+fi
+
+# ============================================================================================
 # E5. Idle CPU: Settings Gate's process over 2 minutes with the screen on (home screen), then 2
 # minutes with it off. The guard samples the screen every 3 seconds.
 # ============================================================================================

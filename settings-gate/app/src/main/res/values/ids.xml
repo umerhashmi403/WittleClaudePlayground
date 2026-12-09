@@ -7,4 +7,6 @@
     <item name="statusSummary" type="id" />
     <item name="statusLog" type="id" />
     <item name="statusUsage" type="id" />
+    <item name="statusDiagSave" type="id" />
+    <item name="statusDiagMode" type="id" />
 </resources>

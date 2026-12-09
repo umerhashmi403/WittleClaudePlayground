@@ -32,6 +32,7 @@ import android.widget.Toast;
  * Settings Gate punishes tampering instead.
  */
 public class GuardService extends AccessibilityService {
+    private static volatile GuardService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ContentObserver observer;
     private long lastKick;
@@ -49,6 +50,7 @@ public class GuardService extends AccessibilityService {
                 Limits.sample(app, onScreen, screenOn);
                 BlockerLog.noteRunning(app);
                 BlockerLog.checkForegroundServices(app);
+                Diagnostics.tick(app);
                 if (Gate.checkRestoreComplete(app)) return;
                 Gate.expireRestoreSession(app);
                 Gate.checkWatch(app);
@@ -79,11 +81,32 @@ public class GuardService extends AccessibilityService {
                 false, observer);
         getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, observer);
+        instance = this;
         handler.removeCallbacks(adminPoll);
         handler.postDelayed(adminPoll, 3000);
         Log.i(Gate.TAG, "watchdog connected at uptime " + SystemClock.uptimeMillis() / 1000 + " s");
         Gate.enforce(this);
         checkActiveWindow();
+    }
+
+    /**
+     * Diagnostics: closes the notification shade, then writes down every window on screen with
+     * its views. False if the watchdog isn't running.
+     */
+    static boolean captureScreen(String why) {
+        GuardService s = instance;
+        if (s == null) return false;
+        s.handler.post(() -> {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                s.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
+            }
+            s.handler.postDelayed(() -> {
+                final List<AccessibilityWindowInfo> windows = s.getWindows();
+                s.adminChecks.execute(() -> Diagnostics.captureWindows(s.getApplicationContext(), windows, why));
+                Toast.makeText(s, "Screen captured for diagnostics", Toast.LENGTH_SHORT).show();
+            }, 900);
+        });
+        return true;
     }
 
     @Override
@@ -248,6 +271,7 @@ public class GuardService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         handler.removeCallbacks(adminPoll);
         adminChecks.shutdown();
         if (observer != null) getContentResolver().unregisterContentObserver(observer);

@@ -24,6 +24,13 @@ public class StatusActivity extends Activity {
     private TextView summary;
     private TextView log;
     private Button usage;
+    private Button mode;
+
+    private void showMode() {
+        mode.setText(Diagnostics.modeOn(this)
+                ? "Diagnostics mode: ON (notification has Capture screen). Tap to turn off"
+                : "Diagnostics mode: off. Tap to turn on (adds a Capture screen notification)");
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +63,44 @@ public class StatusActivity extends Activity {
         });
         root.addView(usage);
 
+        Button diag = new Button(this);
+        diag.setId(R.id.statusDiagSave);
+        diag.setAllCaps(false);
+        diag.setText("Save diagnostics report (to Downloads)");
+        diag.setOnClickListener(v -> {
+            diag.setEnabled(false);
+            diag.setText("Saving diagnostics...");
+            new Thread(() -> {
+                android.net.Uri uri = Diagnostics.save(this);
+                runOnUiThread(() -> {
+                    diag.setEnabled(true);
+                    diag.setText("Save diagnostics report (to Downloads)");
+                    if (uri == null) {
+                        android.widget.Toast.makeText(this, "Couldn't save the report.", android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    android.widget.Toast.makeText(this, "Saved to Downloads.", android.widget.Toast.LENGTH_LONG).show();
+                    try {
+                        startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .putExtra(Intent.EXTRA_STREAM, uri)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share diagnostics"));
+                    } catch (RuntimeException ignored) {
+                    }
+                });
+            }).start();
+        });
+        root.addView(diag);
+
+        mode = new Button(this);
+        mode.setId(R.id.statusDiagMode);
+        mode.setAllCaps(false);
+        mode.setOnClickListener(v -> {
+            Diagnostics.setMode(this, !Diagnostics.modeOn(this));
+            showMode();
+        });
+        root.addView(mode);
+
         TextView logTitle = new TextView(this);
         logTitle.setText("Recent events (newest first)");
         logTitle.setTextAppearance(android.R.style.TextAppearance_Medium);
@@ -79,6 +124,7 @@ public class StatusActivity extends Activity {
     }
 
     private void refresh() {
+        showMode();
         // Look now rather than waiting for the watchdog's next pass.
         new Thread(() -> {
             BlockerLog.noteRunning(this);

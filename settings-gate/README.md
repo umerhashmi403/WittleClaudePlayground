@@ -26,6 +26,10 @@ install approvals and punishes tampering with your blocker apps:
 - **Blocker status (2.9).** A screen on the main page, no password: each protected app's
   accessibility service running or not, its foreground services starting and stopping (needs usage
   access; information only, never a lockdown), and a log of what changed.
+- **Diagnostics (2.9).** In Blocker status: *Save diagnostics report* writes one text file to
+  Downloads, and *Diagnostics mode* adds a notification whose *Capture screen* button records the
+  layout of whatever is on screen. Settings Gate also keeps its own log across restarts. Made for
+  testing on a real phone; the report never contains the password.
 - **Protected apps.** Your blockers can't be uninstalled, force-stopped, have data cleared or have
   their permissions revoked.
 - **Expected permissions (2.5).** For each protected app you tick what must stay on: accessibility
@@ -121,6 +125,19 @@ Common `dpm` errors:
 - **Blocker status:** on the main screen, no password. Shows whether each protected app's
   accessibility service is running and its foreground services, with a log. Without usage access it
   has a button to Settings › Usage access to grant it.
+- **Diagnostics:** Blocker status › *Save diagnostics report* saves
+  `Download/SettingsGate-diagnostics-<date>.txt` and offers to share it. It holds:
+  - device and One UI build;
+  - Settings Gate's state and the rules Android is enforcing;
+  - accessibility: switched on vs actually running;
+  - each protected app in detail (version, installer, app-op modes, battery, every watched item);
+  - 24 hours of the protected apps' usage events;
+  - Samsung Device care's and Digital Wellbeing's activities and providers;
+  - daily limits, the Blocker status log, the screen captures, and Settings Gate's own log (kept
+    across restarts, with a state line every 10 minutes).
+
+  *Diagnostics mode* adds a notification: open any screen, pull the notification down and tap
+  *Capture screen*.
 - **Daily limits:** *Daily limits (make stricter)* on the main screen lists your apps with today's time.
   Type minutes per day next to an app (0 blocks it) and tap *Save limits*. Without the password you can
   only add a limit or lower one; anything else stays as it was. With the password, Admin options ›
