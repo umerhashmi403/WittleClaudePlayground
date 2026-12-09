@@ -48,6 +48,9 @@ done
 # Every launch starts from a fresh Settings, so the learned taps land on the same screens.
 fresh_settings() { sh_ am force-stop com.android.settings > /dev/null 2>&1; }
 log_since() { echo "$(sh_ date '+%m-%d %H:%M:%S').000"; }
+# The app's log since a log_since time. Run in one quoted shell command: adb joins its arguments
+# with spaces, so a bare -T "MM-DD hh:mm:ss.mmm" reached logcat as two words.
+log_from() { timeout 20 adb shell "logcat -d -T '$1' -s $2" 2> /dev/null | tr -d '\r'; }
 race_on() { # 0 while the blocker still has it
   case "$1" in
     overlay) sh_ appops get "$BLOCKER" SYSTEM_ALERT_WINDOW | grep -q allow ;;
@@ -157,7 +160,7 @@ ui_tamper() {
     elif race_on admin; then result "tamper-ui-$t" INFO "the learned taps didn't deactivate the admin"
     else result "tamper-ui-$t" FAIL "admin off, no restart"; fi
   elif [ "$t" = a11y ]; then
-    if timeout 10 adb logcat -d -T "$since" -s SettingsGate:W 2> /dev/null | grep -q "re-enabled accessibility services"; then
+    if log_from "$since" SettingsGate:W | grep -q "re-enabled accessibility services"; then
       if wait_lockdown 12; then result "tamper-ui-$t" PASS "switched the blocker's service off in Settings while locked: back on at once, lockdown started"
       else result "tamper-ui-$t" FAIL "switched off and back on, but no lockdown"; fi
     else result "tamper-ui-$t" INFO "the learned taps didn't switch the service off"; fi
@@ -353,7 +356,7 @@ if installed "$SIDELOAD"; then
   T0L="$(log_since)"
   if open_status && find_scroll_any desc "exempt $SIDELOAD" > /dev/null; then
     sleep 3; F="$(focus)"
-    LIFT="$(timeout 20 adb logcat -d -T "$T0L" -s SettingsGate:I 2> /dev/null | grep -c "battery helper: $SIDELOAD off")"
+    LIFT="$(log_from "$T0L" SettingsGate:I | grep -c "battery helper: $SIDELOAD off")"
     HOW=none
     if tap_scroll any '(app battery usage|battery.*)' --up; then sleep 2
       dump && cp "$DUMP" "$OUT/battery-helper-page.xml"; shot battery-helper-page
@@ -362,7 +365,7 @@ if installed "$SIDELOAD"; then
     EX=no; sh_ dumpsys deviceidle whitelist | grep -q "$SIDELOAD" && EX=yes
     for _ in 1 2 3 4; do focus | grep -q StatusActivity && break; back; sleep 1; done
     sleep 2
-    BACK="$(timeout 20 adb logcat -d -T "$T0L" -s SettingsGate:I 2> /dev/null | grep -c "battery helper: back on")"
+    BACK="$(log_from "$T0L" SettingsGate:I | grep -c "battery helper: back on")"
     if [ "$LIFT" -ge 1 ] && [ "$BACK" -ge 1 ] && [ "$EX" = yes ]; then
       result battery-helper PASS "the Exempt button lifted the no-user-control list, App info's Battery page took Unrestricted ($HOW), and coming back put the app on the list again"
     elif [ "$LIFT" -ge 1 ] && [ "$BACK" -ge 1 ]; then
