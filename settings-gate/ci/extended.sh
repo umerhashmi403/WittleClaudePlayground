@@ -327,6 +327,48 @@ in_lockdown && release_lockdown
 lock_all
 
 # ============================================================================================
+# E3b. Battery helper (2.9.2): during a Settings unlock, Blocker status's Exempt button takes a
+# protected app off the no-user-control list for a few minutes and opens its App info, where
+# Battery › Unrestricted can be picked; coming back puts it on the list again. The sideload app is
+# protected (E3) and has no active device admin.
+# ============================================================================================
+say "E3b: battery helper"
+open_status() {
+  open_app; tap_scroll id "$PKG:id/blockerStatus" > /dev/null
+  for _ in $(seq 1 10); do focus | grep -q StatusActivity && { sleep 3; return 0; }; sleep 0.5; done
+  return 1
+}
+if installed "$SIDELOAD"; then
+  unlock_settings; home
+  sh_ dumpsys deviceidle whitelist -"$SIDELOAD" > /dev/null
+  T0L="$(log_since)"
+  if open_status && find_scroll_any desc "exempt $SIDELOAD" > /dev/null; then
+    sleep 3; F="$(focus)"
+    LIFT="$(timeout 20 adb logcat -d -s SettingsGate:I -T "$T0L" 2> /dev/null | grep -c "battery helper: $SIDELOAD off")"
+    HOW=none
+    if tap_scroll any '(app battery usage|battery.*)' --up; then sleep 2
+      dump && cp "$DUMP" "$OUT/battery-helper-page.xml"; shot battery-helper-page
+      { tap_node any '(unrestricted.*)' --up || tap_node class '.*' --checkable; } > /dev/null && { sleep 1.5; HOW=ui; }
+    fi
+    EX=no; sh_ dumpsys deviceidle whitelist | grep -q "$SIDELOAD" && EX=yes
+    for _ in 1 2 3 4; do focus | grep -q StatusActivity && break; back; sleep 1; done
+    sleep 2
+    BACK="$(timeout 20 adb logcat -d -s SettingsGate:I -T "$T0L" 2> /dev/null | grep -c "battery helper: back on")"
+    if [ "$LIFT" -ge 1 ] && [ "$BACK" -ge 1 ] && [ "$EX" = yes ]; then
+      result battery-helper PASS "the Exempt button lifted the no-user-control list, App info's Battery page took Unrestricted ($HOW), and coming back put the app on the list again"
+    elif [ "$LIFT" -ge 1 ] && [ "$BACK" -ge 1 ]; then
+      result battery-helper INFO "lifted and put back, but the Battery page didn't exempt it on this image (see battery-helper-page.png; page $F)"
+    else result battery-helper FAIL "lift logged: $LIFT, put back logged: $BACK, exempt: $EX (page $F)"; fi
+  else
+    result battery-helper FAIL "no Exempt button for the sideload app in Blocker status ($(focus))"
+  fi
+  sh_ dumpsys deviceidle whitelist +"$SIDELOAD" > /dev/null
+  home; lock_all
+else
+  result battery-helper INFO "the sideload app isn't installed"
+fi
+
+# ============================================================================================
 # E4. Daily limits: anyone can make them stricter; raising or removing one needs the password.
 # ============================================================================================
 say "E4: daily limits"

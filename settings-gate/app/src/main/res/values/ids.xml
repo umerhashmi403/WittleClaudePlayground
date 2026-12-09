@@ -8,6 +8,7 @@
     <item name="statusLog" type="id" />
     <item name="statusUsage" type="id" />
     <item name="statusBattery" type="id" />
+    <item name="statusBatteryList" type="id" />
     <item name="statusDiagSave" type="id" />
     <item name="statusDiagMode" type="id" />
 </resources>

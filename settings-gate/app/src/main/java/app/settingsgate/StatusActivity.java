@@ -25,6 +25,8 @@ public class StatusActivity extends Activity {
     private TextView log;
     private Button usage;
     private Button battery;
+    private LinearLayout batteryList;
+    private String pendingBattery;   // the app the battery helper opened App info for
     private Button mode;
 
     private void showMode() {
@@ -80,6 +82,11 @@ public class StatusActivity extends Activity {
             }
         });
         root.addView(battery);
+
+        batteryList = new LinearLayout(this);
+        batteryList.setId(R.id.statusBatteryList);
+        batteryList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(batteryList);
 
         Button diag = new Button(this);
         diag.setId(R.id.statusDiagSave);
@@ -138,7 +145,90 @@ public class StatusActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (pendingBattery != null) finishBatteryHelper(pendingBattery);
+        pendingBattery = null;
         refresh();
+    }
+
+    /** One button per protected app that isn't exempt (battery helper, during a Settings unlock). */
+    private void showBatteryHelper(List<String> prot) {
+        batteryList.removeAllViews();
+        boolean open = Gate.isUnlocked(this, Gate.Scope.SETTINGS);
+        for (String pkg : prot) {
+            if (!Gate.isInstalled(this, pkg)) continue;
+            String label = Limits.label(this, pkg);
+            ComponentName adm = Gate.adminOf(this, pkg);
+            boolean exempt = Gate.batteryExempt(this, pkg);
+            if (!exempt) {
+                Button b = new Button(this);
+                b.setAllCaps(false);
+                b.setContentDescription("exempt " + pkg);
+                b.setText(open ? "Exempt " + label + " from battery optimisation"
+                        : "Exempt " + label + " from battery optimisation (unlock Settings first)");
+                b.setEnabled(open);
+                b.setOnClickListener(v -> startBatteryHelper(pkg));
+                batteryList.addView(b);
+            }
+            if (adm != null && open && Gate.keptAdmins(this).contains(adm.flattenToString())
+                    && !Gate.dpm(this).isAdminActive(adm)) {
+                Button b = new Button(this);
+                b.setAllCaps(false);
+                b.setContentDescription("admin on " + pkg);
+                b.setText("Switch " + label + "'s device admin back on");
+                b.setOnClickListener(v -> openAdminPage(adm));
+                batteryList.addView(b);
+            }
+        }
+    }
+
+    private void startBatteryHelper(String pkg) {
+        if (!Gate.startBatteryLift(this, pkg)) {
+            android.widget.Toast.makeText(this, "Unlock Settings first.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        pendingBattery = pkg;
+        android.widget.Toast.makeText(this, "Tap Battery (App battery usage), pick Unrestricted, then come back here.",
+                android.widget.Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + pkg)));
+        } catch (RuntimeException e) {
+            Gate.endBatteryLift(this);
+            pendingBattery = null;
+        }
+    }
+
+    private void finishBatteryHelper(String pkg) {
+        Gate.endBatteryLift(this);
+        String label = Limits.label(this, pkg);
+        if (Gate.batteryExempt(this, pkg)) {
+            android.widget.Toast.makeText(this, label + " is exempt now.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        ComponentName adm = Gate.adminOf(this, pkg);
+        if (adm != null && Gate.dpm(this).isAdminActive(adm)) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle(label + " isn't exempt yet")
+                    .setMessage("If its Battery page was still greyed out, its device admin is the cause. "
+                            + "Switch the admin off, tap Exempt again and pick Unrestricted, then switch the "
+                            + "admin back on (a button for that appears here). If Settings relocks with the "
+                            + "admin still off, the lockdown starts until it's back on.")
+                    .setNegativeButton("Not now", null)
+                    .setPositiveButton("Switch admin off", (d, w) -> openAdminPage(adm))
+                    .show();
+        } else {
+            android.widget.Toast.makeText(this, label + " isn't exempt: its Battery page stayed greyed out. "
+                    + "adb is the remaining route (see the README).", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Android's page for that admin: Deactivate if it's active, Activate if not. */
+    private void openAdminPage(ComponentName adm) {
+        try {
+            startActivity(new Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, adm));
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private void refresh() {
@@ -206,11 +296,11 @@ public class StatusActivity extends Activity {
             }
         }
         if (anyNotExempt) {
-            sb.append("\nTo exempt an app: during a Settings unlock, set App info › Battery to Unrestricted. "
-                    + "If that page is greyed out, the app itself has to ask Android, or it needs adb "
-                    + "before the password is set (see the README).\n");
+            sb.append("\nTo exempt one: unlock Settings, tap its Exempt button below, then pick "
+                    + "Battery › Unrestricted.\n");
         }
         summary.setText(sb.toString());
+        showBatteryHelper(prot);
         StringBuilder lb = new StringBuilder();
         int n = 0;
         for (String[] e : BlockerLog.entries(this)) {

@@ -278,11 +278,30 @@ public class AdminActivity extends Activity {
     }
 
     private void saveProtected(EditText prot, List<String> list, boolean onlyMet) {
+        List<String> before = Gate.protectedPackages(this);
         Gate.setProtectedPackages(this, list, onlyMet);
         prot.setText(String.join("\n", list));
         showProtectedStatus();
         buildExpected();
-        toast("Saved.");
+        // 2.9.2: protecting an app greys out its Battery page, so say which new ones aren't exempt.
+        List<String> notExempt = new ArrayList<>();
+        for (String p : list) {
+            if (!before.contains(p) && Gate.isInstalled(this, p) && !Gate.batteryExempt(this, p)) {
+                notExempt.add(Limits.label(this, p));
+            }
+        }
+        if (notExempt.isEmpty()) {
+            toast("Saved.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Not exempt from battery optimisation")
+                .setMessage(String.join(", ", notExempt) + ": Samsung's Device care can put "
+                        + (notExempt.size() == 1 ? "it" : "them") + " to sleep, and being protected greys "
+                        + "out the Battery page. To exempt one, unlock Settings, then use its Exempt button "
+                        + "in Blocker status.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void saveExpected(Set<String> chosen) {

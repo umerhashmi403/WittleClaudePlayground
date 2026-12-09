@@ -92,6 +92,7 @@ final class Gate {
     static final String OPT_ADMIN_TRIP = "admin_trip";
     static final String OPT_LOCKDOWN = "tamper_lockdown";
     private static final String K_BATTERY_SEEN = "battery_exempt_seen"; // exempt when last looked (auto-expect)
+    private static final String K_BATTERY_LIFT = "battery_lift";        // "pkg elapsed-until": battery helper
     private static final String K_EXPECTED = "expected";            // permissions expected on, one per line
     static final String OP_AUTO_REVOKE = "android:auto_revoke_permissions_if_unused";
     static final String OP_EXACT_ALARM = "android:schedule_exact_alarm";
@@ -1075,11 +1076,60 @@ final class Gate {
      * not only when the relock alarm fires. Samsung can hold back a sleeping app's alarms.
      */
     static void relockIfEnded(Context c) {
+        if (prefs(c).contains(K_BATTERY_LIFT) && batteryLift(c) == null) endBatteryLift(c);
         if ((appliedSettingsOpen && !isUnlocked(c, Scope.SETTINGS))
                 || (appliedAppsOpen && !isUnlocked(c, Scope.APPS))) {
             Log.i(TAG, "an unlock ended: re-applying the rules");
             enforce(c);
         }
+    }
+
+    static final long BATTERY_LIFT_MS = 3 * 60_000L;
+
+    /** The protected app the battery helper has taken off the no-user-control list, or null. */
+    static String batteryLift(Context c) {
+        String v = prefs(c).getString(K_BATTERY_LIFT, "");
+        int sp = v.indexOf(' ');
+        if (sp <= 0) return null;
+        try {
+            if (SystemClock.elapsedRealtime() >= Long.parseLong(v.substring(sp + 1))) return null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return isUnlocked(c, Scope.SETTINGS) ? v.substring(0, sp) : null;
+    }
+
+    /**
+     * Battery helper (2.9.2), during a Settings unlock only: takes {@code pkg} off the
+     * no-user-control list for up to 3 minutes so its Battery page can be set to Unrestricted.
+     */
+    static boolean startBatteryLift(Context c, String pkg) {
+        if (!isDeviceOwner(c) || !isUnlocked(c, Scope.SETTINGS) || !protectedPackages(c).contains(pkg)) {
+            return false;
+        }
+        prefs(c).edit().putString(K_BATTERY_LIFT, pkg + " " + (SystemClock.elapsedRealtime() + BATTERY_LIFT_MS))
+                .commit();
+        step("battery helper lift", () -> protectApps(c));
+        Log.i(TAG, "battery helper: " + pkg + " off the no-user-control list for up to 3 minutes");
+        return true;
+    }
+
+    /** Puts the app back on the no-user-control list. */
+    static void endBatteryLift(Context c) {
+        if (!prefs(c).contains(K_BATTERY_LIFT)) return;
+        prefs(c).edit().remove(K_BATTERY_LIFT).commit();
+        if (isDeviceOwner(c) && hasPassword(c)) step("battery helper end", () -> protectApps(c));
+        Log.i(TAG, "battery helper: back on the no-user-control list");
+    }
+
+    /** The app's device-admin component, if it has one (active or not). */
+    static ComponentName adminOf(Context c, String pkg) {
+        for (String item : candidates(c, pkg)) {
+            if (item.startsWith("device admin ")) {
+                return ComponentName.unflattenFromString(item.substring("device admin ".length()));
+            }
+        }
+        return null;
     }
 
     private static long lastBatteryLook;
@@ -1603,6 +1653,10 @@ final class Gate {
 
         List<String> noUserControl = new ArrayList<>(prot);
         noUserControl.add(c.getPackageName());
+        // The battery helper takes one app off for a few minutes during a Settings unlock: being on
+        // this list greys out its Battery page. Force stop and clear data stay blocked by the rules.
+        String lifted = batteryLift(c);
+        if (lifted != null) noUserControl.remove(lifted);
         if (Build.VERSION.SDK_INT >= 30) {
             // No "Force stop" or "Clear data" for these, from Settings or the launcher.
             dpm.setUserControlDisabledPackages(admin, noUserControl);
