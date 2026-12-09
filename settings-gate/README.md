@@ -1,4 +1,4 @@
-# Settings Gate 2.9
+# Settings Gate 2.9.1
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy F24). It replaces Family Link's
 install approvals and punishes tampering with your blocker apps:
@@ -41,7 +41,8 @@ install approvals and punishes tampering with your blocker apps:
 - **Tamper lockdown (2.2).** If anything expected stays off for 8 seconds while Settings is locked
   (2.6: an app update briefly looks like tampering), every other app is
   paused, calls and texts are blocked (emergency calls still work), and a call in progress is ended,
-  until it's back on. It survives restarts.
+  until it's back on. It survives restarts, including a forced restart seconds after it starts
+  (2.9.1: every app is paused again at each start).
 - **Restore session (2.3).** During a lockdown, *Restore permissions* opens a session pinned by the
   device owner where only Settings, the protected apps and Digital Wellbeing can be used. It's how a
   lockdown ends without the password. The moment everything expected
@@ -54,7 +55,8 @@ install approvals and punishes tampering with your blocker apps:
 - **Daily limits (2.7).** Minutes per day for apps that aren't protected, like Family Link's app
   limits. When an app's time is used up it's paused until midnight, with a warning 5 minutes before.
   **Anyone can make limits stricter** (add one, or lower one) from the main screen; **raising or
-  removing a limit needs the password**.
+  removing a limit needs the password**. 2.9.1: an app that ran out stays paused through a restart,
+  even one straight after.
 
 The password unlocks **Settings** (the tamper checks, the date and default-apps rules and the paused
 list) and **app installs and uninstalls** separately, each for 5–60 minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
@@ -321,7 +323,9 @@ Not visible to Settings Gate, so not watched:
   picture-in-picture count). Audio playing with the screen off doesn't count. The home screen app,
   the phone app, protected apps and apps on the paused list can't be limited. Moving the clock or
   time zone back doesn't start a new day early. An app Android won't pause is closed by the watchdog
-  instead.
+  instead. Android keeps a new pause in memory for a few seconds before saving it, so since 2.9.1
+  Settings Gate saves the day's usage the moment an app runs out and checks after every start, and
+  every minute, that apps out of time are still paused.
 - **Settings Gate doesn't keep Settings closed** (2.8). Something switched off in Settings stays off
   until someone puts it back; Settings Gate answers with the lockdown, it doesn't undo the change
   (accessibility services are the exception).
@@ -361,23 +365,23 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.9) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.9.1) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
 GitHub Actions (`.github/workflows/settings-gate.yml`, on `main` and the `settings-gate` branch) builds the
 release APK with a throwaway CI signing key, runs the unit tests (PBKDF2 against RFC 7914 vectors), then
 runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand-ins: a "blocker" with an
-accessibility service and a device admin, and a "sideload" APK. The tests drive the screen the way a
-user would.
+accessibility service and a device admin, and a "sideload" APK, plus three plain apps (SG limit A, B
+and C) to put daily limits on. The tests drive the screen the way a user would.
 
-Results for 2.9 (December 8, 2026), from the last full runs on Android 15, 16 and 17. Each run did
+Results for 2.9.1 (December 9, 2026), from the last full run on Android 15, 16 and 17. The run did
 the main suite twice per version, plus the extended, upgrade and adb cut-off tests.
 
 **Main suite (85 checks):**
 
 - Android 15 and 16 passed every check.
-- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off. In one run the emulator's adb connection dropped during the pinning restart, which failed two checks.
+- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off.
 - What they cover:
   - Settings opens and stays open while locked; switching display over other apps off with Settings' own switch started the lockdown.
   - Notification access, alarms and modify system settings switched off each started the lockdown.
@@ -385,7 +389,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
   - Pinning Settings restarted the phone.
   - Both install rules switched off in Admin options allowed an APK to install with everything else locked.
 
-**Upgrade from 2.5 to 2.9, in place on a set-up phone:** all 30 checks on 15, 16 and 17.
+**Upgrade from 2.5 to 2.9.1, in place on a set-up phone:** all 30 checks on 15, 16 and 17.
 
 **adb cut-off on 17:** setting the password cut adb off.
 
@@ -399,18 +403,37 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Foreground-service log | The blocker's foreground service starting and stopping showed in Blocker status; no lockdown. |
 | Diagnostics | The report (155–190 KB) had every section; the notification's *Capture screen* recorded the Accessibility page's views; the password wasn't in it. The usage events in it include Android's standby-bucket changes for each protected app, which may show Samsung's sleeping on the F24. |
 | Restore session buttons | Each opened its page inside the pinned session; once everything was back on, the lockdown ended and the phone restarted. |
-| Daily limits | A 0-minute limit set without the password paused the app at once; raising or removing it needed the password; a 1-minute limit paused the app 61–62 s after it opened. |
+| Restart straight after a lockdown | The emulator restarted within a second of the lockdown starting; every app was paused again after the restart. |
 | Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
-| Idle CPU | 0.08–0.18% with the screen on (50–110 ms per minute), 45–80 ms per minute with it off |
+| Idle CPU | 0.12–0.16% with the screen on (75–95 ms per minute), 55–90 ms per minute with it off |
+
+**Daily limits (extended tests, all passed on 15, 16 and 17):**
+
+| Check | Result |
+|---|---|
+| Add a limit without the password | A 0-minute limit paused the app at once; raising or removing it without the password was refused. |
+| Lower a limit without the password | An existing 30-minute limit went down to 10; the app still opened. |
+| Raise or remove with the password | Both worked; the app was unpaused. |
+| Time running out | With a 1-minute limit the app was paused 61–65 s after it opened, and opening it again showed Android's "blocked by your admin" screen. |
+| 5-minute warning | "SG limit A: 5 minutes left today" after 58–62 s of a 6-minute limit; the app kept running. |
+| Screen off | 80 s with the app open behind a switched-off screen didn't count; back on, the minute that was left ran out 51–53 s later. |
+| Restart seconds after running out | Still paused 25 and 40 s after the restart, and it wouldn't open (fixed in 2.9.1, below). |
+| Lockdown and its release | An app out of time stayed paused after the lockdown was released. |
+| Split screen | Two limited apps side by side, one of them without the focus: both counted at once and both ran out after 55–57 s. |
+| Several apps | Three apps out of time at once, each on its own count; still paused after another restart. |
+| Pop-up view | Counted in a floating (freeform) window over the home screen: out of time 57 s after it opened. |
+| Midnight | Clock moved to 23:59:40: just after midnight every app out of time was unpaused within about 4 s, its count read 0 min, and it opened. |
 
 **Fixed along the way:**
+
+- 2.9.1: a restart within seconds of a pause could undo it. Android keeps a new pause in memory for several seconds before saving it, and Settings Gate trusted its own list. The tests caught it with daily limits: on all three versions, an app that had just run out came back unpaused after a restart. Settings Gate now saves the day's usage the moment an app runs out, checks after every start and every minute that apps out of time are still paused, and pauses every lockdown app again at each start (a forced restart straight after a lockdown starts had the same weak spot).
 
 - A false lockdown right after a restart on Android 17. Android writes the accessibility master value as 0 while services bind, and that had counted as both services switched off.
 - The accessibility allow-list was set on every check, making Android re-check every accessibility service over and over; it's now set only when it changes.
 - Diagnostics first read the whole log on the watchdog's own thread right after a restart, which held up the device-admin tripwire in 3 of 6 runs; they now run on their own thread, starting 5 minutes after the app does.
 
-Not covered: Samsung's One UI (the tests use Google's Android), Samsung's sleeping-app lists, the
-recents screen's own Pin button (the script makes the same two system calls), and reset protection on
-a real phone.
+Not covered: Samsung's One UI (the tests use Google's Android, so Samsung's own pop-up view and split
+screen weren't tested, only Android's), Samsung's sleeping-app lists, the recents screen's own Pin
+button (the script makes the same two system calls), and reset protection on a real phone.
 
 Results are force-pushed to the `settings-gate-ci-results` branch.
