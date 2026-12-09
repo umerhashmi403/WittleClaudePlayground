@@ -306,7 +306,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 **Main suite (85 checks):**
 
 - Android 15 and 16 passed every check.
-- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off.
+- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off. In one run the emulator's adb connection dropped during the pinning restart, which failed two checks.
 - What they cover:
   - Settings opens and stays open while locked; switching display over other apps off with Settings' own switch started the lockdown.
   - Notification access, alarms and modify system settings switched off each started the lockdown.
@@ -314,7 +314,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
   - Pinning Settings restarted the phone.
   - Both install rules switched off in Admin options allowed an APK to install with everything else locked.
 
-**Upgrade from 2.5 to 2.9, in place on a set-up phone:** all 31 checks on 15, 16 and 17.
+**Upgrade from 2.5 to 2.9, in place on a set-up phone:** all 30 checks on 15, 16 and 17.
 
 **adb cut-off on 17:** setting the password cut adb off.
 
@@ -326,15 +326,17 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Running (ticked by hand) | Ticked and saved in Admin options. Stopping the blocker's service made Android switch it off in Settings itself, so the ordinary lockdown started within seconds; Blocker status showed it, and the restore session ended it. |
 | Blocker switched on but not running | Found by the tests, not staged: after the accessibility tamper tests, Android's own accessibility dump listed the blocker's service as switched on but not bound (not binding, not crashed). This is what *Running* is for. Reconnecting it fixed it in one run and not in another, which is why Running isn't ticked by default. |
 | Foreground-service log | The blocker's foreground service starting and stopping showed in Blocker status; no lockdown. |
+| Diagnostics | The report (155–190 KB) had every section; the notification's *Capture screen* recorded the Accessibility page's views; the password wasn't in it. The usage events in it include Android's standby-bucket changes for each protected app, which may show Samsung's sleeping on the F24. |
 | Restore session buttons | Each opened its page inside the pinned session; once everything was back on, the lockdown ended and the phone restarted. |
 | Daily limits | A 0-minute limit set without the password paused the app at once; raising or removing it needed the password; a 1-minute limit paused the app 61–62 s after it opened. |
 | Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
-| Idle CPU | 0.09–0.15% with the screen on (55–90 ms per minute), 45–55 ms per minute with it off |
+| Idle CPU | 0.08–0.18% with the screen on (50–110 ms per minute), 45–80 ms per minute with it off |
 
 **Fixed along the way:**
 
 - A false lockdown right after a restart on Android 17. Android writes the accessibility master value as 0 while services bind, and that had counted as both services switched off.
 - The accessibility allow-list was set on every check, making Android re-check every accessibility service over and over; it's now set only when it changes.
+- Diagnostics first read the whole log on the watchdog's own thread right after a restart, which held up the device-admin tripwire in 3 of 6 runs; they now run on their own thread, starting 5 minutes after the app does.
 
 Not covered: Samsung's One UI (the tests use Google's Android), Samsung's sleeping-app lists, the
 recents screen's own Pin button (the script makes the same two system calls), and reset protection on
