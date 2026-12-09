@@ -501,6 +501,9 @@ final class Gate {
         Set<String> cur = currentWatch(c, Collections.singletonList(pkg));
         Set<String> out = new LinkedHashSet<>();
         for (String cand : candidates(c, pkg)) {
+            // Running is ticked by hand: on the test emulators Android sometimes reported a
+            // blocker's service as not connected for minutes for no reason that could be found.
+            if (cand.startsWith("running ")) continue;
             if (cur.contains(cand) || cand.startsWith("not paused ")
                     || cand.startsWith("unrestricted battery ")
                     || cand.startsWith("keeps permissions if unused ")) {
@@ -1429,19 +1432,9 @@ final class Gate {
         migrate29(c);
     }
 
-    /** 2.9: an expected accessibility service that is running now is also expected to keep running. */
+    /** 2.9: nothing to change (Running is offered, unticked). */
     private static void migrate29(Context c) {
         prefs(c).edit().putInt(K_MIGRATED, 29).commit();
-        List<String> prot = protectedPackages(c);
-        if (prot.isEmpty()) return;
-        Set<String> cur = currentWatch(c, prot);
-        Set<String> exp = new LinkedHashSet<>(expected(c));
-        for (String e : expected(c)) {
-            if (!e.startsWith("accessibility service ")) continue;
-            String run = "running " + e.substring("accessibility service ".length());
-            if (cur.contains(run)) exp.add(run);
-        }
-        setExpectedInternal(c, exp);
     }
 
     // ---- reset protection (enterprise factory reset protection) ------------------------------

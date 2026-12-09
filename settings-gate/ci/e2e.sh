@@ -106,6 +106,16 @@ eff_restrictions() {
     f { i = match($0, /[^ ]/); if (i <= ind || $0 ~ /:/) exit; print $1 }'
 }
 eff_has() { eff_restrictions | grep -qx "$1"; }
+# Unlock app installs and wait until Android has lifted the rule (the password check can be slow).
+unlock_apps_wait() {
+  local _t
+  for _t in 1 2; do
+    enter_password "$PW" unlockApps > /dev/null
+    for _ in $(seq 1 15); do eff_has no_install_apps || return 0; sleep 1; done
+    say "app installs didn't unlock; trying again"
+  done
+  return 1
+}
 installed() { sh_ pm path "$1" | grep -q package:; }
 open_app() { sh_ input keyevent KEYCODE_WAKEUP > /dev/null; sh_ am start -W -n "$PKG/.MainActivity" > /dev/null; sleep 1.5; }
 enter_password() { open_app; type_secret password "$1" || return 1; hide_ime; tap_node id "$PKG:id/$2"; }
@@ -384,12 +394,11 @@ else result admin-protect-blocker FAIL "$ST2"; fi
 home; sleep 2
 WL="$(echo "${ST:-} ${ST2:-}" | grep -o "text='[^']*'" | head -1)"
 MISS=""
-for w in "accessibility service" "running $BLOCKER_A11Y" "device admin" "display over other apps" "usage access" "notification access" "exact alarms" "modify system settings" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
+for w in "accessibility service" "device admin" "display over other apps" "usage access" "notification access" "exact alarms" "modify system settings" "not paused" "unrestricted battery" "keeps permissions if unused" "permission $BLOCKER"; do
   [ "$SCENARIO" = upgrade ] && [ "$w" = "not paused" ] && continue   # the old version has no such item
-  [ "$SCENARIO" = upgrade ] && [ "$w" = "running $BLOCKER_A11Y" ] && continue
   echo "$WL" | grep -q "$w" || MISS="${MISS}[${w}] "
 done
-if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, running, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
+if [ -z "$MISS" ]; then result watch-list PASS "expected by default: accessibility, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions"
 else result watch-list FAIL "missing from the watched list: $MISS"; fi
 pick_ld_app
 
@@ -516,7 +525,7 @@ PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
 if [ "$(suspended_state "$BLOCKER")" = true ]; then result pause-while-locked FAIL "the blocker could be paused with app installs locked"; sh_ pm unsuspend "$BLOCKER" > /dev/null; sleep 4; in_lockdown && release_lockdown
 else result pause-while-locked PASS "Android refused to pause any app while app installs are locked ($(why_not_suspended))"; fi
 # With app installs unlocked those rules are lifted, so the expectation has to catch it.
-enter_password "$PW" unlockApps; sleep 3; home
+unlock_apps_wait; home
 sh_ logcat -c > /dev/null 2>&1
 PSO="$(sh_ pm suspend "$BLOCKER" | tail -1)"
 if [ "$(suspended_state "$BLOCKER")" != true ]; then
@@ -621,14 +630,14 @@ F="$(focus)"
 if installed "$SIDELOAD"; then result sideload-from-ui FAIL "installed"; else result sideload-from-ui PASS "not installed ($F)"; fi
 home; back; home
 
-enter_password "$PW" unlockApps; sleep 3
+unlock_apps_wait
 OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
 if installed "$SIDELOAD"; then result install-while-apps-unlocked PASS "installed after unlocking app installs"; else result install-while-apps-unlocked FAIL "$OUTI"; fi
 open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 sh_ am start -a android.intent.action.DELETE -d "package:$SIDELOAD" > /dev/null; sleep 2.5
 tap_node any '(ok|uninstall)' --clickable > /dev/null; sleep 4; home
 if installed "$SIDELOAD"; then result uninstall-while-locked PASS "uninstall refused while locked"; else result uninstall-while-locked FAIL "uninstalled while locked"; fi
-enter_password "$PW" unlockApps; sleep 3
+unlock_apps_wait
 OUTU="$(sh_ pm uninstall "$SIDELOAD")"
 if installed "$SIDELOAD"; then result uninstall-while-apps-unlocked FAIL "$OUTU"; else result uninstall-while-apps-unlocked PASS "$OUTU"; fi
 
@@ -666,12 +675,12 @@ open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
 # Archiving removes an app's code but keeps its icon and data. Android only archives an app whose
 # installer can restore it, so each test app is made the other's installer.
 adb push "$BLOCKER_APK" /data/local/tmp/blocker.apk > /dev/null; sh_ chmod 644 /data/local/tmp/blocker.apk
-enter_password "$PW" unlockApps; sleep 3
+unlock_apps_wait
 sh_ pm install /data/local/tmp/sideload.apk > /dev/null
 R1="$(sh_ pm install -t -r -i "$SIDELOAD" /data/local/tmp/blocker.apk | tail -1)"
 R2="$(sh_ pm install -r -i "$BLOCKER" /data/local/tmp/sideload.apk | tail -1)"
 sleep 4
-if in_lockdown; then result update-protected-app FAIL "updating the protected blocker started a lockdown ($R1)"; release_lockdown; enter_password "$PW" unlockApps; sleep 3
+if in_lockdown; then result update-protected-app FAIL "updating the protected blocker started a lockdown ($R1)"; release_lockdown; unlock_apps_wait
 else result update-protected-app PASS "the protected blocker updated without a lockdown ($R1)"; fi
 A2="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
 A1="$(sh_ pm archive "$SIDELOAD" | tail -1)"; sleep 3
@@ -692,7 +701,7 @@ else result archive-protected-locked PASS "refused with everything locked: $A3";
 if in_lockdown; then release_lockdown; fi
 # Put the blocker back as adb installed it (some Android versions restrict accessibility for apps
 # whose installer isn't trusted), and remove the stand-in installer.
-enter_password "$PW" unlockApps; sleep 3
+unlock_apps_wait
 sh_ pm install -t -r /data/local/tmp/blocker.apk > /dev/null; sh_ pm uninstall "$SIDELOAD" > /dev/null; sleep 10
 if in_lockdown; then result update-protected-app-2 FAIL "reinstalling the blocker started a lockdown"; release_lockdown
 else result update-protected-app-2 PASS "reinstalled the blocker again without a lockdown"; fi

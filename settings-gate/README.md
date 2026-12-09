@@ -19,8 +19,10 @@ install approvals and punishes tampering with your blocker apps:
 - **Device-admin tripwire (2.1).** Android lets no app keep another app's device admin on, so if a
   protected app's admin is switched off while Settings is locked, Settings Gate notes it on its main
   screen and restarts the phone. Changes made during a Settings unlock are accepted.
-- **Running check (2.9).** An accessibility service that's switched on but not actually running
-  (asleep, frozen, crashed) is reconnected twice, then starts the lockdown after 3 minutes.
+- **Running check (2.9, tick it per app).** An accessibility service that's switched on but no
+  longer connected to Android (stopped, killed or disabled while asleep) is reconnected twice, then
+  starts the lockdown after 3 minutes. It's offered in Admin options but not ticked by default. It reads Android's own list of connected services, so a service that stays
+  connected while doing nothing (frozen, or stuck crashing) can still count as running.
 - **Blocker status (2.9).** A screen on the main page, no password: each protected app's
   accessibility service running or not, its foreground services starting and stopping (needs usage
   access; information only, never a lockdown), and a log of what changed.
@@ -178,7 +180,7 @@ while Settings is locked, the lockdown starts (after 8 seconds).
 | Item | Offered when | Also |
 |---|---|---|
 | Accessibility service | the app has one | switched straight back on |
-| Running (2.9): the service is connected, not asleep, frozen or crashed | the app has an accessibility service | reconnected at 30 s and 100 s; the lockdown starts at 3 minutes, not 8 seconds |
+| Running (2.9, unticked by default): the service is connected to Android, not stopped or disabled | the app has an accessibility service | reconnected at 30 s and 100 s; the lockdown starts at 3 minutes, not 8 seconds |
 | Device admin | the app has one | the phone restarts first; it can't be switched back on for the app |
 | Notification access | the app has a notification listener | |
 | Display over other apps | the app asks for it | |

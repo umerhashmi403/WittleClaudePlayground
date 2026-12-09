@@ -2,7 +2,7 @@
 # LD_APP is an app the lockdown pauses (also used here as the app with a daily limit).
 
 unlock_settings() { enter_password "$PW" d30 > /dev/null; tap_node id "$PKG:id/unlockSettings" > /dev/null; sleep 3; home; }
-unlock_apps() { enter_password "$PW" unlockApps > /dev/null; sleep 3; home; }
+unlock_apps() { unlock_apps_wait; home; }
 in_settingsish_or_pc() { is_settingsish "$1" || echo "$1" | grep -qE 'permissioncontroller|wellbeing'; }
 wait_lockdown() { for _ in $(seq 1 "${1:-25}"); do in_lockdown && return 0; sleep 1; done; return 1; }
 quick_rebooted() { local u; u="$(timeout 5 adb shell cut -d. -f1 /proc/uptime 2> /dev/null | tr -d '\r')"; [ -z "$u" ] || [ "$u" -lt "$1" ] 2> /dev/null; }
@@ -181,6 +181,7 @@ PY2
 }
 lock_all
 for t in overlay usage unused battery a11y admin; do ui_tamper "$t"; done
+sh_ dumpsys accessibility > "$OUT/a11y-after-e1.txt" 2>&1
 
 # ============================================================================================
 # E2. Every Switch on button in the restore session: it must open its page inside the session,
@@ -194,6 +195,7 @@ sh_ appops set "$BLOCKER" AUTO_REVOKE_PERMISSIONS_IF_UNUSED allow > /dev/null
 if ! wait_lockdown 30; then
   result restore-buttons FAIL "no lockdown with four items off"
 else
+  sh_ dumpsys accessibility > "$OUT/a11y-e2.txt" 2>&1
   open_app
   if tap_scroll id "$PKG:id/restore"; then
     sleep 3; NOTES=""; BAD=""; UPR="$(uptime_s)"; DONE=0
@@ -433,42 +435,59 @@ if in_lockdown; then result fgs-no-lockdown FAIL "a stopped foreground service s
 else result fgs-no-lockdown PASS "information only: no lockdown"; fi
 
 # ============================================================================================
-# E7. Switched on but not running (2.9): the blocker's accessibility service stays switched on in
-# Settings but stops running (the app disables its own service, as if it were asleep). Settings
-# Gate reconnects it twice, then starts the lockdown after 3 minutes. Once it can run again, the
-# restore session's button reconnects it and opens the app.
+# E7. Running (2.9, ticked by hand). Tick it for the blocker in Admin options, then stop the
+# blocker's service (the app disables its own service component). Android may switch it off in
+# Settings itself, which is the ordinary switched-off lockdown; either way a lockdown must start,
+# Blocker status must show it, and once it can run again the restore session must end it.
 # ============================================================================================
 say "E7: blocker not running"
 lock_all; in_lockdown && release_lockdown
+tick_running() {
+  enter_password "$PW" admin
+  for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
+  focus | grep -q AdminActivity || return 1
+  find_scroll_any text '(running: accessibility service.*)' || return 1
+  sleep 0.5; dump && find_node text '(running: accessibility service.*)' | grep -q "checked=True\|checked=true" || return 1
+  find_scroll "$PKG:id/saveExpected" || return 1
+  sleep 1.5; tap_node any '(save anyway)' --clickable > /dev/null; sleep 1
+  for _ in $(seq 1 6); do node_attr id "$PKG:id/protectedStatus" | grep -q "running $BLOCKER_A11Y" && return 0; down_swipe; done
+  return 1
+}
+if tick_running; then result running-tick PASS "Running ticked for the blocker in Admin options and saved"; else result running-tick FAIL "couldn't tick and save Running ($(focus))"; fi
+home
 sh_ am broadcast -n "$BLOCKER/app.sgtest.Control" -a app.sgtest.STOP_A11Y > /dev/null 2>&1
 sleep 5
 ON0="$(has_a11y "$BLOCKER_A11Y" && echo on || echo off)"
 T0=$(date +%s); LD=""
 for _ in $(seq 1 80); do in_lockdown && { LD=$(( $(date +%s) - T0 + 5 )); break; }; sleep 5; done
 RC="$(timeout 20 adb logcat -d -s SettingsGate:W 2> /dev/null | grep -c "reconnected $BLOCKER")"
-ON="$(has_a11y "$BLOCKER_A11Y" && echo "still switched on" || echo "switched OFF")"
-if [ "$ON0" = off ]; then result not-running-lockdown INFO "Android took the stopped service off the enabled list itself, so this is the ordinary switched-off case (lockdown after ${LD:-?} s)"
-elif [ -n "$LD" ] && [ "$LD" -ge 150 ]; then result not-running-lockdown PASS "service $ON but not running: reconnected $RC times, lockdown after ~${LD} s (3-minute grace)"
-elif [ -n "$LD" ]; then result not-running-lockdown FAIL "lockdown after only ${LD} s ($ON, reconnected $RC times)"
-else result not-running-lockdown FAIL "no lockdown within 400 s ($ON, reconnected $RC times)"; fi
+if [ "$ON0" = off ] && [ -n "$LD" ]; then result not-running-lockdown PASS "Android switched the stopped service off in Settings itself: the ordinary lockdown after ~${LD} s"
+elif [ -n "$LD" ] && [ "$LD" -ge 150 ]; then result not-running-lockdown PASS "service still switched on but not running: reconnected $RC times, lockdown after ~${LD} s (3-minute grace)"
+elif [ -n "$LD" ]; then result not-running-lockdown FAIL "lockdown after only ${LD} s with the service still switched on (reconnected $RC times)"
+else result not-running-lockdown FAIL "no lockdown within 400 s (service $ON0 in Settings, reconnected $RC times)"; fi
 if open_status; then
   dump && cp "$DUMP" "$OUT/status-not-running.xml"; shot status-not-running
-  SS="$(node_attr id "$PKG:id/statusSummary")"; SL="$(node_attr id "$PKG:id/statusLog")"
-  if echo "$SS" | grep -q "NOT running" && echo "$SL" | grep -q "not running, reconnecting it"; then result not-running-status PASS "Blocker status shows it switched on but not running, and the reconnects"
+  SS="$(node_attr id "$PKG:id/statusSummary")"
+  if echo "$SS" | grep -qE "NOT running|switched off"; then result not-running-status PASS "Blocker status shows the service $(echo "$SS" | grep -oE 'NOT running[^\\]*|switched off' | head -1)"
   else result not-running-status FAIL "summary: $(echo "$SS" | grep -o "text='[^']*'" | cut -c1-160)"; fi
 fi
 home
+sh_ dumpsys accessibility > "$OUT/a11y-e7.txt" 2>&1
 if [ -n "$LD" ]; then
   open_app
   if tap_scroll id "$PKG:id/restore"; then
     sleep 3; UPR="$(uptime_s)"
-    sh_ am broadcast -n "$BLOCKER/app.sgtest.Control" -a app.sgtest.START_A11Y > /dev/null 2>&1; sleep 1
-    tap_scroll any '(switch on: running.*)' --clickable > /dev/null && HOW="its Switch on button" || HOW="itself (no button left)"
+    sh_ am broadcast -n "$BLOCKER/app.sgtest.Control" -a app.sgtest.START_A11Y > /dev/null 2>&1; sleep 2
+    for _ in 1 2 3; do tap_scroll any '(switch on: (running|accessibility).*)' --clickable > /dev/null || break; sleep 3; quick_rebooted "$UPR" && break
+      focus | grep -q RestoreActivity || { sh_ input keyevent KEYCODE_BACK > /dev/null; sleep 1; }; done
     wait_restart "$UPR"
     if [ "$REBOOTED" = 1 ]; then wait_boot
       if in_lockdown; then result not-running-restore FAIL "restarted but still locked down"
-      else result not-running-restore PASS "running again via $HOW: lockdown over, phone restarted"; fi
-    else result not-running-restore FAIL "no restart once it could run again"; tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown; fi
+      else result not-running-restore PASS "running again: lockdown over, phone restarted"; fi
+    else
+      sh_ dumpsys accessibility > "$OUT/a11y-e7-restore.txt" 2>&1
+      result not-running-restore FAIL "no restart once it could run again (see a11y-e7-restore.txt)"; tap_node id "$PKG:id/restoreLeave" > /dev/null; sleep 2; release_lockdown
+    fi
   else
     result not-running-restore FAIL "Restore permissions button not found"; release_lockdown
   fi

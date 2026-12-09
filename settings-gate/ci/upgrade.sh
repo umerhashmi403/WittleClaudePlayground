@@ -11,7 +11,7 @@ for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
 find_scroll "$PKG:id/savePackages" > /dev/null; sleep 1.5; home
 guard_attempt upgrade-before-settings -a android.settings.SETTINGS
 
-enter_password "$PW" unlockApps > /dev/null; sleep 3; home
+unlock_apps_wait; home
 UPO="$(adb install -r "$SG_APK" 2>&1 | tail -1)"
 NEWV="$(sh_ dumpsys package "$PKG" | grep -m1 -oE 'versionName=[^ ]+' | cut -d= -f2)"
 if echo "$UPO" | grep -q Success && [ "$NEWV" != "$OLDV" ]; then result upgrade-install PASS "$OLDV -> $NEWV installed over it"
@@ -36,8 +36,6 @@ if focus | grep -q AdminActivity; then
   ST="$(node_attr id "$PKG:id/protectedStatus" | tr '\n' ' ')"
   if echo "$ST" | grep -q "not paused $BLOCKER"; then result upgrade-not-paused-added PASS "the protected blocker is now expected not paused"
   else result upgrade-not-paused-added FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
-  if echo "$ST" | grep -q "running $BLOCKER_A11Y"; then result upgrade-running-added PASS "the blocker's running accessibility service is now expected to keep running"
-  else result upgrade-running-added FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
   if echo "$ST" | grep -q "accessibility service" && echo "$ST" | grep -q "unrestricted battery"; then result upgrade-expectations-kept PASS "earlier expectations kept"
   else result upgrade-expectations-kept FAIL "$(echo "$ST" | grep -o "text='[^']*'" | cut -c1-200)"; fi
   for _ in $(seq 1 10); do node_attr id "$PKG:id/packages" > /dev/null && break; up_swipe; done
