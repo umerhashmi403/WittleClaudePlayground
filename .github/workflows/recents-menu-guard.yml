@@ -22,6 +22,16 @@ jobs:
       run:
         working-directory: recents-menu-guard
     steps:
+      - name: Mark the run as started on the rmg-ci-status branch
+        working-directory: .
+        run: |
+          mkdir status && cd status
+          git init -q && git checkout -q -b rmg-ci-status
+          git config user.name "recents-menu-guard CI"
+          git config user.email "ci@users.noreply.github.com"
+          echo "run ${{ github.run_number }} started for ${{ github.sha }}" > STATUS.txt
+          git add STATUS.txt && git commit -q -m "run ${{ github.run_number }} started"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" rmg-ci-status
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
