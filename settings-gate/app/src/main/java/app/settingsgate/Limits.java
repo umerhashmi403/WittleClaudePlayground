@@ -50,6 +50,10 @@ final class Limits {
     private static long lastSample;
     private static long lastSave;
     private static volatile Set<String> blockedNow = Collections.emptySet();
+    /** Apps Android refused to pause since the app started; the watchdog closes those instead. */
+    private static final Set<String> refused = new java.util.HashSet<>();
+    private static long lastVerified;
+    private static final long VERIFY_EVERY_MS = 60_000;
 
     private Limits() {}
 
@@ -265,11 +269,27 @@ final class Limits {
         Set<String> newlyBlocked = new LinkedHashSet<>();
         synchronized (Gate.class) { // suspension bookkeeping is shared with the lockdown
             Set<String> ours = Gate.getSet(c, K_SUSPENDED);
-            if (!ours.equals(want)) {
-                DevicePolicyManager dpm = Gate.dpm(c);
-                ComponentName admin = Gate.admin(c);
+            DevicePolicyManager dpm = Gate.dpm(c);
+            ComponentName admin = Gate.admin(c);
+            // Android keeps a new pause in memory for several seconds before writing it down, so a
+            // forced restart straight after one can lose it. Check after each start of the app,
+            // and every minute, that the apps out of time are still paused.
+            Set<String> lost = new LinkedHashSet<>();
+            long now = SystemClock.elapsedRealtime();
+            if (!want.isEmpty() && (lastVerified == 0 || now - lastVerified >= VERIFY_EVERY_MS)) {
+                lastVerified = now;
+                for (String p : want) {
+                    if (!ours.contains(p) || refused.contains(p)) continue;
+                    try {
+                        if (!dpm.isPackageSuspended(admin, p)) lost.add(p);
+                    } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                    }
+                }
+            }
+            if (!ours.equals(want) || !lost.isEmpty()) {
                 Set<String> add = new LinkedHashSet<>(want);
                 add.removeAll(ours);
+                add.addAll(lost);
                 Set<String> drop = new LinkedHashSet<>(ours);
                 drop.removeAll(want);
                 drop.removeAll(Gate.heldByOthers(c, K_SUSPENDED));
@@ -277,6 +297,7 @@ final class Limits {
                     try {
                         String[] failed = dpm.setPackagesSuspended(admin, add.toArray(new String[0]), true);
                         if (failed != null && failed.length > 0) {
+                            Collections.addAll(refused, failed);
                             Log.w(Gate.TAG, "daily limits: Android won't pause "
                                     + String.join(", ", failed) + "; the watchdog closes them instead");
                         }
@@ -284,6 +305,11 @@ final class Limits {
                         Log.w(Gate.TAG, "daily limits: pause failed", e);
                     }
                     newlyBlocked.addAll(add);
+                    newlyBlocked.removeAll(lost); // already told
+                    if (!lost.isEmpty()) {
+                        Log.w(Gate.TAG, "daily limits: Android no longer had " + lost
+                                + " paused (a restart?); paused again");
+                    }
                 }
                 if (!drop.isEmpty()) {
                     try {

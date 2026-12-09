@@ -833,7 +833,8 @@ if sh_ dumpsys device_policy | grep -q 'BlockerAdmin'; then
     shot tripwire-main
     if echo "$D" | grep -q "Device admin switched off"; then result admin-tripwire-logged PASS "$(echo "$D" | grep -o 'Device admin switched off[^\]*' | head -1 | cut -c1-140)"
     else result admin-tripwire-logged FAIL "main screen: $(echo "$D" | cut -c1-160)"; fi
-    if in_lockdown; then result admin-tripwire-lockdown PASS "lockdown on after the restart"; else result admin-tripwire-lockdown FAIL "no lockdown after the restart"; fi
+    # The admin being off is a watched item: the watchdog confirms it for 8 s after it connects.
+    if wait_lockdown 40; then result admin-tripwire-lockdown PASS "lockdown on after the restart"; else result admin-tripwire-lockdown FAIL "no lockdown within 40 s of the restart"; fi
     sh_ dpm set-active-admin --user 0 "$BLOCKER/app.sgtest.BlockerAdmin" > /dev/null; sleep 4
     release_lockdown
     if in_lockdown; then result admin-tripwire-release FAIL "still locked down"; else result admin-tripwire-release PASS "admin back on; released"; fi

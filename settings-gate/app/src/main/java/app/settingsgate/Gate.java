@@ -1278,14 +1278,15 @@ final class Gate {
         synchronized (Gate.class) {
             Set<String> ours = getSet(c, K_LOCKDOWN_SUSPENDED);
             if (on) {
+                // Every target each time, not only new ones: Android keeps a new pause in memory
+                // for several seconds before writing it down, so a forced restart straight after
+                // the lockdown starts can lose it. Pausing an app that's already paused changes nothing.
                 Set<String> want = lockdownTargets(c);
-                Set<String> fresh = new LinkedHashSet<>(want);
-                fresh.removeAll(ours);
-                if (!fresh.isEmpty()) {
-                    String[] failed = dpm.setPackagesSuspended(admin, fresh.toArray(new String[0]), true);
+                if (!want.isEmpty()) {
+                    String[] failed = dpm.setPackagesSuspended(admin, want.toArray(new String[0]), true);
                     Set<String> f = new LinkedHashSet<>();
                     if (failed != null) Collections.addAll(f, failed);
-                    for (String p : fresh) if (!f.contains(p)) ours.add(p);
+                    for (String p : want) if (!f.contains(p)) ours.add(p);
                 }
             } else if (!ours.isEmpty()) {
                 Set<String> release = new LinkedHashSet<>(ours);

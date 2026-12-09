@@ -453,7 +453,9 @@ wait_paused() { # pkg max-seconds -> seconds until paused (0 = not within the ti
   done
   echo 0
 }
-task_line() { sh_ dumpsys activity activities | grep -E 'Task\{[0-9a-f]+ #[0-9]+ ' | grep -E "A=[0-9]+:$1[ }]" | head -1; }
+task_line() { # pkg -> the line of the task its activity is in (the last task line before it)
+  sh_ dumpsys activity activities | awk -v p=" $1/" '/Task\{[0-9a-f]+ #[0-9]+ /{t=$0} index($0, "ActivityRecord{") && index($0, p) && t != "" {print t; exit}'
+}
 task_id() { task_line "$1" | grep -oE '#[0-9]+' | head -1 | tr -d '#'; }
 shown_in() { task_line "$1" | grep 'visible=true' | grep -qE "mode=($2)"; }   # pkg windowing-mode
 SPLIT_HOW=""
@@ -572,6 +574,27 @@ else
     else result limits-several-apps FAIL "B after ${PB} s, C after ${PC} s (0 = not within 110 s): $PL"; fi
   fi
 fi
+
+# ============================================================================================
+# E4c. A forced restart straight after a lockdown starts (2.9.1). Android keeps a new pause in
+# memory for several seconds before writing it down, so after the restart the lockdown must pause
+# everything again instead of trusting its own list.
+# ============================================================================================
+say "E4c: restart straight after a lockdown"
+in_lockdown && release_lockdown
+sh_ dumpsys deviceidle whitelist -"$BLOCKER" > /dev/null
+if wait_lockdown 25; then
+  adb reboot; wait_boot
+  if wait_lockdown 45; then result lockdown-after-forced-restart PASS "restarted within a second of the lockdown starting; everything was paused again after the restart"
+  else result lockdown-after-forced-restart FAIL "the lockdown's pauses were gone after the restart ($LD_APP paused=$(suspended_state "$LD_APP"))"; fi
+else
+  result lockdown-after-forced-restart FAIL "no lockdown within 25 s of taking the blocker off the battery exemptions"
+fi
+sh_ dumpsys deviceidle whitelist +"$BLOCKER" > /dev/null; sleep 4
+release_lockdown
+in_lockdown && { sleep 5; release_lockdown; }
+if in_lockdown; then result lockdown-after-forced-restart-release FAIL "still locked down after restoring and releasing"
+else result lockdown-after-forced-restart-release PASS "restored, then released with the password"; fi
 
 # ============================================================================================
 # E6. Foreground-service log (2.9, information only): the blocker's foreground service starts and
@@ -754,6 +777,7 @@ if installed "$LIMA"; then
       elif [ "$PP" -gt 0 ]; then result limits-popup FAIL "paused only ${PP} s after it opened"
       else result limits-popup FAIL "not paused within 150 s in a pop-up window ($TL)"; fi
     else
+      shot limits-popup-not-floating; sh_ dumpsys activity activities > "$OUT/limits-popup-activities.txt"
       result limits-popup INFO "couldn't open a pop-up window on this image: $(task_line "$LIM_APP" | cut -c1-160)"; home
     fi
   fi
