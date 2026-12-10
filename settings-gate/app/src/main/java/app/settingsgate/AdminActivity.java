@@ -9,6 +9,7 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Build;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -100,7 +101,7 @@ public class AdminActivity extends Activity {
                     .show();
         });
 
-        // Guarded apps
+        // Paused while Settings is locked
         EditText guarded = findViewById(R.id.packages);
         guarded.setText(String.join("\n", Gate.guardedPackages(this)));
         findViewById(R.id.savePackages).setOnClickListener(v -> {
@@ -118,7 +119,9 @@ public class AdminActivity extends Activity {
         // Protections
         LinearLayout opts = findViewById(R.id.options);
         addOption(opts, Gate.OPT_GUARD,
-                "Settings guard: close Settings and Settings search while locked");
+                "Watchdog: keep Settings Gate's accessibility service on (it checks protected apps, "
+                + "switches their accessibility services back on and runs daily limits); switching "
+                + "it off while Settings is locked starts the lockdown");
         addOption(opts, Gate.OPT_PIN_REBOOT,
                 "Restart the phone if anything is pinned while Settings is locked");
         addOption(opts, Gate.OPT_PERMIT_A11Y,
@@ -132,6 +135,13 @@ public class AdminActivity extends Activity {
         addRules(findViewById(R.id.hardening), Gate.HARDENING);
         addRules(findViewById(R.id.appRules), Gate.APP_RULES);
         addRules(findViewById(R.id.settingsRules), Gate.SETTINGS_RULES);
+
+        // Daily limits with the password: raising and removing limits too.
+        findViewById(R.id.adminLimits).setOnClickListener(v -> {
+            Gate.markAdminAuthorized();
+            startActivity(new Intent(this, LimitsActivity.class)
+                    .putExtra(LimitsActivity.EXTRA_ADMIN, true));
+        });
 
         // Reset protection
         EditText frp = findViewById(R.id.frpAccounts);
@@ -212,7 +222,7 @@ public class AdminActivity extends Activity {
         // Remove device owner
         findViewById(R.id.release).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Remove device owner?")
-                .setMessage("Everything will be unlocked, every rule cleared, the guard switched "
+                .setMessage("Everything will be unlocked, every rule cleared, the watchdog switched "
                         + "off and the password deleted. Locking again later means repeating the "
                         + "adb setup, which needs all accounts removed.")
                 .setNegativeButton("Cancel", null)
@@ -268,11 +278,30 @@ public class AdminActivity extends Activity {
     }
 
     private void saveProtected(EditText prot, List<String> list, boolean onlyMet) {
+        List<String> before = Gate.protectedPackages(this);
         Gate.setProtectedPackages(this, list, onlyMet);
         prot.setText(String.join("\n", list));
         showProtectedStatus();
         buildExpected();
-        toast("Saved.");
+        // 2.9.2: protecting an app greys out its Battery page, so say which new ones aren't exempt.
+        List<String> notExempt = new ArrayList<>();
+        for (String p : list) {
+            if (!before.contains(p) && Gate.isInstalled(this, p) && !Gate.batteryExempt(this, p)) {
+                notExempt.add(Limits.label(this, p));
+            }
+        }
+        if (notExempt.isEmpty()) {
+            toast("Saved.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Not exempt from battery optimisation")
+                .setMessage(String.join(", ", notExempt) + ": Samsung's Device care can put "
+                        + (notExempt.size() == 1 ? "it" : "them") + " to sleep, and being protected greys "
+                        + "out the Battery page. To exempt one, unlock Settings, then use its Exempt button "
+                        + "in Blocker status.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void saveExpected(Set<String> chosen) {
@@ -296,6 +325,18 @@ public class AdminActivity extends Activity {
         box.removeAllViews();
         Set<String> exp = new LinkedHashSet<>(Gate.expected(this));
         Set<String> cur = Gate.currentWatch(this);
+        // Settings Gate's own battery exemption (2.9.2): ticked by itself once it's exempt.
+        TextView selfHead = new TextView(this);
+        selfHead.setText(getPackageName() + " (Settings Gate)");
+        selfHead.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        selfHead.setPadding(0, 16, 0, 4);
+        box.addView(selfHead);
+        String selfItem = "unrestricted battery " + getPackageName();
+        CheckBox selfCb = new CheckBox(this);
+        selfCb.setTag(selfItem);
+        selfCb.setText(Gate.itemLabel(selfItem) + (cur.contains(selfItem) ? "  (on now)" : "  (OFF now)"));
+        selfCb.setChecked(exp.contains(selfItem));
+        box.addView(selfCb);
         for (String p : Gate.protectedPackages(this)) {
             if (!Gate.isInstalled(this, p)) continue;
             TextView head = new TextView(this);

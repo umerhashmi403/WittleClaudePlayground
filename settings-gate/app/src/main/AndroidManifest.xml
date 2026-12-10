@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Blocker status's button that asks Android to exempt Settings Gate from battery optimisation. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Self-granted as device owner: end calls during a lockdown and before a forced restart
          (Android refuses a device-owner restart while a call is going on). -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
@@ -24,6 +26,11 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- Usage access, granted by hand (Settings or adb): the Blocker status screen's log of
+         protected apps' foreground services. Optional. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:allowBackup="false"
@@ -45,6 +52,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".StatusActivity"
+            android:exported="false" />
+
+        <receiver
+            android:name=".DiagReceiver"
+            android:exported="false" />
+
         <!-- Lockdown recovery without the password: runs pinned (device-owner lock task) with
              only Settings and the protected apps reachable. -->
         <activity
@@ -61,6 +76,12 @@
                 <action android:name="android.intent.action.PHONE_STATE" />
             </intent-filter>
         </receiver>
+
+        <!-- Daily limits: anyone can make them stricter; Admin options opens it for any change. -->
+        <activity
+            android:name=".LimitsActivity"
+            android:exported="false"
+            android:label="Daily limits" />
 
         <activity
             android:name=".SetupActivity"

@@ -2,4 +2,13 @@
 <resources>
     <item name="restoreStatus" type="id" />
     <item name="restoreLeave" type="id" />
+    <item name="limitsMode" type="id" />
+    <item name="limitsSave" type="id" />
+    <item name="statusSummary" type="id" />
+    <item name="statusLog" type="id" />
+    <item name="statusUsage" type="id" />
+    <item name="statusBattery" type="id" />
+    <item name="statusBatteryList" type="id" />
+    <item name="statusDiagSave" type="id" />
+    <item name="statusDiagMode" type="id" />
 </resources>

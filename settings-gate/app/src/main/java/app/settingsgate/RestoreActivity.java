@@ -59,7 +59,7 @@ public class RestoreActivity extends Activity {
         root.addView(title);
 
         TextView help = new TextView(this);
-        help.setText("Switch each item below back on. Only Settings and your protected apps can be "
+        help.setText("Switch each item below back on. Only Settings, your protected apps and Digital Wellbeing can be "
                 + "opened until you're done. The moment everything is back on, the lockdown ends "
                 + "and the phone restarts.");
         help.setPadding(0, pad / 2, 0, pad / 2);
@@ -128,7 +128,15 @@ public class RestoreActivity extends Activity {
             Button b = new Button(this);
             b.setText("Switch on: " + Gate.itemLabel(item) + " (" + Gate.itemPackage(item) + ")");
             b.setAllCaps(false);
-            b.setOnClickListener(v -> open(intentFor(this, item)));
+            b.setOnClickListener(v -> {
+                if (item.startsWith("running ")) {
+                    // Wake it: reconnect the service, then open the app itself.
+                    ComponentName cn = ComponentName.unflattenFromString(
+                            item.substring(item.lastIndexOf(' ') + 1));
+                    if (cn != null) Gate.rebindAccessibility(this, cn);
+                }
+                open(intentFor(this, item));
+            });
             list.addView(b);
         }
     }
@@ -164,6 +172,13 @@ public class RestoreActivity extends Activity {
 
     /** Where an item is switched back on; a paused app is unpaused in Digital Wellbeing. */
     static Intent intentFor(Context c, String item) {
+        if (item.startsWith("running ")) {
+            // Opening the app wakes it; its battery settings are on its App info page.
+            Intent i = c.getPackageManager().getLaunchIntentForPackage(Gate.itemPackage(item));
+            if (i != null) return i;
+            return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + Gate.itemPackage(item)));
+        }
         if (item.startsWith("not paused ")) {
             for (String w : Gate.WELLBEING) {
                 Intent i = c.getPackageManager().getLaunchIntentForPackage(w);
@@ -209,6 +224,10 @@ public class RestoreActivity extends Activity {
             return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + last));
         }
         if (item.startsWith("unrestricted battery ")) {
+            if (last.equals("app.settingsgate")) {
+                // Settings Gate's own: Android's prompt asks to exempt it again.
+                return new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + last));
+            }
             return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + last));
         }
         if (item.startsWith("permission ")) {

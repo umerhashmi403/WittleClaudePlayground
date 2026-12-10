@@ -14,7 +14,7 @@ public class AdminReceiver extends DeviceAdminReceiver {
 
     /**
      * Android tells the device owner whenever anything is pinned (screen pinning) or enters
-     * lock task mode. Pinning beats accessibility-based guards, so while Settings is locked
+     * lock task mode. Pinning beats accessibility-based blockers, so while Settings is locked
      * the phone restarts, which always ends pinning.
      */
     @Override

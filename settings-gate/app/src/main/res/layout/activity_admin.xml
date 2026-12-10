@@ -16,6 +16,13 @@
             android:text="Admin options"
             android:textAppearance="?android:attr/textAppearanceLarge" />
 
+        <Button
+            android:id="@+id/adminLimits"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Daily limits (any change)" />
+
         <!-- Protected apps -->
         <TextView
             android:layout_width="wrap_content"
@@ -75,18 +82,18 @@
             android:layout_height="wrap_content"
             android:text="Save expected permissions" />
 
-        <!-- Guarded apps -->
+        <!-- Paused while Settings is locked -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="Closed while Settings is locked"
+            android:text="Paused while Settings is locked"
             android:textAppearance="?android:attr/textAppearanceMedium" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="One package name per line. Defaults: Settings, the two Settings-search apps, Samsung's Device care and Modes and Routines, and Digital Wellbeing (Google's and Samsung's), which can pause apps. Apps that aren't installed are ignored." />
+            android:text="One package name per line, paused where Android allows it; nothing closes them. Android 15 and later refuse to pause Settings itself, so it stays usable. Defaults: Settings, the two Settings-search apps, Samsung's Device care and Modes and Routines, and Digital Wellbeing (Google's and Samsung's), which can pause apps. Apps that aren't installed are ignored." />
 
         <EditText
             android:id="@+id/packages"
@@ -241,7 +248,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Unlocks everything, clears every rule, switches the guard off and gives up device-owner status. After that Settings Gate can be uninstalled like any other app." />
+            android:text="Unlocks everything, clears every rule, switches the watchdog off and gives up device-owner status. After that Settings Gate can be uninstalled like any other app." />
 
         <Button
             android:id="@+id/release"

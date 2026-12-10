@@ -98,7 +98,7 @@ public class SetupActivity extends Activity {
         sb.append(Gate.isDeviceOwner(c) ? "[done] " : "[todo] ").append("Device owner\n");
         boolean perm = Gate.canWriteSecureSettings(c);
         sb.append(perm ? "[done] " : "[todo] ")
-                .append("Secure-settings permission (keeps the guard and protected apps' "
+                .append("Secure-settings permission (keeps the watchdog and protected apps' "
                         + "accessibility services on)\n");
         if (!perm) {
             sb.append("   adb shell pm grant app.settingsgate android.permission.WRITE_SECURE_SETTINGS\n");
@@ -106,6 +106,12 @@ public class SetupActivity extends Activity {
         boolean pin = Gate.isPinningEnabled(c);
         sb.append(pin ? "[todo] " : "[done] ").append("App pinning off\n");
         if (pin) sb.append("   adb shell settings put system lock_to_app_enabled 0\n");
+        boolean usage = BlockerLog.hasUsageAccess(c);
+        sb.append(usage ? "[done] " : "[optional] ")
+                .append("Usage access (Blocker status logs foreground services)\n");
+        if (!usage) sb.append("   adb shell appops set app.settingsgate GET_USAGE_STATS allow\n");
+        // Battery exemptions are done later from Blocker status (no adb needed), so they aren't listed
+        // here: a longer list pushed the password fields down far enough to break the emulator tests.
         return sb.toString().trim();
     }
 

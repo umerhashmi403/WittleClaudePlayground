@@ -4,6 +4,10 @@ import android.accessibilityservice.AccessibilityService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
+import android.os.PowerManager;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.Context;
 import android.database.ContentObserver;
 import android.net.Uri;
@@ -17,18 +21,18 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
-import java.util.Set;
 
 /**
- * The Settings guard. While Settings is locked, any window from a guarded app (Settings,
- * Settings search) is closed at once: Back until it is gone, then Home. Android 15 and later
- * won't let a device owner suspend Settings, so this is the lock there.
+ * The watchdog. Every few seconds and on every window change it checks the protected apps'
+ * expected permissions and device admins (the lockdown and the tripwire act on what it finds),
+ * switches kept accessibility services straight back on, samples screen time for daily limits,
+ * and closes apps whose time is up (Back, then Home) if Android won't pause them.
  *
- * It also watches the accessibility settings and switches kept services straight back on.
+ * Since 2.8 it no longer closes Settings: blocking Settings is left to other blockers, and
+ * Settings Gate punishes tampering instead.
  */
 public class GuardService extends AccessibilityService {
     private static volatile GuardService instance;
-
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ContentObserver observer;
     private long lastKick;
@@ -38,15 +42,24 @@ public class GuardService extends AccessibilityService {
     private final Runnable adminPoll = new Runnable() {
         @Override
         public void run() {
+            // Daily limits: what's on screen now (read here, on the main thread).
+            final List<String> onScreen = appWindowPackages();
+            final boolean screenOn = isScreenOn();
             adminChecks.execute(() -> {
                 Context app = getApplicationContext();
+                Limits.sample(app, onScreen, screenOn);
+                BlockerLog.noteRunning(app);
+                BlockerLog.checkForegroundServices(app);
+                Diagnostics.tick(app);
                 if (Gate.checkRestoreComplete(app)) return;
                 Gate.expireRestoreSession(app);
+                Gate.relockIfEnded(app);
+                Gate.checkUnpaused(app);
                 Gate.checkWatch(app);
                 Gate.checkAdmins(app);
                 if (Gate.inLockdown(app)) Gate.endCalls(app);
             });
-            // A guarded screen that survived its close (a slow start can swallow the Back
+            // An out-of-time app that survived its close (a slow start can swallow the Back
             // press and then send no further event) is closed here.
             checkActiveWindow();
             // Every second while a restore session is open, so the restart follows the last
@@ -73,16 +86,28 @@ public class GuardService extends AccessibilityService {
         instance = this;
         handler.removeCallbacks(adminPoll);
         handler.postDelayed(adminPoll, 3000);
-        Log.i(Gate.TAG, "guard connected at uptime " + SystemClock.uptimeMillis() / 1000 + " s");
+        Log.i(Gate.TAG, "watchdog connected at uptime " + SystemClock.uptimeMillis() / 1000 + " s");
         Gate.enforce(this);
         checkActiveWindow();
     }
 
-    /** Asks the running guard to look at the screen now (e.g. a Settings unlock just ended). */
-    static boolean requestCheck() {
+    /**
+     * Diagnostics: closes the notification shade, then writes down every window on screen with
+     * its views. False if the watchdog isn't running.
+     */
+    static boolean captureScreen(String why) {
         GuardService s = instance;
         if (s == null) return false;
-        s.handler.post(s::checkActiveWindow);
+        s.handler.post(() -> {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                s.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
+            }
+            s.handler.postDelayed(() -> {
+                final List<AccessibilityWindowInfo> windows = s.getWindows();
+                s.adminChecks.execute(() -> Diagnostics.captureWindows(s.getApplicationContext(), windows, why));
+                Toast.makeText(s, "Screen captured for diagnostics", Toast.LENGTH_SHORT).show();
+            }, 900);
+        });
         return true;
     }
 
@@ -102,9 +127,8 @@ public class GuardService extends AccessibilityService {
         }
         CharSequence pkg = event.getPackageName();
         int type = event.getEventType();
-        // A guarded app's notifications and announcements aren't screens (Digital Wellbeing
-        // posts them); only window events count.
-        if (pkg != null && isGuarded(pkg.toString())
+        // An app's notifications and announcements aren't screens; only window events count.
+        if (pkg != null && isBlocked(pkg.toString())
                 && type != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
                 && type != AccessibilityEvent.TYPE_ANNOUNCEMENT) {
             kick(pkg.toString());
@@ -115,9 +139,33 @@ public class GuardService extends AccessibilityService {
         }
     }
 
-    private boolean isGuarded(String pkg) {
-        Set<String> g = Gate.guardedNow(this);
-        return !g.isEmpty() && g.contains(pkg);
+    /** Closed on sight: apps out of time today (Settings is never closed). */
+    private boolean isBlocked(String pkg) {
+        return Limits.isBlocked(pkg);
+    }
+
+    /** Packages with an app window on screen (split screen, pop-up view and PiP included). */
+    private List<String> appWindowPackages() {
+        List<String> out = new ArrayList<>();
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && r.getPackageName() != null) out.add(r.getPackageName().toString());
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
+
+    private boolean isScreenOn() {
+        try {
+            PowerManager pm = getSystemService(PowerManager.class);
+            KeyguardManager km = getSystemService(KeyguardManager.class);
+            return pm != null && pm.isInteractive() && (km == null || !km.isKeyguardLocked());
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private String activePackage() {
@@ -133,28 +181,28 @@ public class GuardService extends AccessibilityService {
 
     private void checkActiveWindow() {
         String p = activePackage();
-        if (p != null && isGuarded(p)) {
+        if (p != null && isBlocked(p)) {
             kick(p);
             return;
         }
-        // A guarded screen can also sit under another window, such as a system dialog.
-        String under = guardedWindowPackage();
+        // Its screen can also sit under another window, such as a system dialog.
+        String under = blockedWindowPackage();
         if (under != null) kick(under);
     }
 
-    /** True if any window on screen (split screen, pop-up view included) is a guarded app's. */
-    private boolean guardedWindowShown() {
-        return guardedWindowPackage() != null;
+    /** True if any window on screen (split screen, pop-up view included) is an out-of-time app's. */
+    private boolean blockedWindowShown() {
+        return blockedWindowPackage() != null;
     }
 
-    private String guardedWindowPackage() {
+    private String blockedWindowPackage() {
         try {
             for (AccessibilityWindowInfo w : getWindows()) {
                 // App screens only, so an app's own floating overlay can't cause a loop of Backs.
                 if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
                 AccessibilityNodeInfo r = w.getRoot();
                 if (r != null && r.getPackageName() != null
-                        && isGuarded(r.getPackageName().toString())) {
+                        && isBlocked(r.getPackageName().toString())) {
                     return r.getPackageName().toString();
                 }
             }
@@ -173,7 +221,7 @@ public class GuardService extends AccessibilityService {
     }
 
     /**
-     * Back until the guarded window is gone, then Home if any guarded window is still showing
+     * Back until the out-of-time window is gone, then Home if one is still showing
      * (pop-up or split-screen). A pinned screen can't be left, so then the phone restarts.
      */
     private void kick(String pkg) {
@@ -191,21 +239,22 @@ public class GuardService extends AccessibilityService {
             @Override
             public void run() {
                 String p = activePackage();
-                if (p != null && isGuarded(p) && tries++ < 6) {
+                if (p != null && isBlocked(p) && tries++ < 6) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                     handler.postDelayed(this, 120);
-                } else if (p == null || isGuarded(p) || guardedWindowShown()) {
+                } else if (p == null || isBlocked(p) || blockedWindowShown()) {
                     performGlobalAction(GLOBAL_ACTION_HOME);
                 }
             }
         }, 120);
         if (now - lastToast > 4000) {
             lastToast = now;
-            Toast.makeText(this, R.string.support_message, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Limits.label(this, pkg) + ": time's up for today",
+                    Toast.LENGTH_SHORT).show();
         }
         // Look again shortly: a screen that was still starting may only appear after the Back.
         for (long d : RECHECK_MS) handler.postDelayed(recheck, d);
-        Log.i(Gate.TAG, "guard closed a locked window");
+        Log.i(Gate.TAG, "watchdog closed an out-of-time app");
     }
 
     private static final long[] RECHECK_MS = {700, 1500, 3000, 6000};
