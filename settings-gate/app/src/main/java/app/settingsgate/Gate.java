@@ -625,6 +625,40 @@ final class Gate {
     }
 
     /** Ends every open window now. */
+    /**
+     * What relocking Settings now would start the lockdown for: everything expected that's off,
+     * as "App (item)". A service that isn't running is left out: it's reconnected first, and only
+     * counts after minutes. Empty when the lockdown is switched off.
+     */
+    static List<String> relockWarnings(Context c) {
+        List<String> out = new ArrayList<>();
+        if (!isDeviceOwner(c) || !hasPassword(c) || !isOptOn(c, OPT_LOCKDOWN)) return out;
+        for (String i : unmetExpectations(c)) {
+            if (i.startsWith("running ")) continue;
+            out.add(Limits.label(c, itemPackage(i)) + " (" + itemLabel(i).replaceFirst(" \\(.*\\)$", "") + ")");
+        }
+        return out;
+    }
+
+    private static volatile String shownWarnings;
+
+    /**
+     * The watchdog's check, every 3 seconds during a Settings unlock: the countdown notification
+     * names what's expected but off, since relocking with it off starts the lockdown.
+     */
+    static void refreshUnlockWarnings(Context c) {
+        if (!isUnlocked(c, Scope.SETTINGS)) {
+            shownWarnings = null;
+            return;
+        }
+        List<String> warn = relockWarnings(c);
+        String key = String.join("\n", warn);
+        if (key.equals(shownWarnings)) return;
+        shownWarnings = key;
+        Notifier.showUnlocked(c, unlockedUntilWall(c, Scope.SETTINGS),
+                isUnlocked(c, Scope.APPS) ? unlockedUntilWall(c, Scope.APPS) : 0, warn);
+    }
+
     static synchronized void lockNow(Context c) {
         SharedPreferences.Editor e = prefs(c).edit();
         for (Scope s : Scope.values()) {
@@ -1616,8 +1650,10 @@ final class Gate {
         step("timers", () -> {
             scheduleRelock(c);
             if (settingsOpen || appsOpen) {
+                List<String> warn = settingsOpen ? relockWarnings(c) : new ArrayList<>();
+                shownWarnings = settingsOpen ? String.join("\n", warn) : null;
                 Notifier.showUnlocked(c, settingsOpen ? unlockedUntilWall(c, Scope.SETTINGS) : 0,
-                        appsOpen ? unlockedUntilWall(c, Scope.APPS) : 0);
+                        appsOpen ? unlockedUntilWall(c, Scope.APPS) : 0, warn);
             } else {
                 Notifier.cancel(c);
             }

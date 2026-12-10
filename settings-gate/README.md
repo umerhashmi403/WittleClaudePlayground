@@ -1,4 +1,4 @@
-# Settings Gate 2.9.2
+# Settings Gate 2.9.3
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy S24 FE, SM-S721U1). It replaces Family Link's
 install approvals and punishes tampering with your blocker apps:
@@ -13,7 +13,9 @@ install approvals and punishes tampering with your blocker apps:
   every screen change, runs daily limits, and switches its own and your blockers' accessibility
   services straight back on if anyone turns them off. It starts during early boot, before the phone
   is unlocked. 2.9.2: when an unlock ends it re-applies the rules itself, without waiting for the
-  relock alarm (Samsung can hold back a sleeping app's alarms).
+  relock alarm (Samsung can hold back a sleeping app's alarms). 2.9.3: during a Settings unlock the
+  countdown notification names anything expected that's off, since relocking then starts the
+  lockdown, and *Lock now* asks first.
 - **Restart on pinning.** If anything is pinned while Settings is locked, or something is still pinned
   when an unlock ends, the phone restarts. Pinning Settings is the usual way to beat
   accessibility-based blockers like StayFocused and AppLock. Pinning is also switched off at setup.
@@ -198,7 +200,10 @@ Common errors:
 - **Settings:** works while locked. To switch off something a protected app is expected to keep, or
   to change the date, time or default apps, open Settings Gate, enter the password, pick 5/15/30/60
   minutes and tap *Unlock Settings*. Anything expected that's still off when Settings relocks starts
-  the lockdown; to stop expecting it, untick it in Admin options.
+  the lockdown; to stop expecting it, untick it in Admin options. Since 2.9.3 the countdown
+  notification names what's off ("Relocking will start the lockdown: …"), and *Lock now*, in the app
+  or the notification, lists it and asks before locking. A box ticked in Admin options before its
+  switch is on (a battery exemption, say) shows up there too.
 - **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
   uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
   and then.
@@ -393,7 +398,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.9.2) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.9.3) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 

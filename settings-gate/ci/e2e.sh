@@ -169,7 +169,10 @@ find_scroll() { # id -> taps it, scrolling the top half
   for _ in $(seq 1 8); do down_swipe; tap_node id "$1" && return 0; done
   return 1
 }
-lock_all() { open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home; }
+lock_all() { # Lock now; since 2.9.3 it asks first when something expected is off: lock anyway
+  open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 2
+  tap_node any '(lock anyway)' > /dev/null && sleep 1; sleep 1; home
+}
 
 # settings_stays <name> <am start args>: since 2.8 nothing closes Settings; it must open and stay open.
 settings_stays() {
@@ -559,7 +562,7 @@ else
   if in_lockdown; then result expect-not-paused-release FAIL "still locked down after unpausing and releasing"
   else result expect-not-paused-release PASS "unpaused, then released with the password"; fi
 fi
-open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+lock_all
 
 # Overlay permission revoked (as if someone won the race on that toggle) while a call is going on.
 call_state() { sh_ dumpsys telephony.registry | grep -m1 -oE 'mCallState=[0-9]' | cut -d= -f2; }
@@ -648,7 +651,7 @@ home; back; home
 unlock_apps_wait
 OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
 if installed "$SIDELOAD"; then result install-while-apps-unlocked PASS "installed after unlocking app installs"; else result install-while-apps-unlocked FAIL "$OUTI"; fi
-open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+lock_all
 sh_ am start -a android.intent.action.DELETE -d "package:$SIDELOAD" > /dev/null; sleep 2.5
 tap_node any '(ok|uninstall)' --clickable > /dev/null; sleep 4; home
 if installed "$SIDELOAD"; then result uninstall-while-locked PASS "uninstall refused while locked"; else result uninstall-while-locked FAIL "uninstalled while locked"; fi
@@ -684,7 +687,7 @@ if set_rule '(no installing or updating apps.*)' off && set_rule '(no sideloadin
 else
   result rules-switched-off-sideload FAIL "couldn't find or flip the install switches in Admin options"
 fi
-open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+lock_all
 
 # ---- 4b. archiving (Android 15+) ---------------------------------------------------------------
 # Archiving removes an app's code but keeps its icon and data. Android only archives an app whose
@@ -708,7 +711,7 @@ elif echo "$A2" | grep -qi installer; then result archive-protected INFO "not ar
 elif [ "$CTRL" = 1 ]; then result archive-protected PASS "refused while uninstalls were unlocked: $A2"
 else result archive-protected INFO "not archived ($A2)"; fi
 sh_ pm install -r -i "$BLOCKER" /data/local/tmp/sideload.apk > /dev/null   # the blocker's installer again
-open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+lock_all
 A3="$(sh_ pm archive "$BLOCKER" | tail -1)"; sleep 3
 if ! installed "$BLOCKER"; then result archive-protected-locked FAIL "archived with everything locked: $A3"
 elif echo "$A3" | grep -qi installer; then result archive-protected-locked INFO "not archived, but for an installer reason: $A3"
@@ -720,7 +723,7 @@ unlock_apps_wait
 sh_ pm install -t -r /data/local/tmp/blocker.apk > /dev/null; sh_ pm uninstall "$SIDELOAD" > /dev/null; sleep 10
 if in_lockdown; then result update-protected-app-2 FAIL "reinstalling the blocker started a lockdown"; release_lockdown
 else result update-protected-app-2 PASS "reinstalled the blocker again without a lockdown"; fi
-open_app; tap_node id "$PKG:id/lockNow" > /dev/null; sleep 3; home
+lock_all
 
 # ---- 4c. reset protection ------------------------------------------------------------------------
 # Swipes stay in the top half of the screen, clear of the keyboard; no Back (it would close Admin options).
@@ -884,6 +887,22 @@ else result settings-rules-lifted PASS "date and time rule lifted during the unl
 sh_ appops set "$BLOCKER" SYSTEM_ALERT_WINDOW deny > /dev/null
 if wait_lockdown 20; then result unlock-allows-changes FAIL "switching display over other apps off during the unlock started a lockdown"; release_lockdown
 else result unlock-allows-changes PASS "display over other apps switched off during the unlock: no lockdown"; fi
+# 2.9.3: the countdown notification names what relocking would start the lockdown for, and Lock
+# now asks first (Not now keeps Settings unlocked).
+NW=""; for _ in 1 2 3 4 5 6; do
+  NW="$(sh_ dumpsys notification --noredact | grep -o 'Relocking will start the lockdown[^=]*' | head -1 | cut -c1-110)"
+  [ -n "$NW" ] && break; sleep 2
+done
+if echo "$NW" | grep -qi "display over other apps"; then result unlock-warning-notification PASS "$NW"
+else result unlock-warning-notification FAIL "the countdown notification didn't name display over other apps (${NW:-no warning})"; fi
+open_app; tap_scroll id "$PKG:id/lockNow" > /dev/null; sleep 2
+if dump && find_node any '(locking now starts the lockdown)' > /dev/null; then
+  tap_node any '(not now)' > /dev/null; sleep 3
+  if in_lockdown; then result lock-now-asks FAIL "asked, but Not now still started the lockdown"; release_lockdown
+  elif eff_has no_config_date_time; then result lock-now-asks FAIL "asked, but Not now still relocked Settings"
+  else result lock-now-asks PASS "Lock now asked first, naming what's off; Not now kept Settings unlocked"; fi
+else result lock-now-asks FAIL "no question before locking ($(focus))"; in_lockdown && release_lockdown; fi
+home
 say "waiting for the 5-minute timer, display over other apps still off"
 T0=$(date +%s); RELOCK=""
 while [ $(( $(date +%s) - T0 )) -lt 400 ]; do
