@@ -600,17 +600,27 @@ else
     echo "$FS" | grep -q "$LIMB/" || { sh_ input tap $((SW / 2)) $((SH / 4)) > /dev/null; sleep 1; FS="$(focus)"; }
     shot limits-split
     sh_ dumpsys activity activities | grep -E 'Task\{' > "$OUT/limits-split-tasks.txt"
-    PB=0; PC=0
+    PB=0; PC=0; REOPEN=""
     while [ $(( $(date +%s) - T0 )) -lt 120 ]; do
       [ "$PB" = 0 ] && [ "$(suspended_state "$LIMB")" = true ] && PB=$(( $(date +%s) - T0 ))
       [ "$PC" = 0 ] && [ "$(suspended_state "$LIMC")" = true ] && PC=$(( $(date +%s) - T0 ))
       [ "$PB" -gt 0 ] && [ "$PC" -gt 0 ] && break
+      # The first to run out is closed by the watchdog, which can take the shared screen with it;
+      # the other then isn't on screen, so isn't counted, until it's opened again, as a person would.
+      if [ -z "$REOPEN" ] && { [ "$PB" -gt 0 ] || [ "$PC" -gt 0 ]; }; then
+        FIRST=$PB; OTHER=$LIMC; [ "$PB" = 0 ] && { FIRST=$PC; OTHER=$LIMB; }
+        if [ $(( $(date +%s) - T0 - FIRST )) -ge 6 ] \
+          && ! sh_ dumpsys activity activities | grep -E "Task\{.*$OTHER.*visible=true" > /dev/null; then
+          sh_ am start -n "$OTHER/$TA" > /dev/null
+          REOPEN="; ${OTHER##*.} was opened again after the other ran out and closed the shared screen"
+        fi
+      fi
       sleep 2
     done
     sh_ am force-stop "$LIMB" > /dev/null; sh_ am force-stop "$LIMC" > /dev/null; home
-    D=$(( PB > PC ? PB - PC : PC - PB ))
-    if [ "$PB" -ge 35 ] && [ "$PC" -ge 35 ] && [ "$D" -le 15 ]; then
-      result limits-split-screen PASS "B and C side by side (focus: $FS): both counted at once, out of time after ~${PB} s and ~${PC} s"
+    D=$(( PB > PC ? PB - PC : PC - PB )); MAXD=15; [ -n "$REOPEN" ] && MAXD=25
+    if [ "$PB" -ge 35 ] && [ "$PC" -ge 35 ] && [ "$D" -le "$MAXD" ]; then
+      result limits-split-screen PASS "B and C side by side (focus: $FS): both counted at once, out of time after ~${PB} s and ~${PC} s$REOPEN"
     else result limits-split-screen FAIL "side by side (focus: $FS): B paused after ${PB} s, C after ${PC} s (0 = not within 120 s)"; fi
     PL="$(paused_list "$LIMA" "$LIMB" "$LIMC")"
     if [ "$PB" -gt 0 ] && [ "$PC" -gt 0 ] && [ "$(suspended_state "$LIMA")" = true ]; then
