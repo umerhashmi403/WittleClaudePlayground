@@ -39,7 +39,7 @@ install approvals and punishes tampering with your blocker apps:
 - **Expected permissions (2.5).** For each protected app you tick what must stay on: accessibility
   service, device admin, notification access, display over other apps, usage access, alarms &
   reminders, modify system settings, *not paused* (2.6: Focus mode, app timers, Pause app),
-  *Battery: Unrestricted*, *Pause app activity / remove permissions if unused: off*, and runtime
+  *Battery: exempt from optimisation*, *Keeps its permissions when unused*, and runtime
   permissions (which Settings Gate grants and locks on itself). See *What Settings Gate can watch*
   below.
 - **Tamper lockdown (2.2).** If anything expected stays off for 8 seconds while Settings is locked
@@ -365,7 +365,8 @@ Not visible to Settings Gate, so not watched:
   which a device owner can't lock on, so switching it off starts the lockdown instead.
 - **During a Settings unlock nothing is punished.** Protected apps' accessibility services are still
   switched back on, and the always-on rules still apply.
-- **Not tested on a physical Galaxy phone.** The tests ran on Google's Android 15, 16 and 17 emulators.
+- **Checked by hand on one Galaxy phone only** (S24 FE, One UI 8.5). The automated tests run on
+  Google's Android 15, 16 and 17 emulators.
 
 ## Updating the app
 
@@ -436,7 +437,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
 | Idle CPU | 0.12–0.15% with the screen on (75–90 ms per minute), 50–65 ms per minute with it off |
 
-**Daily limits (extended tests, all passed on 15, 16 and 17, except split screen once on 15, below):**
+**Daily limits (extended tests, all passed on 15, 16 and 17, except split screen and several apps once on 15, from one cause, below):**
 
 | Check | Result |
 |---|---|
@@ -449,7 +450,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Restart seconds after running out | Still paused 25 and 40 s after the restart, and it wouldn't open (fixed in 2.9.1, below). |
 | Lockdown and its release | An app out of time stayed paused after the lockdown was released. |
 | Split screen | Two limited apps side by side, one of them without the focus: both counted at once and both ran out after 53–57 s. In the last run on 15, B ran out first (53 s) and C stopped being counted 3 s short of its minute, so it wasn't paused; the run before passed on 15 (55 and 57 s). |
-| Several apps | Three apps out of time at once, each on its own count; still paused after another restart. |
+| Several apps | Three apps out of time at once, each on its own count; still paused after another restart. In the last run on 15 the third app hadn't run out (see split screen). |
 | Pop-up view | Counted in a floating (freeform) window over the home screen: out of time 57 s after it opened. |
 | Midnight | Clock moved to 23:59:40: just after midnight every app out of time was unpaused within about 4 s, its count read 0 min, and it opened. |
 
