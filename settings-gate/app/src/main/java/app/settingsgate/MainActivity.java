@@ -60,6 +60,9 @@ public class MainActivity extends Activity {
 
     private enum Action { SETTINGS, APPS, ADMIN, RELEASE }
 
+    /** From the notification's Lock now while something expected is off: ask before locking. */
+    static final String ACTION_CONFIRM_LOCK = "app.settingsgate.CONFIRM_LOCK";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -102,10 +105,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.blockerStatus).setOnClickListener(v ->
                 startActivity(new Intent(this, StatusActivity.class)));
         releaseLockdown.setOnClickListener(v -> checkPassword(Action.RELEASE));
-        lockNow.setOnClickListener(v -> {
-            Gate.lockNow(this);
-            refresh();
-        });
+        lockNow.setOnClickListener(v -> confirmLockNow());
         openSettings.setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_SETTINGS));
@@ -113,6 +113,36 @@ public class MainActivity extends Activity {
                 toast("Couldn't open Settings.");
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+    }
+
+    /**
+     * Lock now, asking first if relocking Settings would start the lockdown (something expected
+     * is off), so a box ticked before its switch is on doesn't catch anyone out.
+     */
+    private void confirmLockNow() {
+        List<String> warn = Gate.isUnlocked(this, Gate.Scope.SETTINGS)
+                ? Gate.relockWarnings(this) : java.util.Collections.emptyList();
+        if (warn.isEmpty()) {
+            Gate.lockNow(this);
+            refresh();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Locking now starts the lockdown")
+                .setMessage("These are expected to stay on but are off:\n\n• " + String.join("\n• ", warn)
+                        + "\n\nSwitch them back on, or untick them in Admin options, first.")
+                .setPositiveButton("Lock anyway", (d, w) -> {
+                    Gate.lockNow(this);
+                    refresh();
+                })
+                .setNegativeButton("Not now", null)
+                .show();
     }
 
     @Override
@@ -124,6 +154,10 @@ public class MainActivity extends Activity {
         View scroll = findViewById(R.id.mainScroll);
         scroll.post(() -> scroll.scrollTo(0, 0));
         ui.post(ticker);
+        if (ACTION_CONFIRM_LOCK.equals(getIntent().getAction())) {
+            setIntent(new Intent(this, MainActivity.class));
+            confirmLockNow();
+        }
     }
 
     @Override
