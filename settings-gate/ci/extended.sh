@@ -47,7 +47,7 @@ for cand in "-n 'com.android.settings/.Settings\$DeviceAdminSettingsActivity'" \
 done
 # Every launch starts from a fresh Settings, so the learned taps land on the same screens.
 fresh_settings() { sh_ am force-stop com.android.settings > /dev/null 2>&1; }
-log_since() { echo "$(sh_ date '+%m-%d %H:%M:%S').000"; }
+log_since() { echo "$(sh_ "date '+%m-%d %H:%M:%S'").000"; } # quoted for the phone's shell (see log_from)
 # The app's log since a log_since time. Run in one quoted shell command: adb joins its arguments
 # with spaces, so a bare -T "MM-DD hh:mm:ss.mmm" reached logcat as two words.
 log_from() { timeout 20 adb shell "logcat -d -T '$1' -s $2" 2> /dev/null | tr -d '\r'; }
@@ -909,7 +909,7 @@ if installed "$LIMA"; then
   adb root > /dev/null 2>&1; sleep 3; timeout 60 adb wait-for-device
   D0="$(sh_ date +%Y-%m-%d)"; PRE="$(paused_list "$LIMA" "$LIMB" "$LIMC" ${LIM_APP:+"$LIM_APP"})"
   SET="$(sh_ date "$(sh_ date +%m%d)2359$(sh_ date +%Y).40" 2>&1 | head -1)"
-  CLK="$(sh_ date '+%Y-%m-%d %H:%M:%S')"
+  CLK="$(sh_ "date '+%Y-%m-%d %H:%M:%S'")"
   for _ in $(seq 1 45); do [ "$(sh_ date +%Y-%m-%d)" != "$D0" ] && break; sleep 1; done
   D1="$(sh_ date +%Y-%m-%d)"; T0=$(date +%s); BACK=0
   while [ $(( $(date +%s) - T0 )) -lt 60 ]; do
