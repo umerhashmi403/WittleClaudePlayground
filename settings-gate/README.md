@@ -408,7 +408,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 **Main suite (85 checks):**
 
 - Android 15 and 16 passed every check, in both runs.
-- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off.
+- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off. In one of its two runs the screen also stayed black after the device-admin restart, so the password couldn't be typed and the three checks after it failed; the other run, and both 17 runs of the previous build with the same app code, passed them.
 - What they cover:
   - Settings opens and stays open while locked; switching display over other apps off with Settings' own switch started the lockdown.
   - Notification access, alarms and modify system settings switched off each started the lockdown.
@@ -429,14 +429,14 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Running (ticked by hand) | Ticked and saved in Admin options. Stopping the blocker's service made Android switch it off in Settings itself, so the ordinary lockdown started within seconds; Blocker status showed it, and the restore session ended it. |
 | Blocker switched on but not running | Found by the tests, not staged: after the accessibility tamper tests, Android's own accessibility dump listed the blocker's service as switched on but not bound (not binding, not crashed). This is what *Running* is for. Reconnecting it fixed it in one run and not in another, which is why Running isn't ticked by default. |
 | Foreground-service log | The blocker's foreground service starting and stopping showed in Blocker status; no lockdown. 2.9.2: six quick starts and stops folded into one line ("started 5 times since …"). |
-| Battery exemptions (2.9.2) | Blocker status showed the blocker exempt and Settings Gate's own state. During a Settings unlock the blocker's *Exempt* button opened its App info with the Battery page unlocked, and picking *Unrestricted* exempted it. Exempting Settings Gate ticked its battery item by itself; removing that exemption while locked started the lockdown; putting it back released it. The exemption survived a restart. |
-| Diagnostics | The report (190–250 KB) had every section; the notification's *Capture screen* recorded the Accessibility page's views; the password wasn't in it. The usage events in it include Android's standby-bucket changes for each protected app, which may show Samsung's sleeping on the S24 FE. |
+| Battery exemptions (2.9.2) | Blocker status showed the blocker exempt and Settings Gate's own state. During a Settings unlock the blocker's *Exempt* button opened its App info with the Battery page unlocked, and picking *Unrestricted* exempted it; coming back put the blocker on the no-user-control list again. Exempting Settings Gate ticked its battery item by itself; removing that exemption while locked started the lockdown; putting it back released it. The exemption survived a restart. |
+| Diagnostics | The report (200–245 KB) had every section; the notification's *Capture screen* recorded the Accessibility page's views; the password wasn't in it. The usage events in it include Android's standby-bucket changes for each protected app, which may show Samsung's sleeping on the S24 FE. |
 | Restore session buttons | Each opened its page inside the pinned session; once everything was back on, the lockdown ended and the phone restarted, with every app unpaused after it (fixed in 2.9.2, below). |
 | Restart straight after a lockdown | The emulator restarted within a second of the lockdown starting; every app was paused again after the restart. |
 | Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
-| Idle CPU | 0.13–0.17% with the screen on (80–100 ms per minute), 55–105 ms per minute with it off |
+| Idle CPU | 0.12–0.15% with the screen on (75–90 ms per minute), 50–65 ms per minute with it off |
 
-**Daily limits (extended tests, all passed on 15, 16 and 17):**
+**Daily limits (extended tests, all passed on 15, 16 and 17, except split screen once on 15, below):**
 
 | Check | Result |
 |---|---|
@@ -448,7 +448,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Screen off | 80 s with the app open behind a switched-off screen didn't count; back on, the minute that was left ran out 51–53 s later. |
 | Restart seconds after running out | Still paused 25 and 40 s after the restart, and it wouldn't open (fixed in 2.9.1, below). |
 | Lockdown and its release | An app out of time stayed paused after the lockdown was released. |
-| Split screen | Two limited apps side by side, one of them without the focus: both counted at once and both ran out after 55–57 s. |
+| Split screen | Two limited apps side by side, one of them without the focus: both counted at once and both ran out after 53–57 s. In the last run on 15, B ran out first (53 s) and C stopped being counted 3 s short of its minute, so it wasn't paused; the run before passed on 15 (55 and 57 s). |
 | Several apps | Three apps out of time at once, each on its own count; still paused after another restart. |
 | Pop-up view | Counted in a floating (freeform) window over the home screen: out of time 57 s after it opened. |
 | Midnight | Clock moved to 23:59:40: just after midnight every app out of time was unpaused within about 4 s, its count read 0 min, and it opened. |
