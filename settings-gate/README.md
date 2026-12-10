@@ -414,7 +414,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 **Main suite (87 checks):**
 
 - Android 15 and 16 passed every check, in both runs.
-- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off. (In one run of the previous build the screen stayed black after the device-admin restart, so the password couldn't be typed; an emulator hiccup that didn't come back.)
+- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off. (In one run of the previous build the screen stayed black after the device-admin restart, so the password couldn't be typed; it didn't happen again in this run.)
 - What they cover:
   - Settings opens and stays open while locked; switching display over other apps off with Settings' own switch started the lockdown.
   - Notification access, alarms and modify system settings switched off each started the lockdown.
