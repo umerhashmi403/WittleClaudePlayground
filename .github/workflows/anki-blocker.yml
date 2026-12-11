@@ -39,14 +39,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          profile: pixel_2
-          disable-animations: true
-          script: bash anki-blocker/test/device.sh
+      - name: Run on Android 15
+        run: bash anki-blocker/test/emulator.sh 35
       - uses: actions/upload-artifact@v4
         if: always()
         with:
