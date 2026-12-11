@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Study First</string>
+    <string name="guard_description">While practice is due, Study First checks window package names to redirect AnkiDroid and your selected apps to a review screen. It does not inspect text or record screen contents. Turn this service off here to stop enforcement.</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#07675F</item>
+        <item name="android:windowBackground">#F5F6EF</item>
+        <item name="android:statusBarColor">#F5F6EF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#F5F6EF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
