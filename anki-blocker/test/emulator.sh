@@ -16,11 +16,16 @@ install_sdk() {
 yes | "$sdk/sdkmanager" --licenses > /dev/null || true
 if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then install_sdk emulator; fi
 if ! ldconfig -p | grep -F "libpulse.so.0" >/dev/null; then
-sudo apt-get update -qq
-sudo apt-get install -y -qq libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 libxkbcommon0 libasound2t64
+    sudo apt-get install -y -qq libpulse0 || { sudo apt-get update -qq && sudo apt-get install -y -qq libpulse0; }
 fi
 emulator -version
-install_sdk "$image"
+if [[ -f /tmp/study-sdk.pid ]]; then
+    for i in $(seq 1 180); do
+        if ! kill -0 "$(cat /tmp/study-sdk.pid)" 2>/dev/null || [[ -e /tmp/study-sdk.ready ]]; then break; fi
+        sleep 1
+    done
+fi
+if [[ ! -f /tmp/study-sdk.ready ]]; then install_sdk "$image"; fi
 echo no | "$sdk/avdmanager" create avd --force -n study -k "$image" -d pixel_6
 log=anki-blocker/reports/boot.log
 emulator -avd study -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -camera-back none > "$log" 2>&1 &

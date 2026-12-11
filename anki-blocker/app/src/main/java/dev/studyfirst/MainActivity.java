@@ -449,6 +449,8 @@ public final class MainActivity extends Activity {
     }
 
     private void complete() {
+        lastEdit = plan.canEdit();
+        lastAuth = plan.authenticated();
         blocked = null;
         v.header("COMPLETE");
         v.title("You’re caught up");

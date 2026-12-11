@@ -6,6 +6,7 @@ own branch). The project branches are kept as they were; `main` now holds all of
 
 | Folder | Project | What it does | Workflow | CI results branch |
 |---|---|---|---|---|
+| [`anki-blocker/`](anki-blocker/) | Study First | Reviews AnkiDroid cards, unlocks chosen apps at a daily score, and controls deck editing by practice, schedule, password or combinations | `anki-blocker.yml` | (workflow artifacts) |
 | [`settings-gate/`](settings-gate/) | Settings Gate | Device-owner app: password lock on Settings (accessibility guard on Android 15+), restart on pinning, protected blocker apps, installs and uninstalls behind the password, tamper lockdown with a no-password restore session | `settings-gate.yml` | `settings-gate-ci-results` |
 | [`recents-menu-guard/`](recents-menu-guard/) | Recents Menu Guard | Accessibility service that dismisses the app-icon menu in Recents (the route to screen pinning) | `recents-menu-guard.yml` | `rmg-ci-results` |
 | [`idle-kick/`](idle-kick/) | Idle Kick | Sends you home when a locked app sits in front with no real touch for the idle limit | `idle-kick.yml` | (workflow artifacts) |

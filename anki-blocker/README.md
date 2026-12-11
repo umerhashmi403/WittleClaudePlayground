@@ -1,52 +1,78 @@
-# Study First
+# Study First 1.1
 
-Study First is a small Android companion for the standard AnkiDroid package (`com.ichi2.anki`). It uses AnkiDroid's own review schedule, then unlocks the apps you selected and the regular AnkiDroid interface. It does not create a separate flashcard collection.
+Study First (`dev.studyfirst`) works alongside the standard [AnkiDroid](https://play.google.com/store/apps/details?id=com.ichi2.anki) app (`com.ichi2.anki`). Review in Study First to earn access to selected Android apps. Set a separate rule for opening AnkiDroid to add, edit, import, suspend or delete cards.
 
-## First use
+## Set up
 
-1. Install [AnkiDroid](https://play.google.com/store/apps/details?id=com.ichi2.anki) and complete its first launch. Sync or create a deck. Try a small text deck first. Grading here changes your real AnkiDroid history.
-2. Install Study First on Android 8.0 or newer. Allow the requested AnkiDroid database permission. Choose all decks or a single listed deck, then select the apps to pause.
-3. Use **Open Accessibility** to enable **Study First** in Android's Accessibility settings. Review the system disclosure. Some devices restrict services installed from APK files. If you cannot enable the service, the daily plan cannot start.
-4. Return and press **Start daily plan**, then **Begin**. The first check happens immediately. No cards due means the day is complete.
-5. Use **Show answer**, then grade each answer. The reviewer has no add, edit, delete, suspend, bury or deck-management commands. **Again** can leave learning cards pending. When the queue clears, open AnkiDroid for editing or sync. Use **Edit daily plan** to change apps or decks, or turn off the plan.
+1. With SettingsGate's settings and install controls unlocked, install AnkiDroid first. Finish its welcome screens and sync or create a small text deck. Grades submitted through Study First change the real collection, so start with a test deck.
+2. Install Study First on Android 8 or later. Allow its AnkiDroid database permission. Pick all decks or an individual deck, then choose the apps to pause. The picker omits Study First, AnkiDroid, SettingsGate, Settings, recognizable phone apps and launchers.
+3. Open **Score & editing**. Choose the minimum percentage, grading mode and one or more editing rules. Press **Save rules**.
+4. Enable **Study First** in Accessibility. This is the required enforcement permission. If Android restricts a trusted sideload, check whether its App info menu offers **Allow restricted settings**. The setup page also offers battery exemption and optional device admin. Those choices are explained below.
+5. Tap **Start daily plan**, then **Begin**. Check one paused app, an unselected app and AnkiDroid. Complete the queue and check again before making the permissions mandatory in SettingsGate.
 
-## Daily rule
+## What counts
 
-- Study First resets at **4 AM local time**. Keep the AnkiDroid day boundary aligned. The receipt applies to a single local study date, including across app restarts. A new date locks access until the next successful check.
-- Practice covers the new, learning and review counts AnkiDroid reports under the current deck limits. With all decks selected, only top-level decks contribute to totals so child cards are counted once. Study First may change which deck is selected in AnkiDroid.
-- It unlocks when the selected queue has zero due cards. A later sync or new card does not cancel that day's completion. Future learning steps outside the reported due count are not an extra requirement. If counts remain positive while nothing is ready, it rechecks after one minute on the waiting screen.
-- Missing decks, inaccessible collections and failed provider calls do not create completion receipts. Grades are checked against the card ID and repetition count. Plan changes recheck the lock at save time, even if an old dialog stays open.
+| Control | Behavior |
+|---|---|
+| Daily goal | Clear AnkiDroid's reported new, learning and review queue for the selected decks and reach the minimum score. The default is 80%. Use 0% for completion only. |
+| Score | Each distinct card contributes once. Good and Easy count as correct. Hard and Again count as misses. Repeated scheduled attempts do not pad the score. Four correct out of five passes 80%. Two out of three falls short of 67%. |
+| Typed answers | Enter the complete short text from the card back before seeing it. Case, whitespace and canonical Unicode differences are ignored. A match submits Good, a miss submits Again. This is literal comparison, so spelling, punctuation and any extra back text matter. |
+| Corrections | Below target after clearing the queue, retry missed cards. A correct retry converts a miss to a success without adding a new card or writing another grade to AnkiDroid. |
+| Study day | Resets at 4 AM local time. Keep the AnkiDroid day boundary aligned. Completion persists through restarts and later syncs for that study day. An initially empty queue counts as complete. A pending learning count keeps the block on and the waiting screen rechecks every minute. |
+| Plan changes | Changing or turning off an active plan requires meeting the goal, having editing access, and verifying the password if one was set. Rules are rechecked on save. |
 
-## Scope and recovery
+Use the default self-graded mode for open-ended answers. It trusts the grade you tap. Use typed mode on plain short-answer decks for stronger verification. There is no free-form answer evaluator. Collection images, audio, JavaScript and MathJax are unsupported.
 
-This is an opt-in self-control tool. Android Accessibility redirects selected app windows and the regular AnkiDroid UI to Study First. It cannot enforce database permissions against other clients, another device, or AnkiWeb. Settings, the launcher, the default dialer and Study First are excluded from the picker. A brief view of a blocked app is possible before Android sends a window event. Split-screen, pop-up, pinned, and vendor-specific windows need physical-device testing. Changes to system time, clearing data, removing permission or uninstalling can defeat this type of block.
+## Editing rules
 
-To recover from an unavailable collection, turn off **Study First** under Android Accessibility, repair AnkiDroid, then re-enable the service. For a permanently missing deck, clearing Study First's own storage resets the plan. Do not clear AnkiDroid's data.
+Select any combination of rows. **One matching row grants access. Every condition within that row must hold.** A more permissive row that makes another redundant is rejected to avoid accidental overrides.
 
-Text, basic Android HTML formatting and AnkiDroid-rendered cloze text are supported. The reviewer does not run JavaScript or typeset MathJax and cannot play media or display collection images. It shows placeholders for images and sound. Use text-based decks. Do not grade a card you cannot interpret.
+| Desired access to AnkiDroid | Rows to check |
+|---|---|
+| Only after practice and score | Daily goal |
+| Only during selected hours | Schedule |
+| Password only | Password |
+| Practice or password | Daily goal, Password |
+| Practice during scheduled hours, or password at any time | Daily goal + schedule, Password |
+| Always require the password, plus practice or scheduled hours | Daily goal + password, Schedule + password |
+| All conditions together | All three |
 
-The app has no Internet permission, network service or analytics. Accessibility checks package names from events and window roots. It does not traverse the contents of other applications. Card text is read through the [AnkiDroid provider](https://github.com/ankidroid/Anki-Android/blob/v2.25.3/AnkiDroid/src/main/java/com/ichi2/anki/provider/CardContentProvider.kt). Production provider writes are limited to selecting a deck and submitting a grade. The separate device test inserts disposable fixture cards only on an emulator.
+The start is inclusive and the end exclusive. An overnight window belongs to its starting weekday. A Friday window of 22:00–02:00 includes early Saturday. Password sessions last five minutes at most, ending on screen off, service shutdown, app process loss, day change or **End password session**. The app stores a random salt and a PBKDF2-HMAC-SHA256 verifier with 600,000 iterations. Failed attempts have an increasing cooldown. Use a separate password from SettingsGate and keep a recovery copy.
 
-## Build and verify
+**AnkiDroid access opens its entire interface.** An editor window or password never directly grants access to other apps. Outside reviews and edits can change what AnkiDroid reports as due. Study First cannot score those external answers. Review here before editing. Disappearing previously seen work with no verified grade prevents automatic completion. Database errors or a missing deck also keep the plan locked.
 
-The directory is its own Gradle project. Run these commands at the repository root using JDK 17, Gradle 8.9, and Android SDK platform 35.
+## SettingsGate integration
+
+Study First does not need a second device owner, special ADB grants or a background overlay. It has no Internet permission. The Accessibility service reads package names from window events and window roots, then redirects blocked windows to the reviewer. It does not read other apps' screen text. The only production writes through the [AnkiDroid provider](https://github.com/ankidroid/Anki-Android/blob/v2.25.3/AnkiDroid/src/main/java/com/ichi2/anki/provider/CardContentProvider.kt) are deck selection and answer grading. It stores the plan, score and card identifiers privately.
+
+In [SettingsGate 2.9.3](../settings-gate/README.md), use **Admin options → Protected apps** and add `dev.studyfirst`. Verify the entries under **Expected to stay on** before relocking. The following are configuration recommendations, not actions automatically taken by Study First.
+
+- Protect the Study First Accessibility service (`dev.studyfirst/.StudyGuard`). Verify it is connected under **Blocker status**. Consider **Running** after confirming stable operation on the actual phone.
+- Verify the AnkiDroid database permission (`com.ichi2.anki.permission.READ_WRITE_DATABASE`) is granted. Check that SettingsGate lists it before relying on monitoring for this custom permission. Keep the app unpaused, with permissions retained when unused.
+- Use **Battery settings** if needed and verify the exemption in Blocker status. With SettingsGate already managing the package, use its exemption flow if Android greys out the battery screen.
+- The optional **Request device admin** button uses Android's normal prompt with an empty policy list. It adds an uninstall step without requesting wipe, password or lock powers. SettingsGate already protects against uninstall, force stop and clearing data. Only mark admin as expected after confirming you want its tripwire.
+- Keep SettingsGate's date and time controls active if needed. Consider protecting AnkiDroid itself against removal or data clearing. Study First does not alter SettingsGate or its configuration.
+
+**Recovery.** Use an authorized SettingsGate unlock before disabling protected permissions. Removing an expected permission while SettingsGate is locked can cause its device-wide lockdown or restart. Use SettingsGate's documented recovery flow if that happens. If an Anki deck was deleted, restore it from sync or backup. Clearing Study First storage resets the plan and password when permitted. Do not clear AnkiDroid storage.
+
+This is an Accessibility-based self-control tool. An app may appear briefly before Android delivers its window event. Floating, split-screen and pinned windows, manufacturer battery policies, other devices and AnkiWeb remain limitations. Test on the intended Samsung device before relying on protection.
+
+## Build and test
+
+Use JDK 17, Gradle 8.9 and Android SDK platform 35. The project is isolated under this directory. From the repository root run
 
 ```sh
 bash anki-blocker/test/policy.sh
 gradle -p anki-blocker :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
-The first command runs 52 policy checks and 27 checks with a simulated content provider and preference store. These test doubles live outside the Android source sets. The second builds the app and its separate instrumentation APK. The app output is `anki-blocker/app/build/outputs/apk/debug/app-debug.apk`. A locally signed APK and an Actions debug build use different keys, so Android may require uninstalling the first before installing the other. This resets the Study First plan.
+The host checks cover time boundaries, scores, combinations, provider failures, stale cards, correction behavior and password separation. The fakes are excluded from the Android builds. The debug APK is under `anki-blocker/app/build/outputs/apk/debug/`. Debug artifacts and separately signed installs may have different keys. Keep your own signing key outside the repository for upgrades.
 
-### Android instrumentation
+[The workflow](../.github/workflows/anki-blocker.yml) verifies the release digest and signing certificate of AnkiDroid 2.25.3 and runs the device suite on an Android 15 Google APIs x86_64 emulator. It uses disposable notes and a separate sample timer application in the instrumentation package. A simulated prior-day receipt tests rollover. The score recovery case injects a missed outcome against a real card to avoid waiting for scheduled learning steps. The test does not provision SettingsGate, change a physical device or read a personal collection. Screenshots, assertions and logs are workflow artifacts.
 
-The workflow `.github/workflows/anki-blocker.yml` is scoped to this app. It verifies the hash and signing certificate of AnkiDroid 2.25.3 for x86_64, then runs the device test on an Android 14 (API 34) Google APIs emulator. A fresh disposable emulator is required. Never point this test at a personal collection. The test creates sample notes, enables the service in the emulator, exercises the app picker, opens a sample timer and AnkiDroid while locked, confirms unselected Settings remains usable, grades through the reviewer, and checks access again. It simulates yesterday's receipt for the second session. The calendar boundary itself is tested separately with explicit times.
-
-On Linux with the matching SDK, ADB and a fresh x86_64 API 34 emulator already running, use the following after the Gradle build.
+For local instrumentation use only a fresh disposable emulator, with no other devices connected. The scripts install test applications, change Accessibility settings and add fixture notes. Run the two build commands above first, then on Linux use
 
 ```sh
 bash anki-blocker/test/ankidroid.sh
-bash anki-blocker/test/device.sh
+bash anki-blocker/test/emulator.sh 35
 ```
-
-Check for `INSTRUMENTATION_CODE: -1` and the assertions in the log. The scripts save screenshots and logs under `anki-blocker/reports/`. A successful compile or a passing host test does not establish that these device checks passed.

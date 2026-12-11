@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Study First</string>
-    <string name="guard_description">While practice is due, Study First checks window package names to redirect AnkiDroid and your selected apps to a review screen. It does not inspect text or record screen contents. Turn this service off here to stop enforcement.</string>
+    <string name="guard_description">Study First checks window package names. It redirects selected apps until you meet your daily goal and AnkiDroid when deck editing is locked. It does not inspect text or record screen contents. If SettingsGate monitors this service, unlock its settings before turning it off.</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#07675F</item>

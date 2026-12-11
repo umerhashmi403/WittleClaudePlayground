@@ -6,12 +6,14 @@ mkdir -p reports
 record() {
     for s in setup question answer complete; do adb pull "/sdcard/studyfirst-$s.png" "reports/$s.png" || true; done
     adb exec-out screencap -p > reports/last.png || true
-    adb logcat -d -t 1800 > reports/logcat.txt || true
+    adb logcat -d -t 6000 > reports/logcat.txt || true
     grep -E 'StudyTest|StudyFirst|AndroidRuntime|answerCard -|INSTRUMENTATION' reports/logcat.txt | tail -90 || true
 }
 trap record EXIT
 adb shell wm dismiss-keyguard
-adb install /tmp/anki.apk
+# The official GitHub build of AnkiDroid uses shared storage on this disposable emulator.
+adb install -g /tmp/anki.apk
+adb shell appops set --uid com.ichi2.anki MANAGE_EXTERNAL_STORAGE allow
 adb install app/build/outputs/apk/debug/*.apk
 adb install app/build/outputs/apk/androidTest/debug/*.apk
 adb shell pm list packages | grep -i anki

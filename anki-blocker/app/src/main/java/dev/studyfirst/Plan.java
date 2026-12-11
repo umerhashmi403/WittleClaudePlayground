@@ -11,7 +11,7 @@ import java.util.Set;
 
 final class Plan {
     private final SharedPreferences prefs;
-    private static volatile long passwordUntil, passwordDay;
+    private static volatile long passwordUntil, passwordDay, sessionGeneration;
     static final long SESSION_MS = 5 * 60_000L;
     static final String SETTINGS_GATE = "app.settingsgate";
 
@@ -33,7 +33,7 @@ final class Plan {
     boolean authenticated() {
         return passwordUntil > SystemClock.elapsedRealtime() && passwordDay == today();
     }
-    static void endSession() { passwordUntil = 0; }
+    static synchronized void endSession() { sessionGeneration++; passwordUntil = 0; }
     static long sessionRemaining() {
         long left = passwordUntil - SystemClock.elapsedRealtime();
         return left > 0 ? left : Long.MAX_VALUE;
@@ -43,6 +43,8 @@ final class Plan {
     }
     boolean authenticate(char[] pass) throws java.security.GeneralSecurityException {
         if (waitSeconds() > 0) { java.util.Arrays.fill(pass, (char)0); return false; }
+        long generation = sessionGeneration;
+        long started = today();
         String hash = verifier();
         if (!Password.verify(hash, pass)) {
             long attempts = Math.min(10, prefs.getLong("failures", 0) + 1);
@@ -51,10 +53,12 @@ final class Plan {
                     .putLong("retryAt", System.currentTimeMillis() + delay * 1000).apply();
             return false;
         }
-        if (!hash.equals(verifier())) return false;
-        prefs.edit().remove("failures").remove("retryAt").apply();
-        passwordDay = today();
-        passwordUntil = SystemClock.elapsedRealtime() + SESSION_MS;
+        synchronized (Plan.class) {
+            if (!hash.equals(verifier()) || generation != sessionGeneration || started != today()) return false;
+            prefs.edit().remove("failures").remove("retryAt").apply();
+            passwordDay = started;
+            passwordUntil = SystemClock.elapsedRealtime() + SESSION_MS;
+        }
         return true;
     }
     boolean windowOpen() { return Policy.inWindow(days(), start(), end(), ZonedDateTime.now()); }

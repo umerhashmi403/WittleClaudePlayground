@@ -24,6 +24,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Prepare the emulator image alongside the build
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --licenses >/dev/null || true
+          ("$sdk" --install 'system-images;android-35;google_apis;x86_64' && touch /tmp/study-sdk.ready) >/tmp/study-sdk-prepare.log 2>&1 &
+          echo $! >/tmp/study-sdk.pid
       - name: Exercise scheduler and plan against in-memory fakes
         run: bash anki-blocker/test/policy.sh
       - name: Build and run policy tests

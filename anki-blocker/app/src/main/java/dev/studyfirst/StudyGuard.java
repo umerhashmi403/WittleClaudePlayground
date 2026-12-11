@@ -115,6 +115,7 @@ public final class StudyGuard extends AccessibilityService {
     @Override public void onInterrupt() {}
     @Override public void onDestroy() {
         connected = false;
+        Plan.endSession();
         if (registered) unregisterReceiver(changes);
         main.removeCallbacksAndMessages(null);
         super.onDestroy();

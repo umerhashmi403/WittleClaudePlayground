@@ -31,6 +31,7 @@ public final class DeviceTest extends Instrumentation {
                     || android.os.Build.MODEL.contains("sdk_gphone")
                     || android.os.Build.MODEL.contains("sdk_phone"), "Emulator required");
             startCollection();
+            SystemClock.sleep(1800);
             Anki anki = new Anki(db);
             check(anki.load(0).clear(), "Expected a fresh collection");
             seed("Capital of Peru?", "Lima");
@@ -40,6 +41,7 @@ public final class DeviceTest extends Instrumentation {
             anki.answer(q.card, 4);
             check(anki.load(0).clear(), "Verified grade in real AnkiDroid");
             exercisePlan(anki);
+            exerciseRules(anki);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             Log.e("StudyTest", tree(), error);
@@ -115,7 +117,7 @@ public final class DeviceTest extends Instrumentation {
         SharedPreferences prefs = ctx.getSharedPreferences("study-plan", Context.MODE_PRIVATE);
         prefs.edit().putLong("done", Plan.today() - 1).commit();
         check(plan.locked(), "Yesterday's receipt expired");
-        tap("Turn off daily plan");
+        clickIfPresent("Turn off daily plan");
         await(() -> tree().contains("Chile"), "Stale settings cannot deactivate plan");
         redirect(TIMER, "A sample timer");
         tap("Show answer");
@@ -124,6 +126,80 @@ public final class DeviceTest extends Instrumentation {
         tap("Edit daily plan");
         tap("Turn off daily plan");
         await(() -> !plan.active(), "Daily plan can be disabled after review");
+    }
+
+    private void exerciseRules(Anki anki) throws Exception {
+        Plan p = new Plan(getTargetContext());
+        shell(MAIN);
+        await(() -> tree().contains("Score & editing"), "Rule picker available");
+        tap("Score & editing");
+        await(() -> tree().contains("Daily goal + schedule"), "Combined conditions available");
+        tap("Schedule");
+        check(tree().contains("LOCAL EDITING HOURS"), "Schedule fields appear");
+        tap("Schedule");
+        tap("Save rules");
+        await(() -> tree().contains("Choose apps"), "Rules saved");
+
+        // A known review from a real card, with an injected missed outcome so that no
+        // scheduler learning delay or clock manipulation is needed to test corrections.
+        seed("Capital of France?", "Paris");
+        Anki.Card card = anki.load(0).card;
+        check(card != null && card.back.contains("Paris"), "Loaded correction fixture");
+        anki.answer(card, 4);
+        check(anki.load(0).clear(), "Scheduler cleared before score test");
+        String secret = "Emulator only 4816";
+        String hash = Password.create(secret.toCharArray());
+        int minute = java.time.LocalTime.now().toSecondOfDay() / 60;
+        int start = (minute + 1430) % 1440, end = (minute + 10) % 1440;
+        check(p.saveRules(100, true, 1 << (Policy.WINDOW | Policy.PASSWORD), 127,
+                start, end, hash), "Require both schedule and password");
+        check(p.configure(true, 0, "All decks", p.targets()), "Activate typed mode");
+        p.record(Plan.today(), card, false, false);
+        shell(MAIN);
+        await(() -> tree().contains("Check answer"), "Failed score opens a typed correction");
+        check(p.windowOpen() && p.blocked(Anki.PACKAGE) && p.blocked("dev.studyfirst.test"),
+                "Open schedule alone grants neither permission");
+        tap("Enter password");
+        enterText(secret);
+        tap("Verify");
+        await(() -> p.canEdit() && tree().contains("Open AnkiDroid"), "Password plus window opens editor");
+        shell(ANKI);
+        await(() -> tree().startsWith("com.ichi2.anki |"), "AnkiDroid granted by editing rules");
+        check(p.blocked("dev.studyfirst.test") && !p.canConfigure(), "Edit access leaves suite and plan locked");
+        SystemClock.sleep(1000);
+        shell(TIMER);
+        await(() -> tree().contains("Check answer"), "Low score still redirects selected app");
+        tap("End password session");
+        check(p.blocked(Anki.PACKAGE), "Editor relocks when password expires");
+        enterText("Lyon");
+        tap("Check answer");
+        await(() -> tree().contains("Try this one again"), "Wrong typed answer rejected");
+        tap("Continue");
+        await(() -> tree().contains("Check answer"), "Correction offered again");
+        enterText("  PARIS  ");
+        tap("Check answer");
+        await(() -> tree().contains("Correct"), "Correct typed answer accepted");
+        tap("Continue");
+        await(() -> tree().contains("caught up"), "Threshold met");
+        check(p.score(Plan.today()).percent() == 100 && p.blocked(Anki.PACKAGE)
+                && !p.blocked("dev.studyfirst.test"), "Score unlocks only chosen apps");
+        check(anki.correction(card.key()).reps == card.reps + 1, "Corrections never reschedule the original");
+        SystemClock.sleep(900);
+        shell(ANKI);
+        await(() -> tree().contains("DECK EDITING LOCKED"), "Editor blocked even after practice");
+    }
+
+    private void enterText(String text) {
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        await(() -> typeInto(ui.getRootInActiveWindow(), args), "Filled text field");
+    }
+
+    private boolean typeInto(AccessibilityNodeInfo n, Bundle args) {
+        if (n == null) return false;
+        if (n.isEditable()) return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        for (int i = 0; i < n.getChildCount(); i++) if (typeInto(n.getChild(i), args)) return true;
+        return false;
     }
 
     private void redirect(String intent, String label) throws Exception {
