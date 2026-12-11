@@ -14,7 +14,8 @@ adb shell wm dismiss-keyguard
 adb install /tmp/anki.apk
 adb install app/build/outputs/apk/debug/*.apk
 adb install app/build/outputs/apk/androidTest/debug/*.apk
+adb shell pm list packages | grep -i anki
 adb shell pm grant dev.studyfirst com.ichi2.anki.permission.READ_WRITE_DATABASE
-adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.ichi2.anki
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.ichi2.anki/.IntentHandler
 adb shell am instrument -w dev.studyfirst.test/dev.studyfirst.DeviceTest | tee reports/test.txt
 grep -qF 'INSTRUMENTATION_CODE: -1' reports/test.txt

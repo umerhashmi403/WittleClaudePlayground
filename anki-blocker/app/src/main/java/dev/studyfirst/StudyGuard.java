@@ -13,8 +13,6 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
-import java.time.Duration;
-import java.time.ZonedDateTime;
 import java.util.List;
 
 /** Opt-in, reversible foreground redirection. No input injection or screen-text access. */
@@ -27,7 +25,13 @@ public final class StudyGuard extends AccessibilityService {
     private final Runnable inspect = this::inspectWindows;
     private final Runnable rollover = this::scheduleCheck;
     private final BroadcastReceiver changes = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { scheduleCheck(); }
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                Plan.endSession();
+                main.removeCallbacks(inspect);
+                main.removeCallbacks(rollover);
+            } else scheduleCheck();
+        }
     };
 
     @Override protected void onServiceConnected() {
@@ -36,6 +40,7 @@ public final class StudyGuard extends AccessibilityService {
         if (!registered) {
             IntentFilter f = new IntentFilter();
             f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
             f.addAction(Intent.ACTION_USER_PRESENT);
             f.addAction(Intent.ACTION_TIME_CHANGED);
             f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
@@ -52,14 +57,13 @@ public final class StudyGuard extends AccessibilityService {
         main.removeCallbacks(rollover);
         main.removeCallbacks(inspect);
         main.post(inspect);
-        ZonedDateTime now = ZonedDateTime.now();
-        ZonedDateTime next = now.toLocalDate().atTime(Policy.RESET_HOUR, 0).atZone(now.getZone());
-        if (!next.isAfter(now)) next = next.plusDays(1);
-        main.postDelayed(rollover, Duration.between(now, next).toMillis() + 100);
+        // Window boundaries occur on the minute. Password sessions can expire mid-minute.
+        long untilMinute = 60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L);
+        main.postDelayed(rollover, Math.min(untilMinute, Plan.sessionRemaining()) + 50);
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (plan == null || !plan.locked()) return;
+        if (plan == null || !plan.active()) return;
         CharSequence pkg = e.getPackageName();
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && pkg != null && plan.blocked(pkg.toString())) {
@@ -71,7 +75,7 @@ public final class StudyGuard extends AccessibilityService {
     }
 
     private void inspectWindows() {
-        if (plan == null || !plan.locked()) return;
+        if (plan == null || !plan.active()) return;
         String target = null;
         boolean reviewing = false;
         List<AccessibilityWindowInfo> windows = getWindows();
@@ -82,6 +86,7 @@ public final class StudyGuard extends AccessibilityService {
                     CharSequence pkg = root.getPackageName();
                     if (pkg != null && plan.blocked(pkg.toString())) target = pkg.toString();
                     if (win.isFocused() && pkg != null && (getPackageName().contentEquals(pkg)
+                            || Plan.SETTINGS_GATE.contentEquals(pkg)
                             || "com.android.settings".contentEquals(pkg))) reviewing = true;
                     root.recycle();
                 }

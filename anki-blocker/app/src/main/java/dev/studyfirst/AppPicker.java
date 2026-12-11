@@ -39,6 +39,7 @@ final class AppPicker {
         Set<String> skip = new HashSet<>();
         skip.add(ctx.getPackageName());
         skip.add(Anki.PACKAGE);
+        skip.add(Plan.SETTINGS_GATE);
         skip.add("com.android.settings");
         skip.add("com.android.systemui");
         skip.add("com.android.phone");

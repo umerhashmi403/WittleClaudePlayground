@@ -10,5 +10,5 @@ java -cp "$out" dev.studyfirst.PolicyChecks
 # These in-memory stand-ins never enter the production or instrumentation APK.
 java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -cp "$out" -d "$out" \
     $(find test/simulated -name '*.java') \
-    app/src/main/java/dev/studyfirst/{Anki,Plan}.java
+    app/src/main/java/dev/studyfirst/{Anki,Plan,Password}.java
 java -cp "$out" dev.studyfirst.BridgeChecks

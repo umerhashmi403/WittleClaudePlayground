@@ -44,6 +44,7 @@ final class Anki {
         final int ord, reps;
         final String front, back;
         final String[] intervals = new String[4];
+        String key() { return note + ":" + ord + ":" + id; }
         final long started = SystemClock.elapsedRealtime();
         Card(Deck deck, long note, int ord, String times, Cursor row) throws JSONException {
             this.deck = deck;
@@ -124,6 +125,18 @@ final class Anki {
 
     private static String cardPath(long note, int ord) {
         return "notes/" + note + "/cards/" + ord;
+    }
+
+    // A correction is read-only. Scheduling a second review here would corrupt Anki's intervals.
+    Card correction(String key) throws JSONException {
+        String[] parts = key.split(":");
+        long note = Long.parseLong(parts[0]);
+        int ord = Integer.parseInt(parts[1]);
+        try (Cursor c = query(cardPath(note, ord), "_id", "reps", "question", "answer_pure")) {
+            if (!c.moveToFirst() || c.getLong(0) != Long.parseLong(parts[2]))
+                throw new IllegalStateException("Missing correction card.");
+            return new Card(new Deck(0, "Corrections", "[0,0,0]"), note, ord, "[0,0,0,0]", c);
+        }
     }
 
     void answer(Card shown, int ease) throws JSONException {

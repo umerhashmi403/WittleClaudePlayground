@@ -50,7 +50,7 @@ public final class DeviceTest extends Instrumentation {
 
     private static final String MAIN = "am start -W -n dev.studyfirst/.MainActivity";
     private static final String TIMER = "am start -W -n dev.studyfirst.test/dev.studyfirst.SampleTimer";
-    private static final String ANKI = "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.ichi2.anki";
+    private static final String ANKI = "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.ichi2.anki/.IntentHandler";
 
     private void exercisePlan(Anki anki) throws Exception {
         Context ctx = getTargetContext();
