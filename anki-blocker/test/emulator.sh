@@ -19,13 +19,7 @@ if ! ldconfig -p | grep -F "libpulse.so.0" >/dev/null; then
     sudo apt-get install -y -qq libpulse0 || { sudo apt-get update -qq && sudo apt-get install -y -qq libpulse0; }
 fi
 emulator -version
-if [[ -f /tmp/study-sdk.pid ]]; then
-    for i in $(seq 1 180); do
-        if ! kill -0 "$(cat /tmp/study-sdk.pid)" 2>/dev/null || [[ -e /tmp/study-sdk.ready ]]; then break; fi
-        sleep 1
-    done
-fi
-if [[ ! -f /tmp/study-sdk.ready ]]; then install_sdk "$image"; fi
+install_sdk "$image"
 echo no | "$sdk/avdmanager" create avd --force -n study -k "$image" -d pixel_6
 log=anki-blocker/reports/boot.log
 emulator -avd study -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -camera-back none > "$log" 2>&1 &
@@ -39,5 +33,12 @@ adb shell getprop ro.build.version.release
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
     adb shell settings put global "$setting" 0
 done
-sleep 6
+sleep 5
+if [[ -n "${STUDY_BUILD_READY:-}" ]]; then
+    for i in $(seq 1 360); do
+        [[ -f "$STUDY_BUILD_READY" ]] && break
+        sleep 1
+    done
+    test -f "$STUDY_BUILD_READY"
+fi
 bash anki-blocker/test/device.sh

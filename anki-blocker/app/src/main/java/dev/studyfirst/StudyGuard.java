@@ -105,11 +105,19 @@ public final class StudyGuard extends AccessibilityService {
             return;
         }
         lastRedirect = now;
-        performGlobalAction(GLOBAL_ACTION_HOME);
+        // HOME races the review activity on Android 15. Start the reviewer first,
+        // then only use HOME if the blocked app is still focused after the transition.
         Intent i = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra("blocked", pkg);
         startActivity(i);
+        main.postDelayed(() -> {
+            if (lastRedirect != now || !plan.blocked(pkg)) return;
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return;
+            if (pkg.equals(String.valueOf(root.getPackageName()))) performGlobalAction(GLOBAL_ACTION_HOME);
+            root.recycle();
+        }, 500);
     }
 
     @Override public void onInterrupt() {}
