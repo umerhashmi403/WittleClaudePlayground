@@ -15,7 +15,9 @@ install_sdk() {
 }
 yes | "$sdk/sdkmanager" --licenses > /dev/null || true
 if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then install_sdk emulator; fi
-emulator -version | head -3
+sudo apt-get update -qq
+sudo apt-get install -y -qq libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 libxkbcommon0 libasound2t64
+emulator -version
 install_sdk "$image"
 echo no | "$sdk/avdmanager" create avd --force -n study -k "$image" -d pixel_6
 log=anki-blocker/reports/boot.log
