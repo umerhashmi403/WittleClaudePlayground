@@ -435,23 +435,25 @@ runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand
 accessibility service and a device admin, and a "sideload" APK, plus three plain apps (SG limit A, B
 and C) to put daily limits on. The tests drive the screen the way a user would.
 
-Results for 2.9.3 (December 9, 2026), from the last full run on Android 15, 16 and 17. The run did
+Results for 2.11.0 (December 12, 2026), from the last full run on Android 15, 16 and 17. The run did
 the main suite twice per version, plus the extended, upgrade and adb cut-off tests.
 
 **Main suite (87 checks):**
 
 - Android 15 and 16 passed every check, in both runs.
-- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off. (In one run of the previous build the screen stayed black after the device-admin restart, so the password couldn't be typed; it didn't happen again in this run.)
+- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off.
 - What they cover:
   - Settings opens and stays open while locked; switching display over other apps off with Settings' own switch started the lockdown.
   - Notification access, alarms and modify system settings switched off each started the lockdown.
   - A Settings unlock allowed changes; relocking with one still off started the lockdown; a restart ended the unlock.
-  - 2.9.3: with display over other apps off during the unlock, the countdown notification read "Relocking will start the lockdown: SG test blocker (Display over other apps)", and *Lock now* asked first; *Not now* kept Settings unlocked.
+  - With display over other apps off during the unlock, the countdown notification read "Relocking will start the lockdown: SG test blocker (Display over other apps)", and *Lock now* asked first; *Not now* kept Settings unlocked.
   - Pinning Settings restarted the phone.
+  - 2.11: with installs locked, a new app installed from adb was hidden within about a second, and shown again once app installs were unlocked; an update to an app already on the phone went through and the app stayed visible; sideloading from the file manager stayed blocked; uninstalling was refused.
   - Both install rules switched off in Admin options allowed an APK to install with everything else locked.
   - Battery exemption removed while locked: lockdown. The blocker's own *Remove permissions if unused* switched on: no lockdown, since Android keeps it off for every app on a device-owner phone.
 
-**Upgrade from 2.5 to 2.9.3, in place on a set-up phone:** all 30 checks on 15, 16 and 17.
+**Upgrade from 2.5 to 2.11.0, in place on a set-up phone:** all 31 checks on 15, 16 and 17, including
+the installing rule lifted for updates afterwards, with sideloading still blocked.
 
 **adb cut-off on 17:** setting the password cut adb off.
 
@@ -469,6 +471,17 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Restart straight after a lockdown | The emulator restarted within a second of the lockdown starting; every app was paused again after the restart. |
 | Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
 | Idle CPU | 0.09–0.18% with the screen on (55–110 ms per minute), 50–70 ms per minute with it off |
+
+**Blocked sites (2.10 and 2.11, extended tests, all passed on 15, 16 and 17):**
+
+| Check | Result |
+|---|---|
+| Add without the password | `https://www.example.com/` typed in was listed as example.com, with no *Unblock* button. |
+| Other browsers | A second browser (the test's stand-in) was paused as soon as a site was blocked. |
+| Chrome | Already running, it showed its own blocked page for www.example.com/page in the same tab; example.org still opened. |
+| Site filter (VPN) | Always-on VPN set, with VPN settings locked. For other apps www.example.com didn't resolve ("unknown host") while example.org did. |
+| Unblock with the password | example.com opened in Chrome again and the other browser was unpaused. |
+| Nothing blocked | The VPN went away, VPN settings were unlocked, and www.example.com resolved again. |
 
 **Daily limits (extended tests, all passed on 15, 16 and 17):**
 
@@ -489,6 +502,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 
 **Fixed along the way:**
 
+- 2.11: the site filter lacked the internet permission, so it could block names but not pass any other lookup on: with a site blocked, nothing would have loaded in any app, Chrome included. The tests caught it (example.org didn't resolve until the VPN went away); 2.11.0 has the permission and logs lookups no DNS server answered.
 - 2.9.2: a restart straight after an unpause could undo it, the same delay as below in the other direction. A finished restore session ends the lockdown and restarts at once; on Android 15 the browser came back paused after the restart, with nothing left that knew to unpause it. Settings Gate now remembers what it unpaused for a minute, unpauses it again after a restart if nothing wants it paused, and holds a forced restart for a few seconds after an unpause.
 - 2.9.1: a restart within seconds of a pause could undo it. Android keeps a new pause in memory for several seconds before saving it, and Settings Gate trusted its own list. The tests caught it with daily limits: on all three versions, an app that had just run out came back unpaused after a restart. Settings Gate now saves the day's usage the moment an app runs out, checks after every start and every minute that apps out of time are still paused, and pauses every lockdown app again at each start (a forced restart straight after a lockdown starts had the same weak spot).
 - A false lockdown right after a restart on Android 17. Android writes the accessibility master value as 0 while services bind, and that had counted as both services switched off.
@@ -497,7 +511,8 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 
 Not covered: Samsung's One UI (the tests use Google's Android, so Samsung's own pop-up view and split
 screen weren't tested, only Android's), the recents screen's own Pin button (the script makes the same
-two system calls), and reset protection on a real phone. Samsung's sleeping-app lists were checked by
+two system calls), reset protection on a real phone, and the site filter on a phone network (the emulators
+use one Wi-Fi-like network). Samsung's sleeping-app lists were checked by
 hand on the S24 FE: they follow Android's battery exemption list.
 
 Results are force-pushed to the `settings-gate-ci-results` branch.
