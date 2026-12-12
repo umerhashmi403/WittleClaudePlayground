@@ -415,7 +415,7 @@ restrictions
 for r in no_debugging_features no_safe_boot no_factory_reset no_add_user no_add_managed_profile \
          no_install_apps no_install_unknown_sources_globally no_uninstall_apps no_control_apps \
          no_config_date_time disallow_config_default_apps no_add_clone_profile no_add_private_profile; do
-  if [ "$r" = no_install_apps ]; then # 2.11: lifted so updates go through; new apps are hidden instead
+  if [ "$r" = no_install_apps ] && [ "$SCENARIO" != upgrade ]; then # 2.11: lifted so updates go through; new apps are hidden instead
     if has_restriction "$r"; then result "rule-$r" FAIL "set, though app updates are allowed by default"
     else result "rule-$r" PASS "lifted while locked: app updates allowed, new apps hidden instead"; fi
   elif has_restriction "$r"; then result "rule-$r" PASS "set"

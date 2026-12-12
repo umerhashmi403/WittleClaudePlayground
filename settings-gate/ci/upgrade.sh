@@ -28,6 +28,12 @@ restrictions
 MISSING=""
 for r in no_install_unknown_sources_globally no_uninstall_apps no_control_apps no_safe_boot no_factory_reset no_add_user; do has_restriction "$r" || MISSING="$MISSING $r"; done
 if [ -z "$MISSING" ]; then result upgrade-rules-kept PASS "rules still set"; else result upgrade-rules-kept FAIL "missing:$MISSING"; fi
+# 2.11: app updates are allowed by default, so after the upgrade the installing rule is lifted
+# (sideloading stays blocked).
+for _ in $(seq 1 10); do eff_has no_install_apps || break; sleep 2; done
+if eff_has no_install_apps; then result upgrade-updates-allowed FAIL "the installing rule is still on after upgrading"
+elif eff_has no_install_unknown_sources_globally; then result upgrade-updates-allowed PASS "installing rule lifted for updates; sideloading still blocked"
+else result upgrade-updates-allowed FAIL "the sideloading rule went off"; fi
 
 enter_password "$PW" admin
 for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
