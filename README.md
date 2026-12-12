@@ -13,5 +13,7 @@ own branch). The project branches are kept as they were; `main` now holds all of
 | [`no-uninstall-launcher/`](no-uninstall-launcher/) | Locked Launcher | Minimal home screen with no way to uninstall apps from it | `locked-launcher.yml` | (workflow artifacts) |
 | [`popup-closer/`](popup-closer/) | Pop-up Closer | Closes any app opened in a pop-up or floating window | `popup-closer.yml` | `ci-results` |
 
+Note: Many of the aforementioned apps may be folded into settings-gate in the future. 
+
 Signing keys are never committed. Release APKs are signed locally with keys kept outside this
 repository.
