@@ -1,4 +1,4 @@
-# WittleClaudePlayground
+# AndroidPlayground
 
 Android self-control tools, one project per folder. Each has its own README, build, and GitHub
 Actions workflow that runs emulator tests when that folder changes (on `main` or on the project's
