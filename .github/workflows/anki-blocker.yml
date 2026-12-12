@@ -6,6 +6,11 @@ on:
       - 'anki-blocker/**'
       - '.github/workflows/anki-blocker.yml'
   workflow_dispatch:
+    inputs:
+      locked_launcher:
+        description: Test with Locked Launcher as Home, including a reboot
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -15,6 +20,8 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
+    env:
+      STUDY_LOCKED_LAUNCHER: ${{ inputs.locked_launcher || github.ref_name == 'anki-blocker' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -38,6 +45,9 @@ jobs:
         run: bash anki-blocker/test/policy.sh
       - name: Build and run policy tests
         run: gradle -p anki-blocker :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Build the repository's Locked Launcher for the integration test
+        if: env.STUDY_LOCKED_LAUNCHER == 'true'
+        run: gradle -p no-uninstall-launcher :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: StudyFirst-APK

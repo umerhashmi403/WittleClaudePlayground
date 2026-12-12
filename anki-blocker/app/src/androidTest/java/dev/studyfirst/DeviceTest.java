@@ -6,6 +6,7 @@ import android.app.UiAutomation;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.database.Cursor;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -21,7 +22,13 @@ import android.content.SharedPreferences;
 public final class DeviceTest extends Instrumentation {
     private UiAutomation ui;
     private ContentResolver db;
-    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+    private boolean lockedLauncher;
+    private static final String HOME = "com.elliot.lockedlauncher";
+    @Override public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        lockedLauncher = arguments != null && "true".equals(arguments.getString("lockedLauncher"));
+        start();
+    }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -42,6 +49,7 @@ public final class DeviceTest extends Instrumentation {
             check(anki.load(0).clear(), "Verified grade in real AnkiDroid");
             exercisePlan(anki);
             exerciseRules(anki);
+            if (lockedLauncher) prepareReboot();
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             Log.e("StudyTest", tree(), error);
@@ -62,10 +70,20 @@ public final class DeviceTest extends Instrumentation {
         seed("Capital of Kenya?", "Nairobi");
         shell(MAIN);
         await(() -> tree().contains("Choose apps"), "Setup visible");
-        shell("settings put secure enabled_accessibility_services dev.studyfirst/dev.studyfirst.StudyGuard");
+        String services = "dev.studyfirst/dev.studyfirst.StudyGuard";
+        if (lockedLauncher) services += ":" + HOME + "/" + HOME + ".UninstallGuardService";
+        shell("settings put secure enabled_accessibility_services " + services);
         shell("settings put secure accessibility_enabled 1");
         await(() -> StudyGuard.connected, "Accessibility connected");
-        shell(MAIN);
+        if (lockedLauncher) {
+            home();
+            shot("launcher");
+            Rect timer = icon("A sample timer");
+            // Use the same position after reboot, outside of instrumentation.
+            Log.i("StudyTest", "TIMER_POSITION " + timer.centerX() + " " + timer.centerY());
+            launchIcon("Study First");
+            await(() -> tree().contains("Choose apps"), "Study First opens from Locked Launcher");
+        } else shell(MAIN);
         tap("Choose apps");
         tap("A sample timer");
         tap("Use selection");
@@ -76,6 +94,16 @@ public final class DeviceTest extends Instrumentation {
         await(() -> tree().contains("Show answer"), "Review only until completed");
         check(plan.locked() && !tree().contains("Edit daily plan"), "Plan cannot be edited");
         check(!plan.configure(false, 0L, "All decks", plan.targets()), "Reject stale settings save");
+        if (lockedLauncher) {
+            check(!plan.blocked(HOME), "Home is exempt");
+            launchIcon("A sample timer");
+            expectReview("A sample timer");
+            shot("launcher-redirect");
+            launchIcon("AnkiDroid");
+            expectReview("AnkiDroid");
+            launchIcon("Study First");
+            await(() -> tree().contains("Show answer"), "Practice accessible directly while locked");
+        }
         redirect(TIMER, "A sample timer");
         redirect(ANKI, "AnkiDroid");
         shot("question");
@@ -100,11 +128,13 @@ public final class DeviceTest extends Instrumentation {
                 "Completion receipt persisted");
         check(anki.load(0).clear(), "Real queue empty after both grades");
         shot("complete");
-        shell(TIMER);
+        if (lockedLauncher) launchIcon("A sample timer");
+        else shell(TIMER);
         await(() -> tree().contains("Timer is available"), "Selected app unlocked");
         SystemClock.sleep(900);
         check(tree().contains("Timer is available"), "Selected app stays available");
-        shell(ANKI);
+        if (lockedLauncher) launchIcon("AnkiDroid");
+        else shell(ANKI);
         await(() -> tree().startsWith("com.ichi2.anki |"), "AnkiDroid editor app unlocked");
         SystemClock.sleep(900);
         check(tree().startsWith("com.ichi2.anki |"), "AnkiDroid stays available");
@@ -163,11 +193,13 @@ public final class DeviceTest extends Instrumentation {
         enterText(secret);
         tap("Verify");
         await(() -> p.canEdit() && tree().contains("Open AnkiDroid"), "Password plus window opens editor");
-        shell(ANKI);
+        if (lockedLauncher) launchIcon("AnkiDroid");
+        else shell(ANKI);
         await(() -> tree().startsWith("com.ichi2.anki |"), "AnkiDroid granted by editing rules");
         check(p.blocked("dev.studyfirst.test") && !p.canConfigure(), "Edit access leaves suite and plan locked");
         SystemClock.sleep(1000);
-        shell(TIMER);
+        if (lockedLauncher) launchIcon("A sample timer");
+        else shell(TIMER);
         await(() -> tree().contains("Check answer"), "Low score still redirects selected app");
         tap("End password session");
         check(p.blocked(Anki.PACKAGE), "Editor relocks when password expires");
@@ -185,8 +217,55 @@ public final class DeviceTest extends Instrumentation {
                 && !p.blocked("dev.studyfirst.test"), "Score unlocks only chosen apps");
         check(anki.correction(card.key()).reps == card.reps + 1, "Corrections never reschedule the original");
         SystemClock.sleep(900);
-        shell(ANKI);
+        if (lockedLauncher) launchIcon("AnkiDroid");
+        else shell(ANKI);
         await(() -> tree().contains("DECK EDITING LOCKED"), "Editor blocked even after practice");
+    }
+
+    private void home() throws Exception {
+        shell("input keyevent KEYCODE_HOME");
+        await(() -> tree().startsWith(HOME + " |") && tree().contains("A sample timer"),
+                "Home displays Locked Launcher's grid");
+        SystemClock.sleep(800);
+        check(tree().startsWith(HOME + " |") && !tree().contains("Uninstall blocker is off"),
+                "Stable Home with launcher guard enabled");
+    }
+
+    private Rect icon(String label) {
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (root != null) {
+            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(label)) {
+                if (n.isEditable() || !label.contentEquals(String.valueOf(n.getText()))
+                        || !n.isVisibleToUser()) continue;
+                Rect r = new Rect();
+                n.getBoundsInScreen(r);
+                if (!r.isEmpty()) return r;
+            }
+        }
+        return null;
+    }
+
+    private void launchIcon(String label) throws Exception {
+        home();
+        if (icon(label) == null) enterText(label);
+        await(() -> icon(label) != null, "Found launcher icon for " + label);
+        SystemClock.sleep(300);
+        Rect r = icon(label);
+        shell("input tap " + r.centerX() + " " + r.centerY());
+        await(() -> !tree().isEmpty() && !tree().startsWith(HOME + " |"),
+                "Left Locked Launcher by tapping " + label);
+    }
+
+    private void prepareReboot() throws Exception {
+        // End with a pending review. The post-boot test uses normal Android input only.
+        seed("Capital of Canada?", "Ottawa");
+        Context ctx = getTargetContext();
+        ctx.getSharedPreferences("study-plan", Context.MODE_PRIVATE).edit()
+                .putLong("done", Plan.today() - 1).commit();
+        launchIcon("A sample timer");
+        await(() -> tree().contains("Canada") && tree().contains("is paused"),
+                "Pending study plan enforced before reboot");
+        home();
     }
 
     private void enterText(String text) {
@@ -205,6 +284,10 @@ public final class DeviceTest extends Instrumentation {
     private void redirect(String intent, String label) throws Exception {
         SystemClock.sleep(850);
         shell(intent);
+        expectReview(label);
+    }
+
+    private void expectReview(String label) {
         await(() -> tree().startsWith("dev.studyfirst |") && tree().contains(label + " is paused")
                 && tree().contains("Show answer"), "Redirected " + label + " to review");
     }
