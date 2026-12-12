@@ -433,7 +433,7 @@ GitHub Actions (`.github/workflows/settings-gate.yml`, on `main` and the `settin
 release APK with a throwaway CI signing key, runs the unit tests (PBKDF2 against RFC 7914 vectors), then
 runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand-ins: a "blocker" with an
 accessibility service and a device admin, and a "sideload" APK, plus three plain apps (SG limit A, B
-and C) to put daily limits on. The tests drive the screen the way a user would.
+and C) to put daily limits on and a stand-in browser for the blocked-sites checks. The tests drive the screen the way a user would.
 
 Results for 2.11.0 (December 12, 2026), from the last full run on Android 15, 16 and 17. The run did
 the main suite twice per version, plus the extended, upgrade and adb cut-off tests.
