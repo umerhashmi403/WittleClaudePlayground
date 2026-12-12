@@ -42,6 +42,11 @@ check_home_after_reboot() {
     local x y
     read -r x y < <(awk '/TIMER_POSITION / {print $(NF-1), $NF}' reports/assertions.txt | tail -1)
     [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]]
+    # Android force-stops the instrumented package at test teardown. Open it
+    # normally once, then leave it alone across the real reboot.
+    adb shell am start -W -n dev.studyfirst/.MainActivity
+    adb shell input keyevent KEYCODE_HOME
+    focus_is "$launcher/.HomeActivity"
     adb logcat -d > reports/before-reboot.log
     adb reboot
     timeout 150 adb wait-for-device

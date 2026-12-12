@@ -20,6 +20,8 @@ public final class StudyGuard extends AccessibilityService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Plan plan;
     private long lastRedirect;
+    private int secondaryWindow = -1;
+    private long secondarySince;
     private boolean registered;
     static volatile boolean connected;
     private final Runnable inspect = this::inspectWindows;
@@ -28,6 +30,7 @@ public final class StudyGuard extends AccessibilityService {
         @Override public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                 Plan.endSession();
+                secondaryWindow = -1;
                 main.removeCallbacks(inspect);
                 main.removeCallbacks(rollover);
             } else scheduleCheck();
@@ -65,18 +68,38 @@ public final class StudyGuard extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (plan == null || !plan.active()) return;
         CharSequence pkg = e.getPackageName();
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && pkg != null && plan.blocked(pkg.toString())) {
-            redirect(pkg.toString());
-        }
-        // A separate window may be visible even if another app keeps focus.
+        // A late event from a dismissed activity must not pull the user back from Home.
+        // Recheck the current window even for packages that were blocked a moment ago.
         main.removeCallbacks(inspect);
         main.postDelayed(inspect, 120);
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && pkg != null && plan.blocked(pkg.toString()) && e.getEventTime() > lastRedirect
+                && stillForeground(pkg.toString(), e.getWindowId())) {
+            redirect(pkg.toString());
+        }
+    }
+
+    private boolean stillForeground(String pkg, int windowId) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null) {
+            boolean matches = pkg.equals(String.valueOf(root.getPackageName()));
+            root.recycle();
+            return matches;
+        }
+        // In the middle of a transition there may be a window but no root yet.
+        boolean focused = false;
+        for (AccessibilityWindowInfo win : getWindows()) {
+            if (win.getId() == windowId && win.isFocused()) focused = true;
+            win.recycle();
+        }
+        return focused;
     }
 
     private void inspectWindows() {
         if (plan == null || !plan.active()) return;
         String target = null;
+        int windowId = -1;
+        boolean focused = false;
         boolean reviewing = false;
         List<AccessibilityWindowInfo> windows = getWindows();
         for (AccessibilityWindowInfo win : windows) {
@@ -84,7 +107,11 @@ public final class StudyGuard extends AccessibilityService {
                 AccessibilityNodeInfo root = win.getRoot();
                 if (root != null) {
                     CharSequence pkg = root.getPackageName();
-                    if (pkg != null && plan.blocked(pkg.toString())) target = pkg.toString();
+                    if (pkg != null && plan.blocked(pkg.toString()) && (target == null || win.isFocused())) {
+                        target = pkg.toString();
+                        windowId = win.getId();
+                        focused = win.isFocused();
+                    }
                     if (win.isFocused() && pkg != null && (getPackageName().contentEquals(pkg)
                             || Plan.SETTINGS_GATE.contentEquals(pkg)
                             || "com.android.settings".contentEquals(pkg))) reviewing = true;
@@ -93,8 +120,21 @@ public final class StudyGuard extends AccessibilityService {
             }
             win.recycle();
         }
-        // Avoid a redirect loop on devices that retain floating windows over the reviewer.
-        if (target != null && !reviewing) redirect(target);
+        if (target == null || reviewing || focused) {
+            secondaryWindow = -1;
+            if (target != null && !reviewing) redirect(target);
+            return;
+        }
+        // Separately visible apps still count. Confirm the same secondary window
+        // persists beyond the transition before acting on an unfocused snapshot.
+        long now = SystemClock.uptimeMillis();
+        if (secondaryWindow != windowId) {
+            secondaryWindow = windowId;
+            secondarySince = now;
+        }
+        long remaining = 350 - (now - secondarySince);
+        if (remaining > 0) main.postDelayed(inspect, remaining);
+        else redirect(target);
     }
 
     private void redirect(String pkg) {

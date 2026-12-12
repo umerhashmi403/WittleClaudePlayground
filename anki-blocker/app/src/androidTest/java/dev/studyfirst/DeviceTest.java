@@ -99,8 +99,14 @@ public final class DeviceTest extends Instrumentation {
             launchIcon("A sample timer");
             expectReview("A sample timer");
             shot("launcher-redirect");
-            launchIcon("AnkiDroid");
-            expectReview("AnkiDroid");
+            for (int i = 0; i < 3; i++) {
+                launchIcon("AnkiDroid");
+                expectReview("AnkiDroid");
+            }
+            launchIcon("Clock");
+            await(() -> tree().contains(".deskclock |"), "Unselected Clock opens from Home");
+            SystemClock.sleep(900);
+            check(tree().contains(".deskclock |"), "Unselected Clock stays in front");
             launchIcon("Study First");
             await(() -> tree().contains("Show answer"), "Practice accessible directly while locked");
         }

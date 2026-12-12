@@ -1,4 +1,4 @@
-# Study First 1.1
+# Study First 1.1.1
 
 Study First (`dev.studyfirst`) works alongside the standard [AnkiDroid](https://play.google.com/store/apps/details?id=com.ichi2.anki) app (`com.ichi2.anki`). Review in Study First to earn access to selected Android apps. Set a separate rule for opening AnkiDroid to add, edit, import, suspend or delete cards.
 
@@ -58,6 +58,14 @@ In [SettingsGate 2.9.3](../settings-gate/README.md), use **Admin options → Pro
 This is an Accessibility-based self-control tool. An app may appear briefly before Android delivers its window event. Floating, split-screen and pinned windows, manufacturer battery policies, other devices and AnkiWeb remain limitations. Test on the intended Samsung device before relying on protection.
 
 ## Build and test
+
+### Locked Launcher
+
+[Locked Launcher](../no-uninstall-launcher) can remain the default Home app. Enable its uninstall blocker and the Study First Accessibility service together. Its initial touch lock can last a minute after startup. After the countdown, use the Study First icon for reviews. Paused icons stay visible and redirect to the review screen when tapped. Version 1.1.1 checks foreground windows before redirecting so late AnkiDroid events do not reopen the reviewer when returning Home.
+
+The **Study First · AnkiDroid** workflow offers a **Test with Locked Launcher as Home** option. This also runs on the `anki-blocker` branch. It builds the existing launcher unchanged, installs it as Home on the disposable Android 15 emulator, and taps icons before and after review. It also reboots with a pending card, waits for the startup lock to expire and tests access without instrumentation. For the same test on a local emulator, build `gradle -p no-uninstall-launcher :app:assembleDebug` as well and set `STUDY_LOCKED_LAUNCHER=true` for the emulator script. This run does not provision SettingsGate.
+
+### Development
 
 Use JDK 17, Gradle 8.9 and Android SDK platform 35. The project is isolated under this directory. From the repository root run
 
