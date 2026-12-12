@@ -856,6 +856,67 @@ else
 fi
 
 # ============================================================================================
+# E10. Blocked sites (2.10): Chrome's managed block list, other browsers paused while any site is
+# blocked, no unblocking without the password.
+# ============================================================================================
+say "E10: blocked sites"
+BROWSER=app.sgtest.browser
+CHROME=com.android.chrome
+if ! sh_ pm path "$CHROME" | grep -q package:; then
+  result sites INFO "no Chrome on this image"
+else
+  # Chrome's first-run screens would cover the page: skip them (debuggable emulator only).
+  sh_ "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line" > /dev/null
+  sh_ am set-debug-app --persistent "$CHROME" > /dev/null 2>&1
+  sh_ am force-stop "$CHROME" > /dev/null
+  chrome_page() { # url name -> blocked | open | other: <focus>
+    sh_ am start -W -a android.intent.action.VIEW -d "$1" -p "$CHROME" > /dev/null 2>&1; sleep 7
+    dump > /dev/null; cp "$DUMP" "$OUT/sites-$2.xml"; shot "sites-$2"
+    if grep -qiE "BLOCKED_BY_ADMINISTRATOR|is blocked|blocked by your|doesn.t allow you to view" "$DUMP"; then echo blocked
+    elif focus | grep -q "$CHROME"; then echo open
+    else echo "other: $(focus)"; fi
+  }
+  B0="$(suspended_state "$BROWSER")"
+  P0="$(chrome_page https://www.example.com/page before)"; home   # Chrome is running from here on
+  open_app; tap_scroll id "$PKG:id/sites" > /dev/null
+  for _ in $(seq 1 20); do focus | grep -q SitesActivity && break; sleep 0.5; done
+  type_into sitesNew "https://www.example.com/" > /dev/null
+  tap_node id "$PKG:id/sitesAdd" > /dev/null; sleep 1.5
+  tap_node any '(block)' --clickable > /dev/null; sleep 2   # the question's Block button
+  LISTED=""; dump > /dev/null && find_node text '(example\.com)' > /dev/null && LISTED=yes
+  NOUN=yes; find_node desc '(unblock example\.com)' > /dev/null && NOUN=""
+  home
+  if [ -n "$LISTED" ] && [ -n "$NOUN" ]; then result sites-add PASS "typed https://www.example.com/ without the password: listed as example.com, no Unblock button"
+  else result sites-add FAIL "listed=${LISTED:-no}, Unblock offered without the password=$([ -n "$NOUN" ] && echo no || echo yes)"; fi
+  BP=""; for _ in $(seq 1 12); do [ "$(suspended_state "$BROWSER")" = true ] && { BP=yes; break; }; sleep 2; done
+  if [ "$B0" != false ]; then result sites-pause-browsers INFO "the stand-in browser wasn't installed or was already paused ($B0)"
+  elif [ -n "$BP" ]; then result sites-pause-browsers PASS "blocking a site paused the other browser (SG test browser)"
+  else result sites-pause-browsers FAIL "the other browser stayed unpaused"; fi
+  # Chrome was running in the background: the new list must reach it without a restart.
+  P1="$(chrome_page https://www.example.com/page blocked)"; home
+  P2="$(chrome_page https://example.org/ control)"; home
+  if [ "$P0" = blocked ]; then result sites-chrome-blocked FAIL "www.example.com/page was blocked before anything was added"
+  elif [ "$P1" = blocked ] && [ "$P2" != blocked ]; then
+    result sites-chrome-blocked PASS "Chrome (already running) showed its blocked page for www.example.com/page; example.org opened ($P2)"
+  else
+    sh_ am force-stop "$CHROME" > /dev/null
+    P1B="$(chrome_page https://www.example.com/page blocked-after-restart)"; home
+    result sites-chrome-blocked FAIL "www.example.com/page: $P1 (after restarting Chrome: $P1B); example.org: $P2"
+  fi
+  # Unblock with the password.
+  enter_password "$PW" admin
+  for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
+  tap_scroll id "$PKG:id/adminSites" > /dev/null
+  for _ in $(seq 1 20); do focus | grep -q SitesActivity && break; sleep 0.5; done
+  tap_node desc '(unblock example\.com)' > /dev/null; sleep 2; home
+  BU=""; for _ in $(seq 1 12); do [ "$(suspended_state "$BROWSER")" = false ] && { BU=yes; break; }; sleep 2; done
+  P3="$(chrome_page https://www.example.com/page unblocked)"; home
+  if [ -n "$BU" ] && [ "$P3" != blocked ]; then result sites-unblock PASS "with the password: example.com unblocked in Chrome ($P3), the other browser unpaused"
+  else result sites-unblock FAIL "other browser unpaused=${BU:-no}; Chrome: $P3"; fi
+  sh_ am force-stop "$CHROME" > /dev/null
+fi
+
+# ============================================================================================
 # E9. Daily limits across a second restart, in a pop-up window, and at midnight (2.9.1). Last,
 # because it restarts with freeform windows switched on and moves the clock forward.
 # ============================================================================================

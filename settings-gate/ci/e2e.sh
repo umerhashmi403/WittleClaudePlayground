@@ -257,8 +257,8 @@ say "install"
 if [ "$SCENARIO" = upgrade ] && [ -n "$OLD_APK" ]; then adb install -r "$OLD_APK" | tail -1; else adb install -r "$SG_APK" | tail -1; fi
 adb install -r -t "$BLOCKER_APK" | tail -1   # -t: test-only, so its admin can be removed below
 adb push "$SIDELOAD_APK" /data/local/tmp/sideload.apk > /dev/null
-if [ "$SCENARIO" = extended ]; then   # plain apps for the daily-limit tests
-  for f in lima limb limc; do adb install -r "$(dirname "$SIDELOAD_APK")/$f.apk" | tail -1; done
+if [ "$SCENARIO" = extended ]; then   # plain apps for the daily-limit tests, and a stand-in browser
+  for f in lima limb limc browser; do adb install -r "$(dirname "$SIDELOAD_APK")/$f.apk" | tail -1; done
 fi
 sh_ chmod 644 /data/local/tmp/sideload.apk
 

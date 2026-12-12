@@ -142,6 +142,12 @@ public class AdminActivity extends Activity {
             startActivity(new Intent(this, LimitsActivity.class)
                     .putExtra(LimitsActivity.EXTRA_ADMIN, true));
         });
+        // Blocked sites with the password: unblocking too.
+        findViewById(R.id.adminSites).setOnClickListener(v -> {
+            Gate.markAdminAuthorized();
+            startActivity(new Intent(this, SitesActivity.class)
+                    .putExtra(SitesActivity.EXTRA_ADMIN, true));
+        });
 
         // Reset protection
         EditText frp = findViewById(R.id.frpAccounts);

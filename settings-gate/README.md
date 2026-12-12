@@ -1,4 +1,4 @@
-# Settings Gate 2.9.3
+# Settings Gate 2.10.0
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy S24 FE, SM-S721U1). It replaces Family Link's
 install approvals and punishes tampering with your blocker apps:
@@ -63,6 +63,12 @@ install approvals and punishes tampering with your blocker apps:
   **Anyone can make limits stricter** (add one, or lower one) from the main screen; **raising or
   removing a limit needs the password**. 2.9.1: an app that ran out stays paused through a restart,
   even one straight after.
+- **Blocked sites (2.10).** Like Family Link's site filter: **anyone can block a site, unblocking
+  needs the password**. Settings Gate gives Chrome a managed block list (Chrome's `URLBlocklist`
+  setting, the one company phone management uses), so a blocked site never loads: Chrome shows its
+  own "blocked" page in the same tab. Only the device owner can change that list. While any site is
+  blocked, every other browser is paused (Samsung Internet, and any browser installed later), and
+  Chrome can't be uninstalled.
 
 The password unlocks **Settings** (the tamper checks, the date and default-apps rules and the paused
 list) and **app installs and uninstalls** separately, each for 5–60 minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
@@ -238,6 +244,10 @@ Common errors:
 
   *Diagnostics mode* adds a notification: open any screen, pull the notification down and tap
   *Capture screen*.
+- **Blocked sites:** *Blocked sites (add only)* on the main screen. Type a site (`example.com`, or a
+  full address: it's trimmed to the site) and tap *Block*. A site covers its subdomains (`www.`,
+  `m.`); a path (`youtube.com/shorts`) blocks just that part. Unblocking is in Admin options ›
+  *Blocked sites (any change)*. A tab that already shows the site keeps it until it's reloaded.
 - **Daily limits:** *Daily limits (make stricter)* on the main screen lists your apps with today's time.
   Type minutes per day next to an app (0 blocks it) and tap *Save limits*. Without the password you can
   only add a limit or lower one; anything else stays as it was. With the password, Admin options ›
@@ -247,6 +257,7 @@ Common errors:
 ## Admin options (password)
 
 - **Daily limits (any change).** The same list, where limits can also be raised or removed.
+- **Blocked sites (any change).** The same list, with an *Unblock* button per site.
 - **Protected apps.** One package name per line. A newly protected app starts with everything it has
   on now expected, plus not paused, unrestricted battery and keeping permissions when unused.
 - **Expected to stay on.** A tick box per item for each protected app, showing whether it's on now.
@@ -370,6 +381,12 @@ Not visible to Settings Gate, so not watched:
   which a device owner can't lock on, so switching it off starts the lockdown instead.
 - **During a Settings unlock nothing is punished.** Protected apps' accessibility services are still
   switched back on, and the always-on rules still apply.
+- **Blocked sites cover Chrome, not every web page.** Apps that show web pages inside themselves
+  (Android's WebView) ignore Chrome's list ([Google](https://support.google.com/chrome/a/answer/9942583));
+  links that open in Chrome's own in-app tabs are covered. Proxies such as Google Translate's page
+  proxy (`translate.goog`) can show a blocked site from another address, so add those too if needed.
+  A browser on the protected-apps list can't be paused. A later step may add a locked always-on VPN
+  that filters blocked sites for every app.
 - **Checked by hand on one Galaxy phone only** (S24 FE, One UI 8.5). The automated tests run on
   Google's Android 15, 16 and 17 emulators.
 
@@ -398,7 +415,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.9.3) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.10.0) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 

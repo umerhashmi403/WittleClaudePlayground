@@ -4,6 +4,10 @@
     <item name="restoreLeave" type="id" />
     <item name="limitsMode" type="id" />
     <item name="limitsSave" type="id" />
+    <item name="sitesMode" type="id" />
+    <item name="sitesNew" type="id" />
+    <item name="sitesAdd" type="id" />
+    <item name="sitesList" type="id" />
     <item name="statusSummary" type="id" />
     <item name="statusLog" type="id" />
     <item name="statusUsage" type="id" />

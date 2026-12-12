@@ -5,6 +5,7 @@ plugins {
 // Test-only stand-in for a blocker app (accessibility service + device admin), used by ci/e2e.sh.
 // "sideload" builds the same app under another package name as the APK to install.
 // "lima", "limb" and "limc" are plain apps (just the activity) to put daily limits on.
+// "browser" is a plain app that opens any web link, for the blocked-sites tests.
 android {
     namespace 'app.sgtest'
     compileSdk 35
@@ -22,11 +23,14 @@ android {
         lima { dimension 'role'; applicationId 'app.sgtest.lima'; manifestPlaceholders = [limLabel: 'SG limit A'] }
         limb { dimension 'role'; applicationId 'app.sgtest.limb'; manifestPlaceholders = [limLabel: 'SG limit B'] }
         limc { dimension 'role'; applicationId 'app.sgtest.limc'; manifestPlaceholders = [limLabel: 'SG limit C'] }
+        // A stand-in browser for the blocked-sites tests: opens any web link.
+        browser { dimension 'role'; applicationId 'app.sgtest.browser' }
     }
     sourceSets {
         lima.manifest.srcFile 'src/limited/AndroidManifest.xml'
         limb.manifest.srcFile 'src/limited/AndroidManifest.xml'
         limc.manifest.srcFile 'src/limited/AndroidManifest.xml'
+        browser.manifest.srcFile 'src/browserapp/AndroidManifest.xml'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

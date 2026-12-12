@@ -57,6 +57,7 @@ public class GuardService extends AccessibilityService {
                 Gate.checkUnpaused(app);
                 Gate.checkWatch(app);
                 Gate.refreshUnlockWarnings(app);
+                Sites.check(app);
                 Gate.checkAdmins(app);
                 if (Gate.inLockdown(app)) Gate.endCalls(app);
             });

@@ -102,6 +102,8 @@ public class MainActivity extends Activity {
         admin.setOnClickListener(v -> checkPassword(Action.ADMIN));
         findViewById(R.id.limits).setOnClickListener(v ->
                 startActivity(new Intent(this, LimitsActivity.class)));
+        findViewById(R.id.sites).setOnClickListener(v ->
+                startActivity(new Intent(this, SitesActivity.class)));
         findViewById(R.id.blockerStatus).setOnClickListener(v ->
                 startActivity(new Intent(this, StatusActivity.class)));
         releaseLockdown.setOnClickListener(v -> checkPassword(Action.RELEASE));

@@ -83,6 +83,12 @@
             android:exported="false"
             android:label="Daily limits" />
 
+        <!-- Blocked sites: anyone can add one; Admin options opens it to unblock too. -->
+        <activity
+            android:name=".SitesActivity"
+            android:exported="false"
+            android:label="Blocked sites" />
+
         <activity
             android:name=".SetupActivity"
             android:exported="false"

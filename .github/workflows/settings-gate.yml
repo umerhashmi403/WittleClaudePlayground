@@ -43,12 +43,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease :testapp:assembleBlockerDebug :testapp:assembleSideloadDebug \
-            :testapp:assembleLimaDebug :testapp:assembleLimbDebug :testapp:assembleLimcDebug
+            :testapp:assembleLimaDebug :testapp:assembleLimbDebug :testapp:assembleLimcDebug :testapp:assembleBrowserDebug
           mkdir -p ../apks
           cp app/build/outputs/apk/release/app-release.apk ../apks/settingsgate.apk
           cp testapp/build/outputs/apk/blocker/debug/testapp-blocker-debug.apk ../apks/blocker.apk
           cp testapp/build/outputs/apk/sideload/debug/testapp-sideload-debug.apk ../apks/sideload.apk
-          for f in lima limb limc; do cp testapp/build/outputs/apk/$f/debug/testapp-$f-debug.apk ../apks/$f.apk; done
+          for f in lima limb limc browser; do cp testapp/build/outputs/apk/$f/debug/testapp-$f-debug.apk ../apks/$f.apk; done
       - name: Previous release (2.5) with the same CI key, for the upgrade test
         run: |
           git worktree add ../../old 1345f01
