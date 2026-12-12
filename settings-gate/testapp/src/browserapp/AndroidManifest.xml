@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A stand-in browser for the blocked-sites tests: a plain app whose activity opens any web link,
+     so Settings Gate must pause it while sites are blocked. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="SG test browser" tools:replace="android:label">
+        <activity android:name="app.sgtest.TestActivity" tools:node="merge">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
+        <service android:name="app.sgtest.BlockerA11y" tools:node="remove" />
+        <receiver android:name="app.sgtest.BlockerAdmin" tools:node="remove" />
+        <service android:name="app.sgtest.BlockerListener" tools:node="remove" />
+        <service android:name="app.sgtest.BlockerFgs" tools:node="remove" />
+        <receiver android:name="app.sgtest.Control" tools:node="remove" />
+        <receiver android:name="app.sgtest.Unarchiver" tools:node="remove" />
+    </application>
+</manifest>

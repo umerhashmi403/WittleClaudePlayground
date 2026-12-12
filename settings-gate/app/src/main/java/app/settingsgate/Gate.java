@@ -92,6 +92,8 @@ final class Gate {
     static final String OPT_PERMIT_A11Y = "permit_a11y";
     static final String OPT_ADMIN_TRIP = "admin_trip";
     static final String OPT_LOCKDOWN = "tamper_lockdown";
+    /** 2.11: app updates go through while app installs are locked; new apps are hidden (Installs). */
+    static final String OPT_UPDATES = "updates_while_locked";
     private static final String K_BATTERY_SEEN = "battery_exempt_seen"; // exempt when last looked (auto-expect)
     private static final String K_BATTERY_LIFT = "battery_lift";        // "pkg elapsed-until": battery helper
     private static final String K_EXPECTED = "expected";            // permissions expected on, one per line
@@ -159,7 +161,8 @@ final class Gate {
             case "no_add_private_profile":
                 return "No Private space";
             case UserManager.DISALLOW_INSTALL_APPS:
-                return "No installing or updating apps, Play Store included";
+                return "No installing apps, Play Store included (updates too, unless app updates are "
+                        + "allowed under Protections)";
             case UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY:
                 return "No sideloading APKs (to sideload, also switch off the installing rule above; the app "
                         + "you install from needs Install unknown apps in Settings)";
@@ -1490,7 +1493,7 @@ final class Gate {
      */
     static Set<String> heldByOthers(Context c, String key) {
         Set<String> out = new LinkedHashSet<>();
-        for (String k : new String[] {K_SUSPENDED, K_LOCKDOWN_SUSPENDED, Limits.K_SUSPENDED}) {
+        for (String k : new String[] {K_SUSPENDED, K_LOCKDOWN_SUSPENDED, Limits.K_SUSPENDED, Sites.K_SUSPENDED}) {
             if (!k.equals(key)) out.addAll(getSet(c, k));
         }
         return out;
@@ -1635,8 +1638,10 @@ final class Gate {
         }
         step("hardening", () -> applyRules(c, HARDENING, true));
         step("app rules", () -> applyRules(c, APP_RULES, !appsOpen));
+        step("new apps", () -> Installs.apply(c));
         step("settings rules", () -> applyRules(c, SETTINGS_RULES, !settingsOpen));
         step("protected apps", () -> protectApps(c));
+        step("blocked sites", () -> Sites.apply(c));
         step("accessibility", () -> restoreAccessibility(c));
         step("expected permissions", () -> grantExpectedPermissions(c));
         step("watch", () -> checkWatch(c));
@@ -1757,6 +1762,9 @@ final class Gate {
         for (String r : rules) {
             if (Build.VERSION.SDK_INT < ruleMinSdk(r)) continue;
             boolean want = lockedNow && isRuleOn(c, r);
+            // Android's installing rule also stops updates; with updates allowed it stays lifted,
+            // sideloading stays blocked, and a new app is hidden as soon as it appears.
+            if (r.equals(UserManager.DISALLOW_INSTALL_APPS) && isOptOn(c, OPT_UPDATES)) want = false;
             boolean have = current != null && current.getBoolean(r, false);
             try {
                 if (want && !have) dpm.addUserRestriction(admin, r);

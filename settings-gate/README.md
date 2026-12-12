@@ -1,4 +1,4 @@
-# Settings Gate 2.9.3
+# Settings Gate 2.11.0
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy S24 FE, SM-S721U1). It replaces Family Link's
 install approvals and punishes tampering with your blocker apps:
@@ -56,13 +56,24 @@ install approvals and punishes tampering with your blocker apps:
   services while Settings is locked.
 - **Reset protection (2.6, optional).** After a recovery-mode reset, only the Google accounts you name
   can set the phone up again.
-- **App installs behind the password.** No installs or updates (Play Store included), sideloading,
-  uninstalls or force stops until app installs are unlocked.
+- **App installs behind the password.** No new installs (Play Store included), sideloading,
+  uninstalls or force stops until app installs are unlocked. 2.11: updates of apps already on the
+  phone go through while locked (an option, on by default). Android can't tell an update from a new
+  install, so a new app that appears while installs are locked is hidden at once (it can't be opened
+  and isn't shown) until app installs are unlocked.
 - **Daily limits (2.7).** Minutes per day for apps that aren't protected, like Family Link's app
   limits. When an app's time is used up it's paused until midnight, with a warning 5 minutes before.
   **Anyone can make limits stricter** (add one, or lower one) from the main screen; **raising or
   removing a limit needs the password**. 2.9.1: an app that ran out stays paused through a restart,
   even one straight after.
+- **Blocked sites (2.10).** Like Family Link's site filter: **anyone can block a site, unblocking
+  needs the password**. Settings Gate gives Chrome a managed block list (Chrome's `URLBlocklist`
+  setting, the one company phone management uses), so a blocked site never loads: Chrome shows its
+  own "blocked" page in the same tab. Only the device owner can change that list. While any site is
+  blocked, every other browser is paused (Samsung Internet, and any browser installed later).
+  2.11: the same sites are blocked in every other app too, by a DNS-only VPN that Settings Gate makes
+  the always-on VPN, with VPN settings locked; there a blocked site just fails to load. Chrome stays
+  an ordinary app, so lockdowns and daily limits can still pause it.
 
 The password unlocks **Settings** (the tamper checks, the date and default-apps rules and the paused
 list) and **app installs and uninstalls** separately, each for 5–60 minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
@@ -205,8 +216,9 @@ Common errors:
   or the notification, lists it and asks before locking. A box ticked in Admin options before its
   switch is on (a battery exemption, say) shows up there too.
 - **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
-  uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
-  and then.
+  uninstalls*. Settings stays locked. Since 2.11, Play Store and Galaxy Store updates go through
+  without it (Admin options › Protections: *Allow app updates*); a new app installed while locked is
+  hidden, and comes back the next time app installs are unlocked (Blocker status logs both).
 - **Blocker status:** on the main screen, no password. Shows whether each protected app's
   accessibility service is running, its foreground services, and whether it's exempt from battery
   optimisation, with a log. Without usage access it has a button to Settings › Usage access to grant
@@ -238,6 +250,10 @@ Common errors:
 
   *Diagnostics mode* adds a notification: open any screen, pull the notification down and tap
   *Capture screen*.
+- **Blocked sites:** *Blocked sites (add only)* on the main screen. Type a site (`example.com`, or a
+  full address: it's trimmed to the site) and tap *Block*. A site covers its subdomains (`www.`,
+  `m.`); a path (`youtube.com/shorts`) blocks just that part. Unblocking is in Admin options ›
+  *Blocked sites (any change)*. A tab that already shows the site keeps it until it's reloaded.
 - **Daily limits:** *Daily limits (make stricter)* on the main screen lists your apps with today's time.
   Type minutes per day next to an app (0 blocks it) and tap *Save limits*. Without the password you can
   only add a limit or lower one; anything else stays as it was. With the password, Admin options ›
@@ -247,6 +263,7 @@ Common errors:
 ## Admin options (password)
 
 - **Daily limits (any change).** The same list, where limits can also be raised or removed.
+- **Blocked sites (any change).** The same list, with an *Unblock* button per site.
 - **Protected apps.** One package name per line. A newly protected app starts with everything it has
   on now expected, plus not paused, unrestricted battery and keeping permissions when unused.
 - **Expected to stay on.** A tick box per item for each protected app, showing whether it's on now.
@@ -266,7 +283,7 @@ Common errors:
   account can take up to 72 hours to count. If every named account is lost, a recovery-mode reset leaves
   the phone stuck at setup until the manufacturer unlocks it.
 - **Protections** (all on): watchdog; restart on pinning; accessibility allow-list;
-  device-admin tripwire; tamper lockdown.
+  device-admin tripwire; tamper lockdown; app updates while installs are locked (2.11).
 - **Rules** (all on, each can be switched off):
 
 | Rule | Lifted while |
@@ -278,7 +295,7 @@ Common errors:
 | No work profiles or Secure Folder | never |
 | No app clones (Android 14+) | never |
 | No Private space (Android 15+) | never |
-| No installing or updating apps, Play Store included | app installs unlocked |
+| No installing apps, Play Store included (with app updates allowed, the rule itself is lifted and new apps are hidden instead) | app installs unlocked |
 | No sideloading APKs | app installs unlocked |
 | No uninstalling apps | app installs unlocked |
 | No force stop, disable or clear data | app installs unlocked |
@@ -351,7 +368,8 @@ Not visible to Settings Gate, so not watched:
 - **Daily limits count screen time only.** Time counts while an app has a window on screen and the
   phone is unlocked, sampled by the watchdog every 3 seconds (split screen, pop-up view and
   picture-in-picture count). Audio playing with the screen off doesn't count. The home screen app,
-  the phone app, protected apps and apps on the paused list can't be limited. Moving the clock or
+  the phone app, protected apps and apps on the paused list can't be limited (Chrome isn't a
+  protected app, so it can be). Moving the clock or
   time zone back doesn't start a new day early. An app Android won't pause is closed by the watchdog
   instead. Android keeps a new pause in memory for a few seconds before saving it, so since 2.9.1
   Settings Gate saves the day's usage the moment an app runs out and checks after every start, and
@@ -370,6 +388,15 @@ Not visible to Settings Gate, so not watched:
   which a device owner can't lock on, so switching it off starts the lockdown instead.
 - **During a Settings unlock nothing is punished.** Protected apps' accessibility services are still
   switched back on, and the always-on rules still apply.
+- **Blocked sites: Chrome by address, other apps by name.** Apps that show web pages inside
+  themselves (Android's WebView) ignore Chrome's list ([Google](https://support.google.com/chrome/a/answer/9942583)),
+  so since 2.11 the VPN answers "no such site" when any app looks up a blocked site or its
+  subdomains. It sees names only, so a path entry (`youtube.com/shorts`) is Chrome's alone. While a
+  site is blocked: no other VPN app can be used, Private DNS is held at *Automatic* (a fixed Private
+  DNS server would answer outside the filter), and an app with its own built-in DNS service could
+  get past the VPN. Proxies such as Google Translate's page proxy (`translate.goog`) can show a
+  blocked site from another address, so add those too if needed. A browser on the protected-apps
+  list can't be paused.
 - **Checked by hand on one Galaxy phone only** (S24 FE, One UI 8.5). The automated tests run on
   Google's Android 15, 16 and 17 emulators.
 
@@ -398,7 +425,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.9.3) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.11.0) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 
@@ -408,23 +435,25 @@ runs `ci/e2e.sh` on Android 15, 16 and 17 emulators. `testapp/` builds two stand
 accessibility service and a device admin, and a "sideload" APK, plus three plain apps (SG limit A, B
 and C) to put daily limits on. The tests drive the screen the way a user would.
 
-Results for 2.9.3 (December 9, 2026), from the last full run on Android 15, 16 and 17. The run did
+Results for 2.11.0 (December 12, 2026), from the last full run on Android 15, 16 and 17. The run did
 the main suite twice per version, plus the extended, upgrade and adb cut-off tests.
 
 **Main suite (87 checks):**
 
 - Android 15 and 16 passed every check, in both runs.
-- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off. (In one run of the previous build the screen stayed black after the device-admin restart, so the password couldn't be typed; it didn't happen again in this run.)
+- Android 17 passed every check except the stock Wi-Fi tile, which disconnects instead of switching Wi-Fi off.
 - What they cover:
   - Settings opens and stays open while locked; switching display over other apps off with Settings' own switch started the lockdown.
   - Notification access, alarms and modify system settings switched off each started the lockdown.
   - A Settings unlock allowed changes; relocking with one still off started the lockdown; a restart ended the unlock.
-  - 2.9.3: with display over other apps off during the unlock, the countdown notification read "Relocking will start the lockdown: SG test blocker (Display over other apps)", and *Lock now* asked first; *Not now* kept Settings unlocked.
+  - With display over other apps off during the unlock, the countdown notification read "Relocking will start the lockdown: SG test blocker (Display over other apps)", and *Lock now* asked first; *Not now* kept Settings unlocked.
   - Pinning Settings restarted the phone.
+  - 2.11: with installs locked, a new app installed from adb was hidden within about a second, and shown again once app installs were unlocked; an update to an app already on the phone went through and the app stayed visible; sideloading from the file manager stayed blocked; uninstalling was refused.
   - Both install rules switched off in Admin options allowed an APK to install with everything else locked.
   - Battery exemption removed while locked: lockdown. The blocker's own *Remove permissions if unused* switched on: no lockdown, since Android keeps it off for every app on a device-owner phone.
 
-**Upgrade from 2.5 to 2.9.3, in place on a set-up phone:** all 30 checks on 15, 16 and 17.
+**Upgrade from 2.5 to 2.11.0, in place on a set-up phone:** all 31 checks on 15, 16 and 17, including
+the installing rule lifted for updates afterwards, with sideloading still blocked.
 
 **adb cut-off on 17:** setting the password cut adb off.
 
@@ -442,6 +471,17 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 | Restart straight after a lockdown | The emulator restarted within a second of the lockdown starting; every app was paused again after the restart. |
 | Pausing a protected app | Android refused ("protected package") even with app installs unlocked. |
 | Idle CPU | 0.09–0.18% with the screen on (55–110 ms per minute), 50–70 ms per minute with it off |
+
+**Blocked sites (2.10 and 2.11, extended tests, all passed on 15, 16 and 17):**
+
+| Check | Result |
+|---|---|
+| Add without the password | `https://www.example.com/` typed in was listed as example.com, with no *Unblock* button. |
+| Other browsers | A second browser (the test's stand-in) was paused as soon as a site was blocked. |
+| Chrome | Already running, it showed its own blocked page for www.example.com/page in the same tab; example.org still opened. |
+| Site filter (VPN) | Always-on VPN set, with VPN settings locked. For other apps www.example.com didn't resolve ("unknown host") while example.org did. |
+| Unblock with the password | example.com opened in Chrome again and the other browser was unpaused. |
+| Nothing blocked | The VPN went away, VPN settings were unlocked, and www.example.com resolved again. |
 
 **Daily limits (extended tests, all passed on 15, 16 and 17):**
 
@@ -462,6 +502,7 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 
 **Fixed along the way:**
 
+- 2.11: the site filter lacked the internet permission, so it could block names but not pass any other lookup on: with a site blocked, nothing would have loaded in any app, Chrome included. The tests caught it (example.org didn't resolve until the VPN went away); 2.11.0 has the permission and logs lookups no DNS server answered.
 - 2.9.2: a restart straight after an unpause could undo it, the same delay as below in the other direction. A finished restore session ends the lockdown and restarts at once; on Android 15 the browser came back paused after the restart, with nothing left that knew to unpause it. Settings Gate now remembers what it unpaused for a minute, unpauses it again after a restart if nothing wants it paused, and holds a forced restart for a few seconds after an unpause.
 - 2.9.1: a restart within seconds of a pause could undo it. Android keeps a new pause in memory for several seconds before saving it, and Settings Gate trusted its own list. The tests caught it with daily limits: on all three versions, an app that had just run out came back unpaused after a restart. Settings Gate now saves the day's usage the moment an app runs out, checks after every start and every minute that apps out of time are still paused, and pauses every lockdown app again at each start (a forced restart straight after a lockdown starts had the same weak spot).
 - A false lockdown right after a restart on Android 17. Android writes the accessibility master value as 0 while services bind, and that had counted as both services switched off.
@@ -470,7 +511,8 @@ the main suite twice per version, plus the extended, upgrade and adb cut-off tes
 
 Not covered: Samsung's One UI (the tests use Google's Android, so Samsung's own pop-up view and split
 screen weren't tested, only Android's), the recents screen's own Pin button (the script makes the same
-two system calls), and reset protection on a real phone. Samsung's sleeping-app lists were checked by
+two system calls), reset protection on a real phone, and the site filter on a phone network (the emulators
+use one Wi-Fi-like network). Samsung's sleeping-app lists were checked by
 hand on the S24 FE: they follow Android's battery exemption list.
 
 Results are force-pushed to the `settings-gate-ci-results` branch.

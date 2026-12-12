@@ -545,6 +545,18 @@ final class Diagnostics {
         section(sb, "Digital Wellbeing (com.samsung.android.forest)");
         safe(sb, () -> probePackage(sb, c, "com.samsung.android.forest"));
 
+        section(sb, "Blocked sites");
+        safe(sb, () -> {
+            line(sb, "sites", String.join(", ", Sites.sites(c)));
+            line(sb, "Chrome installed", String.valueOf(Gate.isInstalled(c, Sites.CHROME)));
+            line(sb, "Chrome's managed list now", Sites.chromeListNow(c));
+            line(sb, "paused browsers", String.join(", ", Sites.pausedBrowsers(c)));
+            line(sb, "browsers found (besides Chrome)", String.join(", ", Sites.otherBrowsers(c)));
+            line(sb, "site filter (other apps)", SiteVpn.state(c));
+            line(sb, "app updates while installs are locked", String.valueOf(Gate.isOptOn(c, Gate.OPT_UPDATES)));
+            line(sb, "new apps hidden until installs unlock", String.join(", ", Installs.held(c)));
+        });
+
         section(sb, "Daily limits");
         safe(sb, () -> {
             line(sb, "limits", String.valueOf(Limits.limits(c)));

@@ -141,6 +141,13 @@
                 android:text="Daily limits (make stricter)" />
 
             <Button
+                android:id="@+id/sites"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Blocked sites (add only)" />
+
+            <Button
                 android:id="@+id/blockerStatus"
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="match_parent"
