@@ -283,6 +283,9 @@ else
       tap_node id "$PKG:id/protectedList" || { cp "$DUMP" "$OUT/protect-two.xml"; echo "list not found"; return 1; }
       sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 1 60)) > /dev/null
       sh_ input text "$BLOCKER,$SIDELOAD" > /dev/null; sleep 0.5
+      # The Save button can sit at the very bottom, under the gesture bar, where a tap doesn't reach
+      # the app: scroll it up first.
+      up_swipe
       find_scroll "$PKG:id/saveProtected" || { cp "$DUMP" "$OUT/protect-two-nosave.xml"; echo "save not found"; return 1; }
       sleep 2; dump && cp "$DUMP" "$OUT/protect-two-dialog.xml"
       # A tap that landed while the page was still scrolling saves nothing: no question, and the
@@ -922,6 +925,7 @@ else
   VPN=""; for _ in $(seq 1 15); do [ "$(always_on)" = "$PKG" ] && { VPN=yes; break; }; sleep 2; done
   sleep 3; restrictions
   R1="$(lookup www.example.com)"; R2="$(lookup example.org)"
+  { sh_ dumpsys connectivity | grep -iE "VPN|DnsAddresses" | head -20; timeout 20 adb logcat -d -s SettingsGate:W | grep -i "site filter" | tail -20; } > "$OUT/sites-vpn.txt" 2>&1
   if [ -z "$VPN" ]; then result sites-vpn FAIL "Settings Gate didn't become the always-on VPN (always-on: $(always_on))"
   elif ! eff_has no_config_vpn; then result sites-vpn FAIL "always-on VPN on, but VPN settings weren't locked"
   elif echo "$R1" | grep -qiE "unknown host|bad address|not known"; then

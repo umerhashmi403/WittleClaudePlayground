@@ -47,6 +47,10 @@ public class SiteVpn extends VpnService {
     static volatile SiteVpn running;
     static final AtomicLong lookups = new AtomicLong();
     static final AtomicLong blocked = new AtomicLong();
+    static final AtomicLong forwarded = new AtomicLong();
+    static final AtomicLong failed = new AtomicLong();
+    static volatile String lastError = "";
+    private static volatile long lastErrorLog;
     static volatile String upstreamNow = "";
 
     private ParcelFileDescriptor tun;
@@ -134,6 +138,8 @@ public class SiteVpn extends VpnService {
         return "always-on VPN: " + (always == null ? "none" : always)
                 + "; filter " + (running != null ? "running" : "not running")
                 + "; lookups " + lookups.get() + ", blocked " + blocked.get()
+                + ", passed on " + forwarded.get() + ", unanswered " + failed.get()
+                + (lastError.isEmpty() ? "" : " (last: " + lastError + ")")
                 + (upstreamNow.isEmpty() ? "" : "; upstream " + upstreamNow);
     }
 
@@ -281,10 +287,17 @@ public class SiteVpn extends VpnService {
                 byte[] dns = new byte[in.getLength()];
                 System.arraycopy(resp, 0, dns, 0, dns.length);
                 write(Dns.reply(q, dns));
+                forwarded.incrementAndGet();
                 return;
             } catch (IOException | RuntimeException e) {
-                // try the next server
+                lastError = server.getHostAddress() + ": " + e;
             }
+        }
+        failed.incrementAndGet();
+        long now = System.currentTimeMillis();
+        if (now - lastErrorLog > 60_000) { // at most once a minute
+            lastErrorLog = now;
+            Log.w(Gate.TAG, "site filter: no DNS server answered " + q.name + " (" + lastError + ")");
         }
     }
 
