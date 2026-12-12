@@ -1,0 +1,6 @@
+[e2e 04:14:13] install
+[e2e 04:14:26] pre-setting the USB-debugging rule off so adb can keep driving
+[e2e 04:30:26] pin attempt via: launcher-style pin of task 17 (attempt 1)
+[e2e 04:34:04] waiting out the 1-minute lockout
+[e2e 04:36:34] waiting for the 5-minute timer, display over other apps still off
+[e2e 04:43:19] collecting logs

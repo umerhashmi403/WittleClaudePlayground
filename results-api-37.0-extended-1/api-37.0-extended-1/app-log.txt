@@ -1,0 +1,47 @@
+--------- beginning of main
+I/SettingsGate( 1255): watchdog connected at uptime 16 s
+I/SettingsGate( 1255): log: SG test blocker: accessibility service switched on but not running
+W/SettingsGate( 1255): can't read usage events
+W/SettingsGate( 1255): java.lang.IllegalStateException: User (with userId=0) is locked or not running
+W/SettingsGate( 1255): 	at android.os.Parcel.createExceptionOrNull(Parcel.java:3400)
+W/SettingsGate( 1255): 	at android.os.Parcel.createException(Parcel.java:3376)
+W/SettingsGate( 1255): 	at android.os.Parcel.readException(Parcel.java:3359)
+W/SettingsGate( 1255): 	at android.os.Parcel.readException(Parcel.java:3301)
+W/SettingsGate( 1255): 	at android.app.usage.IUsageStatsManager$Stub$Proxy.queryEvents(IUsageStatsManager.java:987)
+W/SettingsGate( 1255): 	at android.app.usage.UsageStatsManager.queryEvents(UsageStatsManager.java:598)
+W/SettingsGate( 1255): 	at app.settingsgate.BlockerLog.checkForegroundServices(BlockerLog.java:192)
+W/SettingsGate( 1255): 	at app.settingsgate.GuardService$1.lambda$run$0(GuardService.java:55)
+W/SettingsGate( 1255): 	at app.settingsgate.GuardService$1.$r8$lambda$Odam24J3MdnTKRGRxi8LiO2DPHg(GuardService.java:0)
+W/SettingsGate( 1255): 	at app.settingsgate.GuardService$1$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+W/SettingsGate( 1255): 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
+W/SettingsGate( 1255): 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
+W/SettingsGate( 1255): 	at java.lang.Thread.run(Thread.java:1572)
+W/SettingsGate( 1255): Caused by: android.os.RemoteException: Remote stack trace:
+W/SettingsGate( 1255): 	at com.android.server.pm.ShortcutService$$ExternalSyntheticBUOutline0.m(R8$$SyntheticClass:0)
+W/SettingsGate( 1255): 	at com.android.server.pm.ShortcutService.throwIfUserLockedL(ShortcutService.java:1425)
+W/SettingsGate( 1255): 	at com.android.server.pm.ShortcutService.hasShortcutHostPermissionInner(ShortcutService.java:2926)
+W/SettingsGate( 1255): 	at com.android.server.pm.ShortcutService.hasShortcutHostPermission(ShortcutService.java:2887)
+W/SettingsGate( 1255): 	at com.android.server.pm.ShortcutService$LocalService.hasShortcutHostPermission(ShortcutService.java:3618)
+W/SettingsGate( 1255): 
+I/SettingsGate( 1255): log: SG test blocker: accessibility service running
+I/SettingsGate( 1255): watchdog connected at uptime 66 s
+I/SettingsGate( 1255): watchdog connected at uptime 69 s
+I/SettingsGate( 1255): watchdog connected at uptime 74 s
+I/SettingsGate( 1255): watchdog connected at uptime 78 s
+I/SettingsGate( 1255): daily limits saved
+I/SettingsGate( 1255): watchdog connected at uptime 86 s
+I/SettingsGate( 1255): watchdog connected at uptime 89 s
+I/SettingsGate( 1255): daily limits: paused [com.google.android.contacts], unpaused []
+I/SettingsGate( 1255): watchdog closed an out-of-time app
+I/SettingsGate( 1255): watchdog closed an out-of-time app
+I/SettingsGate( 1255): watchdog closed an out-of-time app
+I/SettingsGate( 1255): watchdog connected at uptime 157 s
+I/SettingsGate( 1255): watchdog connected at uptime 160 s
+I/SettingsGate( 1255): watchdog connected at uptime 163 s
+I/SettingsGate( 1255): watchdog connected at uptime 166 s
+I/SettingsGate( 1255): watchdog connected at uptime 170 s
+I/SettingsGate( 1255): an unlock ended: re-applying the rules
+I/SettingsGate( 1255): daily limits: new day 2026-12-13
+I/SettingsGate( 1255): daily limits: paused [], unpaused [app.sgtest.lima, app.sgtest.limb, app.sgtest.limc, com.google.android.contacts]
+I/SettingsGate( 1255): watchdog connected at uptime 208 s
+I/SettingsGate( 1255): watchdog connected at uptime 211 s

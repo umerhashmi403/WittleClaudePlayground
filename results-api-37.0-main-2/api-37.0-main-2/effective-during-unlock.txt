@@ -1,0 +1,9 @@
+no_add_private_profile
+no_add_user
+no_control_apps
+no_install_unknown_sources_globally
+no_uninstall_apps
+no_add_managed_profile
+no_factory_reset
+no_add_clone_profile
+no_safe_boot

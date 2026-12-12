@@ -1,0 +1,37 @@
+environment | INFO | scenario=upgrade sdk=35 release=15 screen=1080x2400
+set-device-owner | PASS | attempt 1
+grant-secure-settings | PASS | pm grant accepted
+watchdog-switched-on | PASS | the app enabled its own watchdog after the password was set
+a11y-trace | INFO | after setup: app.sgtest.blocker/app.sgtest.BlockerA11y | after device owner: app.sgtest.blocker/app.sgtest.BlockerA11y | before protecting: app.sgtest.blocker/app.sgtest.BlockerA11y:app.settingsgate/app.settingsgate.GuardService
+admin-protect-blocker | PASS | saved; status: text='app.sgtest.blocker\nAccessibility kept on:\n  app.sgtest.blocker/app.sgtest.BlockerA11y\nDevice admin watched:\n  app.sgtest.blocker/app.sgtest.BlockerAdm
+watch-list | PASS | expected by default: accessibility, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions
+rule-no_debugging_features | INFO | off, pre-set for this scenario (see adb-lock run)
+rule-no_safe_boot | PASS | set
+rule-no_factory_reset | PASS | set
+rule-no_add_user | PASS | set
+rule-no_add_managed_profile | PASS | set
+rule-no_install_apps | PASS | set
+rule-no_install_unknown_sources_globally | PASS | set
+rule-no_uninstall_apps | PASS | set
+rule-no_control_apps | PASS | set
+rule-no_config_date_time | PASS | set
+rule-disallow_config_default_apps | PASS | set
+rule-no_add_clone_profile | PASS | set
+rule-no_add_private_profile | PASS | set
+permitted-accessibility | INFO |       permittedAccessibilityServices=[app.settingsgate, app.sgtest.blocker]       suspendedPackages=[com.google.android.youtube, com.google.android.googlequicksearchbox, com.google.android.apps.messaging, com.google.android.apps.safetyhub, com.android.camera2, com.android.stk, com.google.android.des
+upgrade-from | INFO | set up with Settings Gate 2.5
+upgrade-before-settings | PASS | opened (com.android.settings/.homepage.SettingsHomepageActivity) and was closed; seen at ~542 ms, gone by ~1608 ms
+upgrade-install | PASS | 2.5 -> 2.11.0 installed over it
+upgrade-still-owner | PASS | still device owner
+upgrade-watchdog-on | PASS | the accessibility service (now the watchdog) still on
+upgrade-settings-opens | PASS | opened while locked and stayed open: com.android.settings/com.android.settings.homepage.SettingsHomepageActivity
+upgrade-rules-kept | PASS | rules still set
+upgrade-updates-allowed | PASS | installing rule lifted for updates; sideloading still blocked
+upgrade-password-kept | PASS | the old password opens Admin options
+upgrade-not-paused-added | PASS | the protected blocker is now expected not paused
+upgrade-expectations-kept | PASS | earlier expectations kept
+upgrade-guard-list | PASS | Digital Wellbeing added to the saved list
+upgrade-lockdown | PASS | lockdown started
+upgrade-lockdown-release | PASS | restored, then released with the password
+upgrade-limits-screen | PASS | Daily limits opens
+core failures: 0

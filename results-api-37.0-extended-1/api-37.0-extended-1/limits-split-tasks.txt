@@ -1,0 +1,38 @@
+  * Task{776d110 #4 name=SplitRoot type=undefined U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=2}
+    * Task{3aa1409 #5 name=main type=undefined U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+      * Task{c89380 #28 type=standard A=10237:app.sgtest.limb U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          rootOfTask=true task=Task{c89380 #28 type=standard A=10237:app.sgtest.limb}
+    * Task{97b760e #6 name=side type=undefined U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+      * Task{aa5c491 #27 type=standard A=10238:app.sgtest.limc U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          rootOfTask=true task=Task{aa5c491 #27 type=standard A=10238:app.sgtest.limc}
+  * Task{f767142 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+    * Task{4dbeb8d #2 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+        rootOfTask=true task=Task{4dbeb8d #2 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity}
+  * Task{7a6141a #26 type=standard A=10234:app.settingsgate U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+      rootOfTask=false task=Task{7a6141a #26 type=standard A=10234:app.settingsgate}
+      rootOfTask=true task=Task{7a6141a #26 type=standard A=10234:app.settingsgate}
+  * Task{4d1d1d3 #3 name=Bubbles type=undefined U=0 visible=false visibleRequested=false mode=multi-window translucent=true sz=1}
+    * Task{5e8c8ca #0 name=Bubbles-visibility-barrier type=undefined U=0 rootTaskId=3 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
+  topDisplayFocusedRootTask=Task{776d110 #4 name=SplitRoot type=undefined}
+  deepestLastOrientationSource=Task{97b760e #6 name=side type=undefined}
+      mPreferredTopFocusableRootTask=Task{776d110 #4 name=SplitRoot type=undefined}
+      mLastFocusedRootTask=Task{776d110 #4 name=SplitRoot type=undefined}
+      * Task{776d110 #4 name=SplitRoot type=undefined U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=2}
+        * Task{3aa1409 #5 name=main type=undefined U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          * Task{c89380 #28 type=standard A=10237:app.sgtest.limb U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+        * Task{97b760e #6 name=side type=undefined U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          * Task{aa5c491 #27 type=standard A=10238:app.sgtest.limc U=0 rootTaskId=4 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+      * Task{f767142 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+        * Task{4dbeb8d #2 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+      * Task{7a6141a #26 type=standard A=10234:app.settingsgate U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+      * Task{4d1d1d3 #3 name=Bubbles type=undefined U=0 visible=false visibleRequested=false mode=multi-window translucent=true sz=1}
+        * Task{5e8c8ca #0 name=Bubbles-visibility-barrier type=undefined U=0 rootTaskId=3 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
+        (fullscreen) Task{f767142 #1 type=home}
+        (multi-window) Task{4d1d1d3 #3 name=Bubbles type=undefined}
+        (fullscreen) Task{776d110 #4 name=SplitRoot type=undefined}
+        (multi-window) Task{3aa1409 #5 name=main type=undefined}
+        (multi-window) Task{97b760e #6 name=side type=undefined}
+        (multi-window) Task{5e8c8ca #0 name=Bubbles-visibility-barrier type=undefined}
+        (fullscreen) Task{7a6141a #26 type=standard A=10234:app.settingsgate}
+        (multi-window) Task{aa5c491 #27 type=standard A=10238:app.sgtest.limc}
+        (multi-window) Task{c89380 #28 type=standard A=10237:app.sgtest.limb}

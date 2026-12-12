@@ -1,0 +1,5 @@
+environment | INFO | scenario=adb-lock sdk=37 release=17 screen=1080x2400
+set-device-owner | PASS | attempt 1
+grant-secure-settings | PASS | pm grant accepted
+default-hardening-cuts-adb | PASS | adb lost about 1s after the password was set
+core failures: 0

@@ -1,0 +1,97 @@
+environment | INFO | scenario=main sdk=37 release=17 screen=1080x2400
+set-device-owner | PASS | attempt 1
+grant-secure-settings | PASS | pm grant accepted
+watchdog-switched-on | PASS | the app enabled its own watchdog after the password was set
+a11y-trace | INFO | after setup: app.sgtest.blocker/app.sgtest.BlockerA11y | after device owner: app.sgtest.blocker/app.sgtest.BlockerA11y | before protecting: app.sgtest.blocker/app.sgtest.BlockerA11y:app.settingsgate/app.settingsgate.GuardService
+admin-protect-blocker | PASS | saved; status: text='app.sgtest.blocker\nAccessibility kept on:\n  app.sgtest.blocker/app.sgtest.BlockerA11y\nDevice admin watched:\n  app.sgtest.blocker/app.sgtest.BlockerAdm
+watch-list | PASS | expected by default: accessibility, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions
+rule-no_debugging_features | INFO | off, pre-set for this scenario (see adb-lock run)
+rule-no_safe_boot | PASS | set
+rule-no_factory_reset | PASS | set
+rule-no_add_user | PASS | set
+rule-no_add_managed_profile | PASS | set
+rule-no_install_apps | PASS | lifted while locked: app updates allowed, new apps hidden instead
+rule-no_install_unknown_sources_globally | PASS | set
+rule-no_uninstall_apps | PASS | set
+rule-no_control_apps | PASS | set
+rule-no_config_date_time | PASS | set
+rule-disallow_config_default_apps | PASS | set
+rule-no_add_clone_profile | PASS | set
+rule-no_add_private_profile | PASS | set
+permitted-accessibility | INFO |       permittedAccessibilityServices=[app.settingsgate, app.sgtest.blocker]       organizationColor=-16746133       defaultEnabledRestrictionsAlreadySet={} 
+settings-opens | PASS | opened while locked and stayed open: com.android.settings/com.android.settings.homepage.SettingsHomepageActivity
+settings-opens-app-info | PASS | opened while locked and stayed open: com.android.settings/com.android.settings.spa.SpaActivity
+settings-opens-accessibility | PASS | opened while locked and stayed open: com.android.settings/com.android.settings.Settings$AccessibilitySettingsActivity
+settings-never-closed | PASS | Settings Gate closed nothing
+tamper-settings-ui | PASS | switched display over other apps off with Settings' own switch while locked: lockdown started
+wellbeing-paused | PASS | com.google.android.apps.wellbeing is paused while Settings is locked
+quick-panel-wifi | FAIL | wifi_on stayed 1 (focus com.google.android.apps.nexuslauncher/.NexusLauncherActivity)
+quick-panel-bluetooth | PASS | bluetooth_on 1 -> 0 via the tile while Settings is locked
+quick-panel-airplane | PASS | airplane_mode_on 0 -> 1 via the tile while Settings is locked
+a11y-watchdog-switched-off | PASS | switched back on after ~93 ms
+a11y-blocker-switched-off | PASS | protected blocker's service back on after ~194 ms
+a11y-all-cleared | PASS | both back on
+a11y-master-switch | PASS | accessibility_enabled back to 1
+tamper-lockdown-a11y | PASS | switching accessibility off started the lockdown: calls and texts blocked, com.android.chrome paused
+lockdown-app-launch | INFO | opening com.android.chrome during lockdown: com.android.settings/com.android.settings.enterprise.ActionDisabledByAdminDialog
+lockdown-release | PASS | released with the password; calls allowed, com.android.chrome running again
+expect-battery | PASS | lockdown started
+expect-battery-release | PASS | restored, then released with the password
+unused-setting-ignored | PASS | the blocker's own unused-app setting switched on: no lockdown (Android keeps it off for every app on a device-owner phone)
+expect-notification-access | PASS | lockdown started
+expect-notification-access-release | PASS | restored, then released with the password
+expect-exact-alarms | PASS | lockdown started
+expect-exact-alarms-release | PASS | restored, then released with the password
+expect-write-settings | PASS | lockdown started
+expect-write-settings-release | PASS | restored, then released with the password
+pause-while-locked | PASS | Android refused to pause any app while app installs are locked (Cannot suspend due to restrictions on user 0)
+expect-not-paused | INFO | Android refused to pause the blocker even with installs unlocked: Cannot suspend package "app.sgtest.blocker": has an active device admin (Package app.sgtest.blocker new suspended state: false)
+tamper-lockdown-overlay | PASS | revoking the blocker's display-over-apps started the lockdown
+lockdown-ends-call | PASS | the call in progress was ended
+lockdown-rejects-incoming | PASS | an incoming call was rejected during the lockdown
+restore-session-pinned | PASS | mLockTaskModeState=LOCKED; app.settingsgate/app.settingsgate.RestoreActivity
+restore-session-contained | PASS | Home and other apps stayed blocked (com.android.settings/com.android.settings.enterprise.ActionDisabledByAdminDialog)
+restore-settings-reachable | PASS | Settings stayed open in the session: com.android.settings/com.android.settings.spa.SpaActivity
+restore-complete-restart | PASS | switched back on via appops (switch not found on this image); lockdown ended and the phone restarted
+watchdog-after-restore | PASS | watchdog on after the restart
+uninstall-protected-from-ui | PASS | still installed
+permission-locked-by-policy | PASS |  android.permission.POST_NOTIFICATIONS: granted=true, flags=[ POLICY_FIXED|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+revoke-via-adb | INFO | adb's shell can still revoke it; adb is switched off in real use
+sideload-from-ui | PASS | not installed (com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity)
+install-while-locked | PASS | a new app installed while locked was hidden within ~2 s
+install-while-apps-unlocked | PASS | installed after unlocking app installs (the hidden copy was shown again)
+update-while-locked | PASS | an app already on the phone updated while installs were locked, and stayed visible
+uninstall-while-locked | PASS | uninstall refused while locked
+uninstall-while-apps-unlocked | PASS | Success
+rules-switched-off-sideload | PASS | with both install rules switched off in Admin options and everything locked, an APK installed (Success)
+rules-others-kept | PASS | the other app rules stayed on
+rules-switched-on-again | PASS | switched back on: sideloading blocked again; an update still went through (updates are allowed)
+update-protected-app | PASS | the protected blocker updated without a lockdown (Success)
+archive-control | PASS | an unprotected app archived with uninstalls unlocked (Success)
+archive-protected | PASS | refused while uninstalls were unlocked: Failure [android.content.pm.PackageManager$NameNotFoundException: The app app.sgtest.blocker is opted out of archiving.]
+archive-protected-locked | PASS | refused with everything locked: Failure [android.content.pm.PackageManager$NameNotFoundException: The app app.sgtest.blocker is opted out of archiving.]
+update-protected-app-2 | PASS | reinstalled the blocker again without a lockdown
+reset-protection-on | INFO | this emulator can't keep reset protection: text='Not available on this phone.'
+pin-other-app | PASS | pinned the test app; phone restarted (pin engaged)
+pin-settings | PASS | pinned via launcher-style pin of task 17 (attempt 1); phone restarted (pin engaged)
+watchdog-after-restart | PASS | watchdog on after restart
+admin-tripwire | PASS | blocker's device admin switched off while locked (Success: Admin removed ComponentInfo{app.sgtest.blocker/app.sgtest.BlockerAdmin}); phone restarted
+admin-tripwire-logged | PASS | Device admin switched off while locked: app.sgtest.blocker/app.sgtest.BlockerAdmin, 4:31 AM (phone restarted)' desc=''
+admin-tripwire-lockdown | PASS | lockdown on after the restart
+admin-tripwire-release | PASS | admin back on; released
+wrong-password-lockout | PASS | lockout shown, unlock disabled
+admin-with-password | PASS | opened
+admin-not-reopenable | PASS | app.settingsgate/app.settingsgate.MainActivity
+settings-open-while-unlocked | PASS | com.android.settings/com.android.settings.homepage.SettingsHomepageActivity stays open
+settings-rules-lifted | PASS | date and time rule lifted during the unlock
+unlock-allows-changes | PASS | display over other apps switched off during the unlock: no lockdown
+unlock-warning-notification | PASS | Relocking will start the lockdown: SG test blocker (Display over other apps))
+lock-now-asks | PASS | Lock now asked first, naming what's off; Not now kept Settings unlocked
+timer-relock | PASS | relocked ~258s into the wait (5-min window)
+relock-with-item-off | PASS | display over other apps was still off at the relock: the lockdown started
+watchdog-early-boot | PASS | not skipped during early boot; 12-12 04:42:00.615  1143  1143 I SettingsGate: watchdog connected at uptime 14 s; checked at uptime 33 s
+reboot-relocks | PASS | the restart ended the Settings unlock (date and time rule back on)
+remove-device-owner | PASS | owners: ; installs work again
+settings-after-removal | PASS | Settings usable again
+uninstall-after-removal | PASS | Success
+core failures: 1

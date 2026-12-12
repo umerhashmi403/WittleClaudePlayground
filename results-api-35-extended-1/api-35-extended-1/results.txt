@@ -1,0 +1,77 @@
+environment | INFO | scenario=extended sdk=35 release=15 screen=1080x2400
+set-device-owner | PASS | attempt 1
+grant-secure-settings | PASS | pm grant accepted
+watchdog-switched-on | PASS | the app enabled its own watchdog after the password was set
+a11y-trace | INFO | after setup: app.sgtest.blocker/app.sgtest.BlockerA11y | after device owner: app.sgtest.blocker/app.sgtest.BlockerA11y | before protecting: app.sgtest.blocker/app.sgtest.BlockerA11y:app.settingsgate/app.settingsgate.GuardService
+admin-protect-blocker | PASS | saved; status: text='app.sgtest.blocker\nAccessibility kept on:\n  app.sgtest.blocker/app.sgtest.BlockerA11y\nDevice admin watched:\n  app.sgtest.blocker/app.sgtest.BlockerAdm
+watch-list | PASS | expected by default: accessibility, device admin, overlay, usage access, notification access, alarms, modify system settings, not paused, unrestricted battery, keep permissions if unused, runtime permissions
+rule-no_debugging_features | INFO | off, pre-set for this scenario (see adb-lock run)
+rule-no_safe_boot | PASS | set
+rule-no_factory_reset | PASS | set
+rule-no_add_user | PASS | set
+rule-no_add_managed_profile | PASS | set
+rule-no_install_apps | PASS | lifted while locked: app updates allowed, new apps hidden instead
+rule-no_install_unknown_sources_globally | PASS | set
+rule-no_uninstall_apps | PASS | set
+rule-no_control_apps | PASS | set
+rule-no_config_date_time | PASS | set
+rule-disallow_config_default_apps | PASS | set
+rule-no_add_clone_profile | PASS | set
+rule-no_add_private_profile | PASS | set
+permitted-accessibility | INFO |       permittedAccessibilityServices=[app.settingsgate, app.sgtest.blocker]       suspendedPackages=[com.google.android.youtube, com.google.android.googlequicksearchbox, com.google.android.apps.messaging, com.google.android.apps.safetyhub, com.android.camera2, com.android.stk, com.google.android.des
+tamper-ui-overlay | INFO | the learned taps didn't switch it off
+tamper-ui-usage | PASS | switched off in Settings while locked: lockdown started
+tamper-ui-unused | INFO | the learned taps didn't switch it off
+tamper-ui-battery | PASS | nothing to switch: Android greys this switch out for an app the device owner protects
+tamper-ui-a11y | INFO | the learned taps didn't switch the service off
+tamper-ui-admin | INFO | couldn't find the switch on this image (see race-admin-learn.xml)
+restore-buttons | PASS |  [Display over other apps (app.sgtest.bloc: com.android.settings.spa.SpaActivity, ui] [Usage access (app.sgtest.blocker): com.android.settings.Settings$AppUsageAc, ui] [Battery: exempt from optimisation (a gre: com.android.settings.spa.SpaActivity, adb (ui didn't switch it)]
+restore-buttons-restart | PASS | everything back on: lockdown over, phone restarted
+expect-not-paused-protected | PASS | protecting the paused app unpaused it, so a protected app can't stay paused
+pause-protected-refused | PASS | Android refused to pause a protected app, even with installs unlocked: protected package
+battery-helper | PASS | the Exempt button lifted the no-user-control list, App info's Battery page took Unrestricted (ui), and coming back put the app on the list again
+limits-app | INFO | limiting com.google.android.contacts (the lockdown check watches com.android.chrome)
+limits-block-without-password | PASS | a 0-minute limit set without the password paused com.google.android.contacts at once
+limits-raise-refused | PASS | raising it without the password was refused; still 0 and paused
+limits-remove-refused | PASS | removing it without the password was refused
+limits-raise-with-password | PASS | raised to 1 minute with the password; com.google.android.contacts unpaused
+limits-time-up | PASS | com.google.android.contacts (on screen: com.google.android.contacts/com.android.contacts.activities.PeopleActivity) was paused ~65 s after it opened with a 1-minute limit
+limits-relaunch-closed | PASS | couldn't open it again (com.android.settings/com.android.settings.enterprise.ActionDisabledByAdminDialog)
+limits-lockdown | PASS | lockdown started
+limits-lockdown-release | PASS | restored, then released with the password
+limits-survive-lockdown-release | PASS | still paused for its limit after the lockdown was released
+limits-remove-with-password | PASS | limit removed with the password; com.google.android.contacts back
+limits-lower-without-password | PASS | an existing 30-minute limit was lowered to 10 without the password; the app still opens
+limits-warning | PASS | after ~61 s of a 6-minute limit: "SG limit A: 5 minutes left today"; the app kept running
+limits-screen-off-not-counted | PASS | 80 s on screen behind a switched-off screen weren't counted; back on, it ran out ~53 s later
+limits-paused-after-restart | PASS | restarted seconds after its time ran out: still paused 25 and 40 s after the restart; opening it showed com.android.settings/com.android.settings.enterprise.ActionDisabledByAdminDialog
+limits-split-screen | PASS | B and C side by side (focus: app.sgtest.limb/app.sgtest.TestActivity): both counted at once, out of time after ~57 s and ~57 s
+limits-several-apps | PASS | three apps out of time at once, each on its own clock (lima=true limb=true limc=true )
+lockdown-after-forced-restart | PASS | restarted within a second of the lockdown starting; everything was paused again after the restart
+lockdown-after-forced-restart-release | PASS | restored, then released with the password
+status-battery | PASS | Blocker status shows the blocker exempt from battery optimisation and Settings Gate's own state (exempt: no)
+fgs-log | PASS | Blocker status logged the blocker's foreground service starting and stopping; summary: Foreground service BlockerFgs: stopped at Dec 12 04:43\nSG test blocker (app.sgt
+fgs-no-lockdown | PASS | information only: no lockdown
+fgs-burst-folded | PASS | 6 quick starts and stops: "foreground service BlockerFgs started 5 times since 04:44:24" (3 single lines in all, the earlier test's included)
+self-battery-auto-expect | PASS | exempted: Blocker status logged that it's now expected
+self-battery-lost-lockdown | PASS | Settings Gate's exemption removed while locked: lockdown started
+self-battery-release | PASS | exemption back, lockdown released
+running-tick | PASS | Running ticked for the blocker in Admin options and saved
+not-running-lockdown | PASS | Android switched the stopped service off in Settings itself: the ordinary lockdown after ~5 s
+not-running-status | PASS | Blocker status shows the service switched off
+not-running-restore | PASS | running again: lockdown over, phone restarted
+diag-report | PASS | Download/SettingsGate-diagnostics-20261212-045105.txt, 248958 bytes, every section present
+diag-screen | PASS | the notification's Capture screen wrote down the Accessibility page's views
+diag-no-password | PASS | the password isn't in the report
+idle-cpu | PASS | screen on: 100 ms of CPU per minute (0.17%); screen off: 90 ms per minute
+sites-add | PASS | typed https://www.example.com/ without the password: listed as example.com, no Unblock button
+sites-pause-browsers | PASS | blocking a site paused the other browser (SG test browser)
+sites-chrome-blocked | PASS | Chrome (already running) showed its blocked page for www.example.com/page; example.org opened (open)
+sites-vpn | PASS | always-on VPN with VPN settings locked; www.example.com doesn't resolve for other apps (ping: unknown host www.example.com); example.org does
+sites-unblock | PASS | with the password: example.com unblocked in Chrome (open), the other browser unpaused
+sites-vpn-off | PASS | nothing blocked: the VPN went away, VPN settings unlocked, www.example.com resolves (PING www.example.com (104.20.23.154) 56(84) bytes of data.)
+battery-exemption-survives-restart | PASS | Settings Gate was still exempt after the restart
+limits-second-restart | PASS | out-of-time apps stayed paused through another restart: lima=true limb=true limc=true 
+limits-popup | PASS | counted in a pop-up (freeform) window; out of time ~57 s after it opened (  * Task{a761c9b #38 type=standard I=com.google.android.contacts/com.android.contacts.activities.PeopleActivity U=0 visible=true visibleRequested=true mode=free)
+limits-midnight | PASS | at midnight (2026-12-12 → 2026-12-13) every out-of-time app got its time back within ~0 s (lima=false limb=false limc=false contacts=false ); A's count reads 0 min and it opens
+core failures: 0

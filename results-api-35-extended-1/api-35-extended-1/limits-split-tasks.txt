@@ -1,0 +1,32 @@
+  * Task{119c55c #3 type=undefined U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=2}
+    * Task{a2bdb48 #4 type=undefined U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+      * Task{82f186e #28 type=standard A=10212:app.sgtest.limb U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          rootOfTask=true task=Task{82f186e #28 type=standard A=10212:app.sgtest.limb}
+    * Task{12171d #5 type=undefined U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+      * Task{2d73705 #27 type=standard A=10213:app.sgtest.limc U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          rootOfTask=true task=Task{2d73705 #27 type=standard A=10213:app.sgtest.limc}
+  * Task{4444e5f #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+    * Task{de2c900 #24 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+        rootOfTask=true task=Task{de2c900 #24 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity}
+  * Task{41ce2e4 #26 type=standard A=10209:app.settingsgate U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+      rootOfTask=false task=Task{41ce2e4 #26 type=standard A=10209:app.settingsgate}
+      rootOfTask=true task=Task{41ce2e4 #26 type=standard A=10209:app.settingsgate}
+  topDisplayFocusedRootTask=Task{119c55c #3 type=undefined}
+  deepestLastOrientationSource=Task{12171d #5 type=undefined}
+      mPreferredTopFocusableRootTask=Task{119c55c #3 type=undefined}
+      mLastFocusedRootTask=Task{119c55c #3 type=undefined}
+      * Task{119c55c #3 type=undefined U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=2}
+        * Task{a2bdb48 #4 type=undefined U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          * Task{82f186e #28 type=standard A=10212:app.sgtest.limb U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+        * Task{12171d #5 type=undefined U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+          * Task{2d73705 #27 type=standard A=10213:app.sgtest.limc U=0 rootTaskId=3 visible=true visibleRequested=true mode=multi-window translucent=false sz=1}
+      * Task{4444e5f #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+        * Task{de2c900 #24 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+      * Task{41ce2e4 #26 type=standard A=10209:app.settingsgate U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+        (fullscreen) Task{4444e5f #1 type=home}
+        (fullscreen) Task{119c55c #3 type=undefined}
+        (multi-window) Task{a2bdb48 #4 type=undefined}
+        (multi-window) Task{12171d #5 type=undefined}
+        (fullscreen) Task{41ce2e4 #26 type=standard A=10209:app.settingsgate}
+        (multi-window) Task{2d73705 #27 type=standard A=10213:app.sgtest.limc}
+        (multi-window) Task{82f186e #28 type=standard A=10212:app.sgtest.limb}

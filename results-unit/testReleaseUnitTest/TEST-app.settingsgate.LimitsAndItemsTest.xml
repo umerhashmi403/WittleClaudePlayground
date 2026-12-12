@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.settingsgate.LimitsAndItemsTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-12T04:11:32.956Z" hostname="ip-10-0-141-156" time="0.006">
+  <properties/>
+  <testcase name="countingDayNeverGoesBack" classname="app.settingsgate.LimitsAndItemsTest" time="0.002"/>
+  <testcase name="resetProtectionAccountIds" classname="app.settingsgate.LimitsAndItemsTest" time="0.002"/>
+  <testcase name="limitsParsingSkipsJunk" classname="app.settingsgate.LimitsAndItemsTest" time="0.0"/>
+  <testcase name="limitsRoundTrip" classname="app.settingsgate.LimitsAndItemsTest" time="0.0"/>
+  <testcase name="raisingOrRemovingNeedsThePassword" classname="app.settingsgate.LimitsAndItemsTest" time="0.001"/>
+  <testcase name="stricterChangesNeedNoPassword" classname="app.settingsgate.LimitsAndItemsTest" time="0.0"/>
+  <testcase name="itemPackages" classname="app.settingsgate.LimitsAndItemsTest" time="0.0"/>
+  <testcase name="itemLabels" classname="app.settingsgate.LimitsAndItemsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

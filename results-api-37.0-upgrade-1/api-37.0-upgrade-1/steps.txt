@@ -1,0 +1,3 @@
+[e2e 04:14:07] install
+[e2e 04:14:21] pre-setting the USB-debugging rule off so adb can keep driving
+[e2e 04:18:12] collecting logs

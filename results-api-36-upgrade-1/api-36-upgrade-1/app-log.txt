@@ -1,0 +1,46 @@
+--------- beginning of main
+W/SettingsGate( 4350): re-enabled accessibility services: [ComponentInfo{app.settingsgate/app.settingsgate.GuardService}]
+W/SettingsGate( 4350): off while locked: [accessibility service app.settingsgate/.GuardService]
+I/SettingsGate( 4350): guard connected at uptime 111 s
+I/SettingsGate( 4350): guard connected at uptime 118 s
+I/SettingsGate( 4350): guard connected at uptime 121 s
+I/SettingsGate( 4350): guard connected at uptime 124 s
+I/SettingsGate( 4350): guard connected at uptime 127 s
+I/SettingsGate( 4350): guard connected at uptime 130 s
+I/SettingsGate( 4350): guard connected at uptime 134 s
+I/SettingsGate( 4350): guard connected at uptime 139 s
+I/SettingsGate( 4350): guard connected at uptime 142 s
+I/SettingsGate( 4350): guard connected at uptime 144 s
+I/SettingsGate( 4350): guard connected at uptime 151 s
+I/SettingsGate( 4350): guard connected at uptime 154 s
+I/SettingsGate( 4350): guard connected at uptime 157 s
+I/SettingsGate( 4350): guard connected at uptime 160 s
+I/SettingsGate( 4350): guard connected at uptime 163 s
+I/SettingsGate( 4350): guard connected at uptime 166 s
+I/SettingsGate( 4350): guard connected at uptime 169 s
+I/SettingsGate( 4350): guard closed a locked window
+I/SettingsGate( 4350): guard closed a locked window
+I/SettingsGate( 4350): guard closed a locked window
+I/SettingsGate( 4350): guard connected at uptime 183 s
+I/SettingsGate( 4350): guard connected at uptime 186 s
+I/SettingsGate( 4350): guard connected at uptime 189 s
+I/SettingsGate( 4350): guard connected at uptime 192 s
+I/SettingsGate( 6064): watchdog connected at uptime 195 s
+I/SettingsGate( 6064): daily limits: new day 2026-12-12
+I/SettingsGate( 6064): watchdog connected at uptime 204 s
+I/SettingsGate( 6064): watchdog connected at uptime 209 s
+I/SettingsGate( 6064): watchdog connected at uptime 227 s
+I/SettingsGate( 6064): watchdog connected at uptime 230 s
+I/SettingsGate( 6064): watchdog connected at uptime 233 s
+I/SettingsGate( 6064): watchdog connected at uptime 236 s
+I/SettingsGate( 6064): watchdog connected at uptime 239 s
+I/SettingsGate( 6064): watchdog connected at uptime 241 s
+I/SettingsGate( 6064): watchdog connected at uptime 244 s
+I/SettingsGate( 6064): watchdog connected at uptime 247 s
+I/SettingsGate( 6064): watchdog connected at uptime 249 s
+I/SettingsGate( 6064): watchdog connected at uptime 258 s
+I/SettingsGate( 6064): watchdog connected at uptime 261 s
+I/SettingsGate( 6064): watchdog connected at uptime 265 s
+I/SettingsGate( 6064): watchdog connected at uptime 267 s
+I/SettingsGate( 6064): watchdog connected at uptime 273 s
+I/SettingsGate( 6064): watchdog connected at uptime 278 s

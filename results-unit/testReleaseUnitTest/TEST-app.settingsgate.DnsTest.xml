@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.settingsgate.DnsTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-12T04:11:32.945Z" hostname="ip-10-0-141-156" time="0.01">
+  <properties/>
+  <testcase name="ignoresWhatIsntALookup" classname="app.settingsgate.DnsTest" time="0.004"/>
+  <testcase name="blocksSitesAndSubdomainsOnly" classname="app.settingsgate.DnsTest" time="0.0"/>
+  <testcase name="readsTheLookedUpName" classname="app.settingsgate.DnsTest" time="0.0"/>
+  <testcase name="ipv6ReplyHasAValidUdpChecksum" classname="app.settingsgate.DnsTest" time="0.0"/>
+  <testcase name="noSuchSiteKeepsTheQuestionAndDropsTheRest" classname="app.settingsgate.DnsTest" time="0.003"/>
+  <testcase name="ipv4ReplyGoesBackToTheAsker" classname="app.settingsgate.DnsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

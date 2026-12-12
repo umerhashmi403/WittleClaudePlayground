@@ -1,0 +1,20 @@
+[e2e 04:14:30] install
+[e2e 04:14:47] pre-setting the USB-debugging rule off so adb can keep driving
+[e2e 04:16:16] E1: tampering in Settings
+[e2e 04:21:16] E2: restore buttons
+[e2e 04:23:29] E3: paused protected app
+[e2e 04:23:52] field password won't take focus
+[e2e 04:24:13] app installs didn't unlock; trying again
+[e2e 04:24:32] app installs didn't unlock; trying again
+[e2e 04:26:51] E3b: battery helper
+[e2e 04:28:04] E4: daily limits
+[e2e 04:32:46] E4b: daily limits in depth
+[e2e 04:41:25] E4c: restart straight after a lockdown
+[e2e 04:42:43] E6: foreground-service log
+[e2e 04:45:45] E6c: Settings Gate's own battery exemption
+[e2e 04:47:22] E7: blocker not running
+[e2e 04:50:47] E8: diagnostics
+[e2e 04:51:43] E5: idle CPU
+[e2e 04:55:50] E10: blocked sites
+[e2e 04:57:49] E9: daily limits after a restart, in a pop-up, at midnight
+[e2e 05:01:31] collecting logs
