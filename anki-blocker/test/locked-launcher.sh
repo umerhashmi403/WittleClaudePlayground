@@ -30,10 +30,13 @@ install_home() {
 }
 
 focus_is() {
+    # Android may print com.example/.Home or com.example/com.example.Home.
+    local short=$1 full="${1%/*}/${1%/*}${1#*/}"
     for _ in $(seq 1 25); do
-        if adb shell dumpsys window | grep -F mCurrentFocus | grep -F "$1"; then return 0; fi
+        if adb shell dumpsys window | grep -F mCurrentFocus | grep -F -e "$short" -e "$full"; then return 0; fi
         sleep 0.4
     done
+    echo "Expected focus on $short or $full"
     adb shell dumpsys window | grep -F mCurrentFocus || true
     return 1
 }
