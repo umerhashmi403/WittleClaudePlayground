@@ -1,4 +1,4 @@
-# Settings Gate 2.10.0
+# Settings Gate 2.11.0
 
 A device-owner app for Android 10–17 (built for a Samsung Galaxy S24 FE, SM-S721U1). It replaces Family Link's
 install approvals and punishes tampering with your blocker apps:
@@ -56,8 +56,11 @@ install approvals and punishes tampering with your blocker apps:
   services while Settings is locked.
 - **Reset protection (2.6, optional).** After a recovery-mode reset, only the Google accounts you name
   can set the phone up again.
-- **App installs behind the password.** No installs or updates (Play Store included), sideloading,
-  uninstalls or force stops until app installs are unlocked.
+- **App installs behind the password.** No new installs (Play Store included), sideloading,
+  uninstalls or force stops until app installs are unlocked. 2.11: updates of apps already on the
+  phone go through while locked (an option, on by default). Android can't tell an update from a new
+  install, so a new app that appears while installs are locked is hidden at once (it can't be opened
+  and isn't shown) until app installs are unlocked.
 - **Daily limits (2.7).** Minutes per day for apps that aren't protected, like Family Link's app
   limits. When an app's time is used up it's paused until midnight, with a warning 5 minutes before.
   **Anyone can make limits stricter** (add one, or lower one) from the main screen; **raising or
@@ -67,8 +70,10 @@ install approvals and punishes tampering with your blocker apps:
   needs the password**. Settings Gate gives Chrome a managed block list (Chrome's `URLBlocklist`
   setting, the one company phone management uses), so a blocked site never loads: Chrome shows its
   own "blocked" page in the same tab. Only the device owner can change that list. While any site is
-  blocked, every other browser is paused (Samsung Internet, and any browser installed later), and
-  Chrome can't be uninstalled.
+  blocked, every other browser is paused (Samsung Internet, and any browser installed later).
+  2.11: the same sites are blocked in every other app too, by a DNS-only VPN that Settings Gate makes
+  the always-on VPN, with VPN settings locked; there a blocked site just fails to load. Chrome stays
+  an ordinary app, so lockdowns and daily limits can still pause it.
 
 The password unlocks **Settings** (the tamper checks, the date and default-apps rules and the paused
 list) and **app installs and uninstalls** separately, each for 5–60 minutes. Both relock on a timer, with *Lock now*, and on every restart. Quick-panel toggles (Wi-Fi,
@@ -211,8 +216,9 @@ Common errors:
   or the notification, lists it and asks before locking. A box ticked in Admin options before its
   switch is on (a battery exemption, say) shows up there too.
 - **Installing, updating or uninstalling apps:** enter the password and tap *Allow app installs and
-  uninstalls*. Settings stays locked. Play Store updates wait until this is unlocked, so unlock it now
-  and then.
+  uninstalls*. Settings stays locked. Since 2.11, Play Store and Galaxy Store updates go through
+  without it (Admin options › Protections: *Allow app updates*); a new app installed while locked is
+  hidden, and comes back the next time app installs are unlocked (Blocker status logs both).
 - **Blocker status:** on the main screen, no password. Shows whether each protected app's
   accessibility service is running, its foreground services, and whether it's exempt from battery
   optimisation, with a log. Without usage access it has a button to Settings › Usage access to grant
@@ -277,7 +283,7 @@ Common errors:
   account can take up to 72 hours to count. If every named account is lost, a recovery-mode reset leaves
   the phone stuck at setup until the manufacturer unlocks it.
 - **Protections** (all on): watchdog; restart on pinning; accessibility allow-list;
-  device-admin tripwire; tamper lockdown.
+  device-admin tripwire; tamper lockdown; app updates while installs are locked (2.11).
 - **Rules** (all on, each can be switched off):
 
 | Rule | Lifted while |
@@ -289,7 +295,7 @@ Common errors:
 | No work profiles or Secure Folder | never |
 | No app clones (Android 14+) | never |
 | No Private space (Android 15+) | never |
-| No installing or updating apps, Play Store included | app installs unlocked |
+| No installing apps, Play Store included (with app updates allowed, the rule itself is lifted and new apps are hidden instead) | app installs unlocked |
 | No sideloading APKs | app installs unlocked |
 | No uninstalling apps | app installs unlocked |
 | No force stop, disable or clear data | app installs unlocked |
@@ -362,7 +368,8 @@ Not visible to Settings Gate, so not watched:
 - **Daily limits count screen time only.** Time counts while an app has a window on screen and the
   phone is unlocked, sampled by the watchdog every 3 seconds (split screen, pop-up view and
   picture-in-picture count). Audio playing with the screen off doesn't count. The home screen app,
-  the phone app, protected apps and apps on the paused list can't be limited. Moving the clock or
+  the phone app, protected apps and apps on the paused list can't be limited (Chrome isn't a
+  protected app, so it can be). Moving the clock or
   time zone back doesn't start a new day early. An app Android won't pause is closed by the watchdog
   instead. Android keeps a new pause in memory for a few seconds before saving it, so since 2.9.1
   Settings Gate saves the day's usage the moment an app runs out and checks after every start, and
@@ -381,12 +388,15 @@ Not visible to Settings Gate, so not watched:
   which a device owner can't lock on, so switching it off starts the lockdown instead.
 - **During a Settings unlock nothing is punished.** Protected apps' accessibility services are still
   switched back on, and the always-on rules still apply.
-- **Blocked sites cover Chrome, not every web page.** Apps that show web pages inside themselves
-  (Android's WebView) ignore Chrome's list ([Google](https://support.google.com/chrome/a/answer/9942583));
-  links that open in Chrome's own in-app tabs are covered. Proxies such as Google Translate's page
-  proxy (`translate.goog`) can show a blocked site from another address, so add those too if needed.
-  A browser on the protected-apps list can't be paused. A later step may add a locked always-on VPN
-  that filters blocked sites for every app.
+- **Blocked sites: Chrome by address, other apps by name.** Apps that show web pages inside
+  themselves (Android's WebView) ignore Chrome's list ([Google](https://support.google.com/chrome/a/answer/9942583)),
+  so since 2.11 the VPN answers "no such site" when any app looks up a blocked site or its
+  subdomains. It sees names only, so a path entry (`youtube.com/shorts`) is Chrome's alone. While a
+  site is blocked: no other VPN app can be used, Private DNS is held at *Automatic* (a fixed Private
+  DNS server would answer outside the filter), and an app with its own built-in DNS service could
+  get past the VPN. Proxies such as Google Translate's page proxy (`translate.goog`) can show a
+  blocked site from another address, so add those too if needed. A browser on the protected-apps
+  list can't be paused.
 - **Checked by hand on one Galaxy phone only** (S24 FE, One UI 8.5). The automated tests run on
   Google's Android 15, 16 and 17 emulators.
 
@@ -415,7 +425,7 @@ keyAlias=settingsgate
 keyPassword=...
 ```
 
-Package: `app.settingsgate` (v2.10.0) · min Android 10 (API 29) · target API 35 · no third-party libraries.
+Package: `app.settingsgate` (v2.11.0) · min Android 10 (API 29) · target API 35 · no third-party libraries.
 
 ## Tests
 

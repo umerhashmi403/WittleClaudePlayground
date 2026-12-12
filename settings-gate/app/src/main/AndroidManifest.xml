@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Blocker status's button that asks Android to exempt Settings Gate from battery optimisation. -->
@@ -82,6 +83,19 @@
             android:name=".LimitsActivity"
             android:exported="false"
             android:label="Daily limits" />
+
+        <!-- Blocked sites for every app: a DNS-only VPN, made always-on while any site is blocked. -->
+        <service
+            android:name=".SiteVpn"
+            android:exported="true"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
+                android:value="true" />
+        </service>
 
         <!-- Blocked sites: anyone can add one; Admin options opens it to unblock too. -->
         <activity

@@ -26,9 +26,10 @@ import java.util.Set;
  * device owner can change the list. Anyone can add a site; removing one needs the password.
  *
  * Other browsers ignore Chrome's list, so while any site is blocked every other browser (anything
- * that opens any web link) is paused, including ones installed later. Chrome's uninstall is
- * blocked; its force stop, disabling and clearing are blocked by the app rules. Chrome is kept off
- * the no-user-control list so the lockdown and daily limits can still pause it.
+ * that opens any web link) is paused, including ones installed later. Chrome stays an ordinary app:
+ * off the protected list, so the lockdown and daily limits can still pause it; its force stop,
+ * disabling and clearing are blocked by the app rules. Since 2.11 a DNS-only always-on VPN
+ * (SiteVpn) blocks the same site names in every other app too.
  */
 final class Sites {
     static final String CHROME = "com.android.chrome";
@@ -198,18 +199,18 @@ final class Sites {
                     Log.w(Gate.TAG, "blocked sites: Chrome's list set to " + list);
                 }
             });
+            // 2.10.0 blocked Chrome's uninstall; 2.11 doesn't (Chrome stays an ordinary app).
             Gate.step("chrome uninstall", () -> {
-                boolean wasBlocked = Gate.prefs(c).getBoolean(K_CHROME_UNINSTALL, false);
-                if (active) {
-                    dpm.setUninstallBlocked(admin, CHROME, true);
-                    if (!wasBlocked) Gate.prefs(c).edit().putBoolean(K_CHROME_UNINSTALL, true).commit();
-                } else if (wasBlocked) {
+                if (Gate.prefs(c).getBoolean(K_CHROME_UNINSTALL, false)) {
                     if (!Gate.protectedPackages(c).contains(CHROME)) dpm.setUninstallBlocked(admin, CHROME, false);
                     Gate.prefs(c).edit().putBoolean(K_CHROME_UNINSTALL, false).commit();
                 }
             });
         }
         Gate.step("other browsers", () -> pauseBrowsers(c, active));
+        // Every other app: a DNS-only VPN for the site names (paths are Chrome's alone).
+        boolean names = on && !SiteVpn.hosts(c).isEmpty();
+        SiteVpn.apply(c, names);
     }
 
     private static void pauseBrowsers(Context c, boolean active) {

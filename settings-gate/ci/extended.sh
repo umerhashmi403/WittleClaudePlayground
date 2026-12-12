@@ -265,7 +265,7 @@ home
 # and the restore session's Not paused button must still handle it.
 # ============================================================================================
 say "E3: paused protected app"
-for _ in 1 2 3; do unlock_apps; restrictions; has_restriction no_install_apps || break; sleep 3; done
+for _ in 1 2 3; do unlock_apps; restrictions; has_restriction no_uninstall_apps || break; sleep 3; done
 IO="$(sh_ pm install /data/local/tmp/sideload.apk | tail -1)"
 if ! installed "$SIDELOAD"; then
   result expect-not-paused-protected INFO "couldn't install the second test app: $IO"
@@ -285,6 +285,11 @@ else
       sh_ input text "$BLOCKER,$SIDELOAD" > /dev/null; sleep 0.5
       find_scroll "$PKG:id/saveProtected" || { cp "$DUMP" "$OUT/protect-two-nosave.xml"; echo "save not found"; return 1; }
       sleep 2; dump && cp "$DUMP" "$OUT/protect-two-dialog.xml"
+      # A tap that landed while the page was still scrolling saves nothing: no question, and the
+      # status still lists only the first app. Tap Save again.
+      if ! find_node any '(expect them anyway)' > /dev/null && ! find_node any ".*$SIDELOAD"$'\n'".*" > /dev/null; then
+        find_scroll "$PKG:id/saveProtected" > /dev/null; sleep 2; dump > /dev/null
+      fi
       tap_node any '(expect them anyway)' --clickable > /dev/null
       echo "saved"
     }
@@ -324,7 +329,7 @@ else
     fi
     # Now protected and unpaused: Android itself must refuse to pause it, even with installs unlocked.
     sh_ pm unsuspend "$SIDELOAD" > /dev/null; in_lockdown && release_lockdown
-    for _ in 1 2 3; do unlock_apps; restrictions; has_restriction no_install_apps || break; sleep 3; done
+    for _ in 1 2 3; do unlock_apps; restrictions; has_restriction no_uninstall_apps || break; sleep 3; done
     PSO="$(sh_ pm suspend "$SIDELOAD" | tail -1)"; sleep 1
     if [ "$(suspended_state "$SIDELOAD")" = true ]; then
       result pause-protected-refused FAIL "a protected app could be paused ($PSO)"; sh_ pm unsuspend "$SIDELOAD" > /dev/null
@@ -868,9 +873,16 @@ else
   # Chrome's first-run screens would cover the page: skip them (debuggable emulator only).
   sh_ "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line" > /dev/null
   sh_ am set-debug-app --persistent "$CHROME" > /dev/null 2>&1
+  sh_ pm grant "$CHROME" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1   # no notification prompt
   sh_ am force-stop "$CHROME" > /dev/null
   chrome_page() { # url name -> blocked | open | other: <focus>
     sh_ am start -W -a android.intent.action.VIEW -d "$1" -p "$CHROME" > /dev/null 2>&1; sleep 7
+    # Chrome's own first-use prompts (notifications, sign-in) sit over the page: dismiss them.
+    for _ in 1 2 3; do
+      dump > /dev/null
+      tap_node any '(no thanks|not now|skip|use without an account|got it)' --clickable > /dev/null || break
+      sleep 2
+    done
     dump > /dev/null; cp "$DUMP" "$OUT/sites-$2.xml"; shot "sites-$2"
     if grep -qiE "BLOCKED_BY_ADMINISTRATOR|is blocked|blocked by your|doesn.t allow you to view" "$DUMP"; then echo blocked
     elif focus | grep -q "$CHROME"; then echo open
@@ -903,6 +915,19 @@ else
     P1B="$(chrome_page https://www.example.com/page blocked-after-restart)"; home
     result sites-chrome-blocked FAIL "www.example.com/page: $P1 (after restarting Chrome: $P1B); example.org: $P2"
   fi
+  # 2.11: the same site names are blocked for every app by Settings Gate's DNS-only VPN, which it
+  # makes the always-on VPN with VPN settings locked. (adb's shell goes through it like an app.)
+  always_on() { sh_ settings get secure always_on_vpn_app | tr -d '\r'; }
+  lookup() { sh_ ping -c 1 -W 3 "$1" 2>&1 | head -1 | cut -c1-90; }
+  VPN=""; for _ in $(seq 1 15); do [ "$(always_on)" = "$PKG" ] && { VPN=yes; break; }; sleep 2; done
+  sleep 3; restrictions
+  R1="$(lookup www.example.com)"; R2="$(lookup example.org)"
+  if [ -z "$VPN" ]; then result sites-vpn FAIL "Settings Gate didn't become the always-on VPN (always-on: $(always_on))"
+  elif ! eff_has no_config_vpn; then result sites-vpn FAIL "always-on VPN on, but VPN settings weren't locked"
+  elif echo "$R1" | grep -qiE "unknown host|bad address|not known"; then
+    if echo "$R2" | grep -q "^PING"; then result sites-vpn PASS "always-on VPN with VPN settings locked; www.example.com doesn't resolve for other apps ($R1); example.org does"
+    else result sites-vpn INFO "www.example.com blocked for other apps, but example.org didn't resolve either ($R2): no network here?"; fi
+  else result sites-vpn FAIL "www.example.com still resolves for other apps: $R1"; fi
   # Unblock with the password.
   enter_password "$PW" admin
   for _ in $(seq 1 20); do focus | grep -q AdminActivity && break; sleep 0.5; done
@@ -913,6 +938,13 @@ else
   P3="$(chrome_page https://www.example.com/page unblocked)"; home
   if [ -n "$BU" ] && [ "$P3" != blocked ]; then result sites-unblock PASS "with the password: example.com unblocked in Chrome ($P3), the other browser unpaused"
   else result sites-unblock FAIL "other browser unpaused=${BU:-no}; Chrome: $P3"; fi
+  VOFF=""; for _ in $(seq 1 15); do V="$(always_on)"; { [ -z "$V" ] || [ "$V" = null ]; } && { VOFF=yes; break; }; sleep 2; done
+  sleep 2; restrictions; R3="$(lookup www.example.com)"
+  if [ -z "$VOFF" ]; then result sites-vpn-off FAIL "the always-on VPN stayed on with nothing blocked ($(always_on))"
+  elif eff_has no_config_vpn; then result sites-vpn-off FAIL "VPN off, but VPN settings stayed locked"
+  elif echo "$R3" | grep -q "^PING"; then result sites-vpn-off PASS "nothing blocked: the VPN went away, VPN settings unlocked, www.example.com resolves ($R3)"
+  elif echo "$R2" | grep -q "^PING"; then result sites-vpn-off FAIL "the VPN went away but www.example.com still doesn't resolve: $R3"
+  else result sites-vpn-off INFO "the VPN went away; no network to check lookups ($R3)"; fi
   sh_ am force-stop "$CHROME" > /dev/null
 fi
 

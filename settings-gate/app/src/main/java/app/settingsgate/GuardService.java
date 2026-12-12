@@ -8,7 +8,10 @@ import android.app.KeyguardManager;
 import android.os.PowerManager;
 import java.util.ArrayList;
 import java.util.List;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
@@ -58,6 +61,7 @@ public class GuardService extends AccessibilityService {
                 Gate.checkWatch(app);
                 Gate.refreshUnlockWarnings(app);
                 Sites.check(app);
+                Installs.check(app, false);
                 Gate.checkAdmins(app);
                 if (Gate.inLockdown(app)) Gate.endCalls(app);
             });
@@ -70,6 +74,19 @@ public class GuardService extends AccessibilityService {
         }
     };
     private long lastToast;
+    /** A new app while app installs are locked is hidden at once (2.11), not at the next look. */
+    private final BroadcastReceiver packages = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return; // an update
+            Context app = getApplicationContext();
+            adminChecks.execute(() -> {
+                Installs.check(app, true);
+                Sites.check(app); // a new browser is paused at once too
+            });
+        }
+    };
+    private boolean packagesRegistered;
 
     @Override
     protected void onServiceConnected() {
@@ -86,6 +103,16 @@ public class GuardService extends AccessibilityService {
         getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED), false, observer);
         instance = this;
+        if (!packagesRegistered) {
+            IntentFilter f = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+            f.addDataScheme("package");
+            try {
+                registerReceiver(packages, f);
+                packagesRegistered = true;
+            } catch (RuntimeException e) {
+                Log.w(Gate.TAG, "package receiver", e);
+            }
+        }
         handler.removeCallbacks(adminPoll);
         handler.postDelayed(adminPoll, 3000);
         Log.i(Gate.TAG, "watchdog connected at uptime " + SystemClock.uptimeMillis() / 1000 + " s");
@@ -279,6 +306,13 @@ public class GuardService extends AccessibilityService {
         handler.removeCallbacks(adminPoll);
         adminChecks.shutdown();
         if (observer != null) getContentResolver().unregisterContentObserver(observer);
+        if (packagesRegistered) {
+            try {
+                unregisterReceiver(packages);
+            } catch (RuntimeException ignored) {
+            }
+            packagesRegistered = false;
+        }
         Gate.restoreAccessibility(getApplicationContext());
         super.onDestroy();
     }

@@ -552,6 +552,9 @@ final class Diagnostics {
             line(sb, "Chrome's managed list now", Sites.chromeListNow(c));
             line(sb, "paused browsers", String.join(", ", Sites.pausedBrowsers(c)));
             line(sb, "browsers found (besides Chrome)", String.join(", ", Sites.otherBrowsers(c)));
+            line(sb, "site filter (other apps)", SiteVpn.state(c));
+            line(sb, "app updates while installs are locked", String.valueOf(Gate.isOptOn(c, Gate.OPT_UPDATES)));
+            line(sb, "new apps hidden until installs unlock", String.join(", ", Installs.held(c)));
         });
 
         section(sb, "Daily limits");

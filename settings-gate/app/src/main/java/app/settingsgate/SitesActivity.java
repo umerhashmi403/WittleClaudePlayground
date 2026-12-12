@@ -56,7 +56,8 @@ public class SitesActivity extends Activity {
                 + "Chrome shows its own \"blocked\" page instead of the site. A site blocks its "
                 + "subdomains too (www., m.), and a path (example.com/shorts) blocks just that part. "
                 + "While any site is blocked, every other browser is paused, Samsung Internet "
-                + "included. Apps that show web pages inside themselves aren't covered.");
+                + "included, and Settings Gate's always-on VPN stops every other app from reaching "
+                + "it by name (paths are Chrome's alone).");
         help.setPadding(0, pad / 2, 0, pad / 2);
         root.addView(help);
 
@@ -140,6 +141,7 @@ public class SitesActivity extends Activity {
         for (String p : Sites.pausedBrowsers(this)) paused.add(Limits.label(this, p));
         if (!sites.isEmpty()) {
             b.append(paused.isEmpty() ? "No other browser to pause." : "Paused browsers: " + String.join(", ", paused) + ".");
+            b.append("\nOther apps: ").append(SiteVpn.running != null ? "filtered by the VPN." : "VPN starting…");
         }
         browsers.setText(b.toString().trim());
     }

@@ -113,7 +113,8 @@ unlock_apps_wait() {
   local _t
   for _t in 1 2; do
     enter_password "$PW" unlockApps > /dev/null
-    for _ in $(seq 1 15); do eff_has no_install_apps || return 0; sleep 1; done
+    # Not the installing rule: with app updates allowed (2.11) it's lifted while locked too.
+    for _ in $(seq 1 15); do eff_has no_uninstall_apps || return 0; sleep 1; done
     say "app installs didn't unlock; trying again"
   done
   return 1
@@ -414,7 +415,10 @@ restrictions
 for r in no_debugging_features no_safe_boot no_factory_reset no_add_user no_add_managed_profile \
          no_install_apps no_install_unknown_sources_globally no_uninstall_apps no_control_apps \
          no_config_date_time disallow_config_default_apps no_add_clone_profile no_add_private_profile; do
-  if has_restriction "$r"; then result "rule-$r" PASS "set"
+  if [ "$r" = no_install_apps ]; then # 2.11: lifted so updates go through; new apps are hidden instead
+    if has_restriction "$r"; then result "rule-$r" FAIL "set, though app updates are allowed by default"
+    else result "rule-$r" PASS "lifted while locked: app updates allowed, new apps hidden instead"; fi
+  elif has_restriction "$r"; then result "rule-$r" PASS "set"
   elif [ "$r" = no_debugging_features ]; then result "rule-$r" INFO "off, pre-set for this scenario (see adb-lock run)"
   else result "rule-$r" FAIL "not found"; fi
 done
@@ -640,18 +644,35 @@ else
   result revoke-via-adb INFO "adb's shell can still revoke it; adb is switched off in real use"
   sh_ pm grant "$BLOCKER" android.permission.POST_NOTIFICATIONS > /dev/null
 fi
-OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
-if installed "$SIDELOAD"; then result install-while-locked FAIL "installed: $OUTI"; else result install-while-locked PASS "refused: $(echo "$OUTI" | tail -1 | cut -c1-160)"; fi
 sh_ am start -a android.intent.action.VIEW -t application/vnd.android.package-archive -d file:///data/local/tmp/sideload.apk > /dev/null
 sleep 3; shot sideload-ui; tap_node any '(install|continue|settings)' --clickable > /dev/null; sleep 3; shot sideload-ui-after
 F="$(focus)"
 if installed "$SIDELOAD"; then result sideload-from-ui FAIL "installed"; else result sideload-from-ui PASS "not installed ($F)"; fi
 home; back; home
+# 2.11: with app updates allowed (the default) Android's installing rule is lifted while installs are
+# locked, so a new app can land (here from adb's shell; on the phone only from a store), but Settings
+# Gate hides it at once until app installs are unlocked.
+OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
+HID=""; T0=$(date +%s)
+for _ in $(seq 1 15); do
+  sh_ dumpsys package "$SIDELOAD" | grep -q "hidden=true" && { HID=$(( $(date +%s) - T0 )); break; }
+  echo "$OUTI" | grep -q Success || break
+  sleep 1
+done
+if ! echo "$OUTI" | grep -q Success; then result install-while-locked PASS "refused: $(echo "$OUTI" | tail -1 | cut -c1-160)"
+elif [ -n "$HID" ]; then result install-while-locked PASS "a new app installed while locked was hidden within ~${HID} s"
+else result install-while-locked FAIL "installed and still visible: $OUTI"; fi
 
 unlock_apps_wait
-OUTI="$(sh_ pm install /data/local/tmp/sideload.apk)"
-if installed "$SIDELOAD"; then result install-while-apps-unlocked PASS "installed after unlocking app installs"; else result install-while-apps-unlocked FAIL "$OUTI"; fi
+SHOWN=""; for _ in $(seq 1 10); do sh_ dumpsys package "$SIDELOAD" | grep -q "hidden=true" || { SHOWN=yes; break; }; sleep 1; done
+OUTI="$(sh_ pm install -r /data/local/tmp/sideload.apk)"
+if installed "$SIDELOAD" && [ -n "$SHOWN" ]; then result install-while-apps-unlocked PASS "installed after unlocking app installs (the hidden copy was shown again)"
+else result install-while-apps-unlocked FAIL "shown=${SHOWN:-no}: $OUTI"; fi
 lock_all
+OUTU2="$(sh_ pm install -r /data/local/tmp/sideload.apk | tail -1)"; sleep 4
+if echo "$OUTU2" | grep -q Success && ! sh_ dumpsys package "$SIDELOAD" | grep -q "hidden=true"; then
+  result update-while-locked PASS "an app already on the phone updated while installs were locked, and stayed visible"
+else result update-while-locked FAIL "$OUTU2"; fi
 sh_ am start -a android.intent.action.DELETE -d "package:$SIDELOAD" > /dev/null; sleep 2.5
 tap_node any '(ok|uninstall)' --clickable > /dev/null; sleep 4; home
 if installed "$SIDELOAD"; then result uninstall-while-locked PASS "uninstall refused while locked"; else result uninstall-while-locked FAIL "uninstalled while locked"; fi
@@ -674,16 +695,17 @@ set_rule() { # text-regex on|off -> 0 when the switch ends in that state
   home
   case "$want" in on) echo "$hit" | grep -q checked=true ;; off) echo "$hit" | grep -q checked=false ;; esac
 }
-if set_rule '(no installing or updating apps.*)' off && set_rule '(no sideloading apks.*)' off; then
+if set_rule '(no installing apps.*)' off && set_rule '(no sideloading apks.*)' off; then
   lock_all
   OUTI="$(sh_ pm install /data/local/tmp/sideload.apk | tail -1)"; restrictions
   if installed "$SIDELOAD" && ! has_restriction no_install_unknown_sources_globally; then result rules-switched-off-sideload PASS "with both install rules switched off in Admin options and everything locked, an APK installed ($OUTI)"
   else result rules-switched-off-sideload FAIL "$OUTI"; fi
   if has_restriction no_uninstall_apps && has_restriction no_control_apps; then result rules-others-kept PASS "the other app rules stayed on"; else result rules-others-kept FAIL "another app rule went off"; fi
-  set_rule '(no installing or updating apps.*)' on; set_rule '(no sideloading apks.*)' on; lock_all
+  set_rule '(no installing apps.*)' on; set_rule '(no sideloading apks.*)' on; lock_all; restrictions
   OUTR="$(sh_ pm install -r /data/local/tmp/sideload.apk | tail -1)"
-  if echo "$OUTR" | grep -q Success; then result rules-switched-on-again FAIL "installs still worked after switching the rules back on: $OUTR"
-  else result rules-switched-on-again PASS "switched back on: installs refused again ($(echo "$OUTR" | cut -c1-100))"; fi
+  if has_restriction no_install_unknown_sources_globally && echo "$OUTR" | grep -q Success; then
+    result rules-switched-on-again PASS "switched back on: sideloading blocked again; an update still went through (updates are allowed)"
+  else result rules-switched-on-again FAIL "sideloading rule on=$(has_restriction no_install_unknown_sources_globally && echo yes || echo no); update: $OUTR"; fi
 else
   result rules-switched-off-sideload FAIL "couldn't find or flip the install switches in Admin options"
 fi

@@ -131,6 +131,10 @@ public class AdminActivity extends Activity {
                 + "locked, pause every other app and block calls and texts until released with the password");
         addOption(opts, Gate.OPT_ADMIN_TRIP,
                 "Restart the phone if a protected app's device admin is switched off while Settings is locked");
+        addOption(opts, Gate.OPT_UPDATES,
+                "Allow app updates (Play Store, Galaxy Store) while app installs are locked. Android can't "
+                + "tell an update from a new install, so the installing rule is lifted and any new app is "
+                + "hidden as soon as it appears, until app installs are unlocked; sideloading stays blocked");
 
         addRules(findViewById(R.id.hardening), Gate.HARDENING);
         addRules(findViewById(R.id.appRules), Gate.APP_RULES);

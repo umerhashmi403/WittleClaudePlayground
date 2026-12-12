@@ -26,7 +26,7 @@ if has_a11y "$GUARD"; then result upgrade-watchdog-on PASS "the accessibility se
 settings_stays upgrade-settings-opens -a android.settings.SETTINGS
 restrictions
 MISSING=""
-for r in no_install_apps no_uninstall_apps no_control_apps no_safe_boot no_factory_reset no_add_user; do has_restriction "$r" || MISSING="$MISSING $r"; done
+for r in no_install_unknown_sources_globally no_uninstall_apps no_control_apps no_safe_boot no_factory_reset no_add_user; do has_restriction "$r" || MISSING="$MISSING $r"; done
 if [ -z "$MISSING" ]; then result upgrade-rules-kept PASS "rules still set"; else result upgrade-rules-kept FAIL "missing:$MISSING"; fi
 
 enter_password "$PW" admin
