@@ -13,6 +13,7 @@ on:
         default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: study-first-${{ github.ref }}
   cancel-in-progress: true
@@ -38,6 +39,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           mkdir -p anki-blocker/reports
           export STUDY_BUILD_READY="$RUNNER_TEMP/build-ready"
+          export STUDY_LAUNCHER_APK="$RUNNER_TEMP/home.apk"
           (set +e; bash anki-blocker/test/emulator.sh 35; echo $? > "$RUNNER_TEMP/emu-result") > anki-blocker/reports/runner.log 2>&1 &
           echo $! > "$RUNNER_TEMP/emu-pid"
           bash anki-blocker/test/ankidroid.sh
@@ -45,9 +47,24 @@ jobs:
         run: bash anki-blocker/test/policy.sh
       - name: Build and run policy tests
         run: gradle -p anki-blocker :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
-      - name: Build the repository's Locked Launcher for the integration test
+      - name: Prepare Locked Launcher for the integration test
         if: env.STUDY_LOCKED_LAUNCHER == 'true'
-        run: gradle -p no-uninstall-launcher :app:assembleDebug --stacktrace
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Reuse the locked-launcher workflow build from run 48126419555 only
+          # while both the entire source tree and the ZIP digest still match.
+          archive="$RUNNER_TEMP/launcher.zip"
+          tree=fd2719982472eccc697ea60f3dc09dd6ef9c7b43
+          digest=c26e1f0f469489549da08f14e688f5b1d98caef6ef480e76e97df3501e5ce753
+          if [[ "$(git rev-parse HEAD:no-uninstall-launcher)" == "$tree" ]] &&
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16197662931/zip" > "$archive" &&
+              echo "$digest  $archive" | sha256sum -c -; then
+            unzip -p "$archive" app-debug.apk > "$RUNNER_TEMP/home.apk"
+          else
+            gradle -p no-uninstall-launcher :app:assembleDebug --stacktrace
+            cp no-uninstall-launcher/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/home.apk"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: StudyFirst-APK

@@ -12,7 +12,7 @@ wait_for_launcher() {
 
 install_home() {
     adb shell svc power stayon true
-    adb install ../no-uninstall-launcher/app/build/outputs/apk/debug/app-debug.apk
+    adb install "${STUDY_LAUNCHER_APK:-../no-uninstall-launcher/app/build/outputs/apk/debug/app-debug.apk}"
     adb shell cmd package set-home-activity "$launcher/.HomeActivity"
     adb shell input keyevent KEYCODE_HOME
     sleep 5
